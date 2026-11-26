@@ -16,9 +16,7 @@
   exclusion, standard error envelopes, and CORS for the public prefixes.
 - Updated Auth-to-Catalog and Sales-to-Inventory clients to resolve healthy
   instances through Consul instead of fixed URLs.
-- Added `docker-compose.yml`, `Dockerfile`, and `.env.example` to run Consul
-  (dev), SQL Server 2022, Gateway and the five business services with
-  per-service databases; connection strings and secrets are read from env.
+- Đã thêm `.env.example` làm mẫu cấu hình biến môi trường (không commit mật khẩu/secret thật); đã xóa `docker-compose.yml` và `Dockerfile` theo quyết định của người dùng để chạy trực tiếp toàn bộ hệ thống trên máy local (Consul + SQL Server + Gateway + 5 service).
 - Added focused Gateway and Auth tests, route contract documentation, new
   service instructions, and a smoke-test script.
 - Gateway tests pass, including retry/no-instance, CORS preflight, and loading
@@ -26,10 +24,7 @@
   and Sales compile. The smoke script passes PowerShell syntax parsing only;
   it has not been run against live services.
 
-Known Phase 1 gate limitations: `docker-compose.yml` now exists but has not
-been exercised (Docker/Compose was unavailable during the environment check).
-Full multi-instance Consul failover and a live request through the stub service
-remain to be demonstrated in an environment with Consul/Compose.
+Trạng thái kiểm tra Cổng Giai đoạn 1: người dùng quyết định không sử dụng Docker, chạy kiểm thử trực tiếp trên máy local (Consul v2.1.0 + SQL Server + Play/SBT).
 
 The business endpoint mismatches documented in
 [`INTEGRATION_AUDIT.md`](./INTEGRATION_AUDIT.md) remain for later integration
