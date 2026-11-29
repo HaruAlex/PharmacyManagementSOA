@@ -71,3 +71,13 @@ GET     /api/v1/inventory/adjustments                  controllers.StockAdjustme
 GET     /api/v1/inventory/adjustments/:id              controllers.StockAdjustmentController.getById(id: Long)
 POST    /api/v1/inventory/adjustments/:id/approve      controllers.StockAdjustmentController.approve(id: Long, request: Request)
 POST    /api/v1/inventory/adjustments/:id/cancel       controllers.StockAdjustmentController.cancel(id: Long, request: Request)
+
+
+
+# BE-35: Low Stock Alert
+GET     /api/v1/inventory/alerts/low-stock                      controllers.LowStockAlertController.list(request: Request)
+GET     /api/v1/inventory/alerts/low-stock/:id                  controllers.LowStockAlertController.getById(id: Long)
+POST    /api/v1/inventory/alerts/low-stock/scan                 controllers.LowStockAlertController.scan(request: Request)
+PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowStockAlertController.updateThreshold(request: Request)
+POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)
+POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowStockAlertController.ignore(id: Long, request: Request)

@@ -6,3 +6,4 @@ addSbtPlugin("org.playframework" % "sbt-plugin" % "3.0.12")
 // sbt "g8Scaffold form"
 addSbtPlugin("org.foundweekends.giter8" % "sbt-giter8-scaffold" % "0.18.0")
 addSbtPlugin("com.github.sbt" % "sbt-eclipse" % "6.2.0")
+addSbtPlugin("com.github.sbt.junit" % "sbt-jupiter-interface" % "0.13.3")
