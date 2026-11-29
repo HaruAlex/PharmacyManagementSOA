@@ -1,4 +1,4 @@
-package repositories;
+package repositories.fefo;
 
 import models.fefo.FefoOperationResult;
 

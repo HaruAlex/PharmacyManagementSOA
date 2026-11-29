@@ -6,7 +6,7 @@ import models.adjustments.StockAdjustmentCreateRequest;
 import models.adjustments.StockAdjustmentItemRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import repositories.InMemoryStockAdjustmentRepository;
+import repositories.adjustments.InMemoryStockAdjustmentRepository;
 
 import java.util.List;
 

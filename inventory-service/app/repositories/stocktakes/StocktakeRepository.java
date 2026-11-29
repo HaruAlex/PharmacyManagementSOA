@@ -1,4 +1,4 @@
-package repositories;
+package repositories.stocktakes;
 
 import com.google.inject.ImplementedBy;
 import models.stocktakes.Stocktake;

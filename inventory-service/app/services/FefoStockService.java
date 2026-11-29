@@ -5,8 +5,8 @@ import models.fefo.FefoItemRequest;
 import models.fefo.FefoLotAllocation;
 import models.fefo.FefoOperationResult;
 import models.fefo.FefoRestoreRequest;
-import repositories.FefoRepository;
-import repositories.InMemoryFefoRepository;
+import repositories.fefo.FefoRepository;
+import repositories.fefo.InMemoryFefoRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

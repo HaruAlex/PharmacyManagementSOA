@@ -1,4 +1,4 @@
-package repositories;
+package repositories.alerts;
 
 import com.google.inject.ImplementedBy;
 import models.alerts.LowStockAlert;

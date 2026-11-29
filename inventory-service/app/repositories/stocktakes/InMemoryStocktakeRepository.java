@@ -1,4 +1,4 @@
-package repositories;
+package repositories.stocktakes;
 
 import models.stocktakes.Stocktake;
 import models.stocktakes.StocktakeItem;

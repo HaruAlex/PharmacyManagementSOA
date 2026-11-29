@@ -5,7 +5,7 @@ import models.alerts.LowStockAlert;
 import models.alerts.LowStockThresholdRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import repositories.InMemoryLowStockAlertRepository;
+import repositories.alerts.InMemoryLowStockAlertRepository;
 
 import java.util.List;
 

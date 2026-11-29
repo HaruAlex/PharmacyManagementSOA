@@ -1,12 +1,13 @@
 package services;
 
+
+import repositories.stocktakes.StocktakeRepository.BranchLotSnapshot;
 import models.stocktakes.Stocktake;
 import models.stocktakes.StocktakeCompleteRequest;
 import models.stocktakes.StocktakeCreateRequest;
 import models.stocktakes.StocktakeItem;
 import models.stocktakes.StocktakeItemCountRequest;
-import repositories.StocktakeRepository;
-import repositories.StocktakeRepository.BranchLotSnapshot;
+import repositories.stocktakes.StocktakeRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

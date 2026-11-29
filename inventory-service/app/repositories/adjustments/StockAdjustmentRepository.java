@@ -1,4 +1,4 @@
-package repositories;
+package repositories.adjustments;
 
 import com.google.inject.ImplementedBy;
 import models.adjustments.StockAdjustment;

@@ -5,7 +5,7 @@ import models.expiry.ExpiryAlert;
 import models.expiry.ExpiryWindowRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import repositories.InMemoryExpiryAlertRepository;
+import repositories.expiry.InMemoryExpiryAlertRepository;
 
 import java.util.List;
 

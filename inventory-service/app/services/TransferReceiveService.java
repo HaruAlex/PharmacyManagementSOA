@@ -1,12 +1,14 @@
 package services;
 
+
+
+import repositories.transferReceive.TransferReceiveRepository.TransferSnapshot;
+import repositories.transferReceive.TransferReceiveRepository.TransferLineSnapshot;
 import models.transferReceive.TransferReceive;
 import models.transferReceive.TransferReceiveItem;
 import models.transferReceive.TransferReceiveItemRequest;
 import models.transferReceive.TransferReceiveRequest;
-import repositories.TransferReceiveRepository;
-import repositories.TransferReceiveRepository.TransferLineSnapshot;
-import repositories.TransferReceiveRepository.TransferSnapshot;
+import repositories.transferReceive.TransferReceiveRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

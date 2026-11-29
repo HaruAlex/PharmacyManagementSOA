@@ -5,8 +5,8 @@ import models.adjustments.StockAdjustmentActionRequest;
 import models.adjustments.StockAdjustmentCreateRequest;
 import models.adjustments.StockAdjustmentItem;
 import models.adjustments.StockAdjustmentItemRequest;
-import repositories.InMemoryStockAdjustmentRepository;
-import repositories.StockAdjustmentRepository;
+import repositories.adjustments.InMemoryStockAdjustmentRepository;
+import repositories.adjustments.StockAdjustmentRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

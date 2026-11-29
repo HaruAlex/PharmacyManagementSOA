@@ -1,4 +1,4 @@
-package repositories;
+package repositories.expiry;
 
 import models.expiry.ExpiryAlert;
 

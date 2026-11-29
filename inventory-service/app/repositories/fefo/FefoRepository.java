@@ -1,4 +1,4 @@
-package repositories;
+package repositories.fefo;
 
 import com.google.inject.ImplementedBy;
 import models.fefo.FefoOperationResult;

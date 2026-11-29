@@ -1,4 +1,4 @@
-package repositories;
+package repositories.expiry;
 
 import com.google.inject.ImplementedBy;
 import models.expiry.ExpiryAlert;

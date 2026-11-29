@@ -6,7 +6,7 @@ import models.fefo.FefoOperationResult;
 import models.fefo.FefoRestoreRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import repositories.InMemoryFefoRepository;
+import repositories.fefo.InMemoryFefoRepository;
 
 import java.util.List;
 

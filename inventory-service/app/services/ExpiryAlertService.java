@@ -3,8 +3,8 @@ package services;
 import models.alerts.LowStockActionRequest;
 import models.expiry.ExpiryAlert;
 import models.expiry.ExpiryWindowRequest;
-import repositories.ExpiryAlertRepository;
-import repositories.InMemoryExpiryAlertRepository;
+import repositories.expiry.ExpiryAlertRepository;
+import repositories.expiry.InMemoryExpiryAlertRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

@@ -1,4 +1,4 @@
-package repositories;
+package repositories.adjustments;
 
 import models.adjustments.StockAdjustment;
 

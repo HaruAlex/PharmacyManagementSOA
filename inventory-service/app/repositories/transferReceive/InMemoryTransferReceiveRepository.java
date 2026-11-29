@@ -1,4 +1,4 @@
-package repositories;
+package repositories.transferReceive;
 
 import models.transferReceive.TransferReceive;
 

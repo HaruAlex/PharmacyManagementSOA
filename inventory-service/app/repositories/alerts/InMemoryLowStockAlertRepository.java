@@ -1,4 +1,4 @@
-package repositories;
+package repositories.alerts;
 
 import models.alerts.LowStockAlert;
 

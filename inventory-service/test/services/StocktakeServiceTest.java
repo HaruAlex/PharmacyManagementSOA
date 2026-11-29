@@ -6,7 +6,7 @@ import models.stocktakes.StocktakeCreateRequest;
 import models.stocktakes.StocktakeItemCountRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import repositories.InMemoryStocktakeRepository;
+import repositories.stocktakes.InMemoryStocktakeRepository;
 
 import java.util.List;
 

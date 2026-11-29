@@ -1,4 +1,4 @@
-package repositories;
+package repositories.transferReceive;
 
 import com.google.inject.ImplementedBy;
 import models.transferReceive.TransferReceive;

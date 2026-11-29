@@ -3,8 +3,8 @@ package services;
 import models.alerts.LowStockActionRequest;
 import models.alerts.LowStockAlert;
 import models.alerts.LowStockThresholdRequest;
-import repositories.InMemoryLowStockAlertRepository;
-import repositories.LowStockAlertRepository;
+import repositories.alerts.InMemoryLowStockAlertRepository;
+import repositories.alerts.LowStockAlertRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
