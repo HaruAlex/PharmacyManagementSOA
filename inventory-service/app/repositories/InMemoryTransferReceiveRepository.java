@@ -1,7 +1,5 @@
-﻿package repositories;
+package repositories;
 
-import models.StockTransfer;
-import models.StockTransferItem;
 import models.TransferReceive;
 
 import javax.inject.Singleton;
@@ -12,70 +10,93 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
 /**
- * Cài đặt In-Memory cho TransferReceiveRepository giúp chạy API ngay khi chưa có SQL Server.
+ * Cài đặt lưu trữ tạm trong bộ nhớ (In-Memory) cho TransferReceiveRepository,
+ * cho phép chạy và test API ngay khi chưa dựng xong database SQL Server.
  */
 @Singleton
 public class InMemoryTransferReceiveRepository implements TransferReceiveRepository {
 
-    private final Map<Long, StockTransfer> transferStore = new ConcurrentHashMap<>();
-    private final Map<Long, TransferReceive> receiveStoreByTransferId = new ConcurrentHashMap<>();
-    private final AtomicLong idGenerator = new AtomicLong(1);
+    // Lưu danh sách phiếu chuyển kho mẫu theo transferId
+    private final Map<Long, TransferSnapshot> transferStore = new ConcurrentHashMap<>();
+    // Lưu kết quả nhận hàng theo transferId để kiểm soát nhận trùng lặp
+    private final Map<Long, TransferReceive> receiveStore = new ConcurrentHashMap<>();
+    // Lưu tồn kho theo khóa "<branchId>_<lotId>"
+    private final Map<String, Integer> branchLotStockStore = new ConcurrentHashMap<>();
+    // Bộ sinh ID tự tăng cho bản ghi TransferReceive
+    private final AtomicLong idSeq = new AtomicLong(1);
 
     public InMemoryTransferReceiveRepository() {
-        seedSampleTransfer();
+        // Seed dữ liệu mẫu: phiếu chuyển ID = 1 từ Chi nhánh 1 -> Chi nhánh 2, đang ở trạng thái DANG_CHUYEN
+        TransferLineSnapshot line1 = new TransferLineSnapshot(101L, 10L, 1001L, 100);
+        TransferLineSnapshot line2 = new TransferLineSnapshot(102L, 11L, 1002L, 40);
+
+        TransferSnapshot transfer = new TransferSnapshot(
+                1L,
+                "CK-20261129-001",
+                1L,
+                2L,
+                "DANG_CHUYEN",
+                Arrays.asList(line1, line2)
+        );
+        transferStore.put(transfer.transferId, transfer);
+
+        // Giả lập chi nhánh 2 đang có sẵn 20 đơn vị của lô 1001; lô 1002 chưa có tồn (mặc định 0)
+        branchLotStockStore.put("2_1001", 20);
     }
 
-    // Dữ liệu mẫu: Phiếu chuyển kho ID = 1 từ Kho tổng (Branch 1) sang Chi nhánh 2 (Branch 2)
-    private void seedSampleTransfer() {
-        StockTransferItem item1 = new StockTransferItem();
-        item1.setId(101L);
-        item1.setTransferId(1L);
-        item1.setDrugId(10L);
-        item1.setLotId(1001L);
-        item1.setQuantityShipped(100);
-
-        StockTransferItem item2 = new StockTransferItem();
-        item2.setId(102L);
-        item2.setTransferId(1L);
-        item2.setDrugId(11L);
-        item2.setLotId(1002L);
-        item2.setQuantityShipped(40);
-
-        StockTransfer transfer = new StockTransfer();
-        transfer.setId(1L);
-        transfer.setCode("CK-20261129-001");
-        transfer.setFromBranchId(1L);
-        transfer.setToBranchId(2L);
-        transfer.setStatus("DANG_CHUYEN");
-        transfer.setItems(Arrays.asList(item1, item2));
-
-        transferStore.put(transfer.getId(), transfer);
+    // Ghép branchId và lotId thành khóa duy nhất trong Map tồn kho
+    private String stockKey(Long branchId, Long lotId) {
+        return branchId + "_" + lotId;
     }
 
     @Override
-    public Optional<StockTransfer> findTransferById(Long transferId) {
+    public Optional<TransferSnapshot> findTransferSnapshotById(Long transferId) {
         return Optional.ofNullable(transferStore.get(transferId));
     }
 
     @Override
     public void updateTransferStatus(Long transferId, String newStatus) {
-        StockTransfer transfer = transferStore.get(transferId);
+        TransferSnapshot transfer = transferStore.get(transferId);
         if (transfer != null) {
-            transfer.setStatus(newStatus);
+            transfer.status = newStatus;
         }
+    }
+
+    @Override
+    public int addBranchLotStock(Long branchId, Long drugId, Long lotId, int quantityToAdd) {
+        // merge sẽ tạo mới nếu chưa có key hoặc cộng dồn nếu đã tồn tại
+        return branchLotStockStore.merge(stockKey(branchId, lotId), quantityToAdd, Integer::sum);
+    }
+
+    @Override
+    public int getBranchLotStock(Long branchId, Long lotId) {
+        return branchLotStockStore.getOrDefault(stockKey(branchId, lotId), 0);
+    }
+
+    @Override
+    public void recordTransferReceiveLedger(
+            Long branchId,
+            Long drugId,
+            Long lotId,
+            Long referenceId,
+            int quantityChange,
+            int balanceAfter,
+            Long userId,
+            String note) {
+        // Khi tích hợp SQL Server thật, hàm này sẽ INSERT bản ghi thẻ kho loại CHUYEN_NHAN
     }
 
     @Override
     public TransferReceive saveReceiveRecord(TransferReceive transferReceive) {
         if (transferReceive.getId() == null) {
-            transferReceive.setId(idGenerator.getAndIncrement());
+            transferReceive.setId(idSeq.getAndIncrement());
         }
-        receiveStoreByTransferId.put(transferReceive.getTransferId(), transferReceive);
+        receiveStore.put(transferReceive.getTransferId(), transferReceive);
         return transferReceive;
     }
 
     @Override
     public Optional<TransferReceive> findReceiveByTransferId(Long transferId) {
-        return Optional.ofNullable(receiveStoreByTransferId.get(transferId));
+        return Optional.ofNullable(receiveStore.get(transferId));
     }
 }

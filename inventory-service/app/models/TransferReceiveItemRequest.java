@@ -1,11 +1,11 @@
-﻿package models;
+package models;
 
 /**
- * DTO nhận dữ liệu từng dòng lô thuốc thực nhận từ request JSON.
+ * Thông tin số lượng thực nhận của từng dòng lô trong TransferReceiveRequest.
  */
 public class TransferReceiveItemRequest {
-    private Long transferItemId;  // ID dòng chi tiết trong phiếu chuyển kho gốc
-    private Long lotId;           // ID lô thuốc được chuyển
+    private Long transferItemId;  // ID dòng chi tiết của phiếu chuyển kho
+    private Long lotId;           // ID lô thuốc
     private int quantityReceived; // Số lượng thực nhận tại chi nhánh đích
 
     public TransferReceiveItemRequest() {}

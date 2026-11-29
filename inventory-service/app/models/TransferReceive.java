@@ -1,29 +1,29 @@
-﻿package models;
+package models;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 /**
- * Model kết quả bàn giao BE-32: Transfer Receive (FR-KH-05 / UC-KH-03).
- * Lưu giữ thông tin xác nhận nhận hàng chuyển kho, trạng thái (DA_NHAN / NHAN_THIEU) và chênh lệch.
+ * Đối tượng kết quả bàn giao BE-32: Transfer Receive (FR-KH-05 / UC-KH-03).
+ * Đại diện cho lần xác nhận nhận hàng của một phiếu chuyển kho tại chi nhánh đích.
  */
 public class TransferReceive {
-    public static final String STATUS_RECEIVED = "DA_NHAN";           // Đã nhận đủ hàng
-    public static final String STATUS_RECEIVED_PARTIAL = "NHAN_THIEU"; // Nhận thiếu so với số xuất
+    // Trạng thái nhận hàng khi số lượng thực nhận khớp toàn bộ số lượng xuất
+    public static final String STATUS_RECEIVED = "DA_NHAN";
+    // Trạng thái nhận hàng khi có ít nhất một dòng nhận ít hơn số lượng xuất
+    public static final String STATUS_RECEIVED_PARTIAL = "NHAN_THIEU";
 
-    private Long id;                         // ID bản ghi nhận hàng
+    private Long id;                         // ID bản ghi xác nhận nhận hàng
     private Long transferId;                 // ID phiếu chuyển kho gốc
     private String transferCode;             // Mã phiếu chuyển kho (VD: CK-20261129-001)
     private Long fromBranchId;               // Chi nhánh xuất hàng
     private Long toBranchId;                 // Chi nhánh nhận hàng
     private String status;                   // Trạng thái sau khi nhận: DA_NHAN hoặc NHAN_THIEU
-    private String discrepancyReason;        // Lý do chênh lệch (nếu có)
-    private String note;                     // Ghi chú nhận hàng
-    private Long receivedBy;                 // ID nhân viên xác nhận nhận hàng
+    private String discrepancyReason;        // Lý do chênh lệch (bắt buộc khi nhận thiếu)
+    private String note;                     // Ghi chú bổ sung khi nhận hàng
+    private Long receivedBy;                 // ID người dùng thực hiện xác nhận nhận hàng
     private LocalDateTime receivedAt;        // Thời điểm xác nhận nhận hàng
-    private List<TransferReceiveItem> items; // Danh sách chi tiết đối chiếu từng lô
-
-    public TransferReceive() {}
+    private List<TransferReceiveItem> items; // Danh sách chi tiết đối chiếu từng lô thuốc
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
