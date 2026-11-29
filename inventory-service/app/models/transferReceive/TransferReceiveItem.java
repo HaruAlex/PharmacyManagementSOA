@@ -1,4 +1,4 @@
-package models;
+package models.transferReceive;
 
 /**
  * Chi tiết từng dòng lô thuốc trong kết quả TransferReceive,

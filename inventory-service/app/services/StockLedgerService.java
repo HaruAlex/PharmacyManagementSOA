@@ -1,7 +1,7 @@
 package services;
 
-import models.PagedResponse;
-import models.StockLedger;
+import models.common.PagedResponse;
+import models.stockLedger.StockLedger;
 import play.libs.concurrent.HttpExecutionContext;
 import repositories.StockLedgerRepository;
 

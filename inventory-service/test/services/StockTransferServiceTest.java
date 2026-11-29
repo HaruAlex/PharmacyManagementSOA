@@ -1,8 +1,8 @@
 package services;
 
-import models.PagedResponse;
-import models.StockTransferDto;
-import models.StockTransferItem;
+import models.common.PagedResponse;
+import models.stockTransfers.StockTransferDto;
+import models.stockTransfers.StockTransferItem;
 import org.junit.Before;
 import org.junit.Test;
 import play.db.Database;

@@ -1,9 +1,9 @@
 package services;
 
-import models.PagedResponse;
-import models.StockTransfer;
-import models.StockTransferDto;
-import models.StockTransferItem;
+import models.common.PagedResponse;
+import models.stockTransfers.StockTransfer;
+import models.stockTransfers.StockTransferDto;
+import models.stockTransfers.StockTransferItem;
 import play.libs.concurrent.HttpExecutionContext;
 import repositories.StockTransferRepository;
 

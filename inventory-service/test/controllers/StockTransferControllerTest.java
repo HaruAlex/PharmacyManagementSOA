@@ -1,7 +1,7 @@
 package controllers;
 
-import models.PagedResponse;
-import models.StockTransferDto;
+import models.common.PagedResponse;
+import models.stockTransfers.StockTransferDto;
 import org.junit.Before;
 import org.junit.Test;
 import play.libs.Json;

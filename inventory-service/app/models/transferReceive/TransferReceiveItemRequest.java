@@ -1,4 +1,4 @@
-package models;
+package models.transferReceive;
 
 /**
  * Thông tin số lượng thực nhận của từng dòng lô trong TransferReceiveRequest.

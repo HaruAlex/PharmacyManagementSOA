@@ -1,4 +1,4 @@
-package models;
+package models.transferReceive;
 
 import java.time.LocalDateTime;
 import java.util.List;

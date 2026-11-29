@@ -1,5 +1,5 @@
 // Đường dẫn file: models/ErrorResponse.java
-package models;
+package models.common;
 
 import java.util.Map;
 

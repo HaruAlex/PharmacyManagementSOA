@@ -1,6 +1,6 @@
 package controllers;
 
-import models.PagedResponse;
+import models.common.PagedResponse;
 import org.junit.Before;
 import org.junit.Test;
 import play.mvc.Http;

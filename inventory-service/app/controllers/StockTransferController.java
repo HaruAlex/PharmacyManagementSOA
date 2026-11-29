@@ -1,8 +1,8 @@
 package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import models.ErrorResponse;
-import models.StockTransferItem;
+import models.common.ErrorResponse;
+import models.stockTransfers.StockTransferItem;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;

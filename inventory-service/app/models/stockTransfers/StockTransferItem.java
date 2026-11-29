@@ -1,4 +1,4 @@
-package models;
+package models.stockTransfers;
 
 /**
  * Dòng chi tiết thuốc/lô trong phiếu chuyển kho (Stock Transfer).

@@ -1,9 +1,9 @@
 package services;
 
-import models.TransferReceive;
-import models.TransferReceiveItem;
-import models.TransferReceiveItemRequest;
-import models.TransferReceiveRequest;
+import models.transferReceive.TransferReceive;
+import models.transferReceive.TransferReceiveItem;
+import models.transferReceive.TransferReceiveItemRequest;
+import models.transferReceive.TransferReceiveRequest;
 import repositories.TransferReceiveRepository;
 import repositories.TransferReceiveRepository.TransferLineSnapshot;
 import repositories.TransferReceiveRepository.TransferSnapshot;

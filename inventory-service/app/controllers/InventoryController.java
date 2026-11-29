@@ -2,7 +2,7 @@ package controllers;
 
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import models.StockLot;
+import models.stockByLot.StockLot;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Result;

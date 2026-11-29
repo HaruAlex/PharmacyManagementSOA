@@ -1,9 +1,9 @@
 package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import models.ErrorResponse;
-import models.TransferReceive;
-import models.TransferReceiveRequest;
+import models.common.ErrorResponse;
+import models.transferReceive.TransferReceive;
+import models.transferReceive.TransferReceiveRequest;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;

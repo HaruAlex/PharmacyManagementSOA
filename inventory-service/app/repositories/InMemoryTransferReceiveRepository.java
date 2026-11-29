@@ -1,6 +1,6 @@
 package repositories;
 
-import models.TransferReceive;
+import models.transferReceive.TransferReceive;
 
 import javax.inject.Singleton;
 import java.util.Arrays;

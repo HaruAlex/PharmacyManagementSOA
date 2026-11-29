@@ -1,7 +1,7 @@
 package repositories;
 
 import com.google.inject.ImplementedBy;
-import models.TransferReceive;
+import models.transferReceive.TransferReceive;
 
 import java.util.List;
 import java.util.Optional;
