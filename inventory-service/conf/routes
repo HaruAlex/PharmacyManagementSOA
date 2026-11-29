@@ -48,3 +48,8 @@ GET   /api/v1/inventory/ledger   controllers.StockLedgerController.getLedger(req
 POST    /api/v1/inventory/transfers          controllers.StockTransferController.createTransfer(request: Request)
 GET     /api/v1/inventory/transfers          controllers.StockTransferController.listTransfers(request: Request, targetBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 GET     /api/v1/inventory/transfers/:id      controllers.StockTransferController.getTransferById(request: Request, id: Long)
+
+
+
+#API BE(32) xac nhan nhan hang
+POST    /api/v1/inventory/transfers/:id/receive     controllers.TransferReceiveController.receive(request: Request, id: Long)
