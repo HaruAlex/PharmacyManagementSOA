@@ -319,7 +319,7 @@ function New-Session {
     $accessToken = [string](Get-Field $loginBody @("accessToken"))
     $refreshToken = [string](Get-Field $loginBody @("refreshToken"))
     $script:SensitiveValues += @($accessToken, $refreshToken)
-    $userInfo = Get-Field $loginBody @("userInfo")
+    $userInfo = Get-Field $loginBody @("userInfo", "user")
     $userId = Get-Field $userInfo @("userId")
     $branchIds = @(Get-Field $userInfo @("branchIds"))
     if ([string]::IsNullOrWhiteSpace($accessToken) -or
