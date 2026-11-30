@@ -57,11 +57,10 @@ public class RequestResponseLoggingFilter extends Filter {
         // Gọi handler tiếp theo
         Http.RequestHeader requestWithId = requestHeader.addAttr(GatewayController.REQUEST_ID, xRequestId);
         return next.apply(requestWithId).thenApply(result -> {
-            // Thêm X-Served-By vào response (cho biết instance nào phục vụ)
-            // Thêm X-Request-Id vào response (để client track request)
-            return result
-                    .withHeader("X-Served-By", instanceId)
-                    .withHeader("X-Request-Id", xRequestId);
+            Result response = result.header("X-Served-By").isPresent()
+                    ? result
+                    : result.withHeader("X-Served-By", instanceId);
+            return response.withHeader("X-Request-Id", xRequestId);
         });
     }
 

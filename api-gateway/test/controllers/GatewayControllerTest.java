@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeoutException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -130,6 +131,66 @@ class GatewayControllerTest {
     }
 
     @Test
+    void routeNotFoundReturnsStandard404Envelope() {
+        GatewayController controller = controller(mock(ServiceResolver.class), mock(WSClient.class));
+        Http.Request request = fakeRequest("GET", "/api/not-configured")
+                .header("X-Request-Id", "req-not-found")
+                .build();
+
+        Result result = controller.proxy(request, "not-configured").toCompletableFuture().join();
+        JsonNode body = Json.parse(contentAsString(result));
+
+        assertThat(result.status()).isEqualTo(404);
+        assertErrorEnvelope(body, "ROUTE_NOT_FOUND", "req-not-found");
+    }
+
+    @Test
+    void exhaustedTransportFailureReturnsStandard502Envelope() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        when(resolver.resolve(eq("sales-service"), any(Set.class)))
+                .thenAnswer(invocation -> ((Set<?>) invocation.getArgument(1)).isEmpty()
+                        ? Optional.of(instance("sales-1", "sales", 9005))
+                        : Optional.empty());
+        when(wsClient.url("http://sales:9005/shifts/current")).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(1000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("GET")).thenReturn(CompletableFuture.failedFuture(new IOException("offline")));
+        GatewayController controller = controller(resolver, wsClient);
+
+        Result result = controller.proxy(protectedSalesRequest("req-upstream-failure"), "shifts/current")
+                .toCompletableFuture().join();
+        JsonNode body = Json.parse(contentAsString(result));
+
+        assertThat(result.status()).isEqualTo(502);
+        assertErrorEnvelope(body, "UPSTREAM_FAILURE", "req-upstream-failure");
+    }
+
+    @Test
+    void exhaustedTimeoutReturnsStandard504Envelope() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        when(resolver.resolve(eq("sales-service"), any(Set.class)))
+                .thenAnswer(invocation -> ((Set<?>) invocation.getArgument(1)).isEmpty()
+                        ? Optional.of(instance("sales-1", "sales", 9005))
+                        : Optional.empty());
+        when(wsClient.url("http://sales:9005/shifts/current")).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(1000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("GET")).thenReturn(CompletableFuture.failedFuture(new TimeoutException("timeout")));
+        GatewayController controller = controller(resolver, wsClient);
+
+        Result result = controller.proxy(protectedSalesRequest("req-upstream-timeout"), "shifts/current")
+                .toCompletableFuture().join();
+        JsonNode body = Json.parse(contentAsString(result));
+
+        assertThat(result.status()).isEqualTo(504);
+        assertErrorEnvelope(body, "UPSTREAM_TIMEOUT", "req-upstream-timeout");
+    }
+
+    @Test
     void failedInstanceIsExcludedAndRequestRetriesAnotherInstance() {
         ServiceResolver resolver = mock(ServiceResolver.class);
         WSClient wsClient = mock(WSClient.class);
@@ -181,6 +242,21 @@ class GatewayControllerTest {
                 new GatewayRouteConfig(config),
                 new GatewayJwtVerifier(config),
                 config);
+    }
+
+    private Http.Request protectedSalesRequest(String requestId) {
+        return fakeRequest("GET", "/api/sales/shifts/current")
+                .header("Authorization", "Bearer " + token("SP", List.of(3)))
+                .header("X-Request-Id", requestId)
+                .build();
+    }
+
+    private void assertErrorEnvelope(JsonNode body, String code, String requestId) {
+        assertThat(body.path("success").asBoolean()).isFalse();
+        assertThat(body.path("code").asText()).isEqualTo(code);
+        assertThat(body.path("message").asText()).isNotBlank();
+        assertThat(body.path("requestId").asText()).isEqualTo(requestId);
+        assertThat(body.size()).isEqualTo(4);
     }
 
     private String token(String role, List<Integer> branches) {

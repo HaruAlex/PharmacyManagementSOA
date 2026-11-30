@@ -20,6 +20,7 @@ public class JupiterTestsTest {
         LauncherDiscoveryRequest request = LauncherDiscoveryRequestBuilder.request()
                 .selectors(
                         selectPackage("controllers"),
+                        selectPackage("filters"),
                         selectPackage("services"),
                         selectPackage("integration.consul"))
                 .build();

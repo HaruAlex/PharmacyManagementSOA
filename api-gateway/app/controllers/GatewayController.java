@@ -147,7 +147,8 @@ public class GatewayController extends Controller {
                                 : identity.getCurrentBranchId().toString()),
                 requestId,
                 new HashSet<>(),
-                0);
+                0,
+                null);
     }
 
     public Result notFound(Http.Request request, String path) {
@@ -169,11 +170,20 @@ public class GatewayController extends Controller {
             String branchId,
             String requestId,
             Set<String> excludedInstanceIds,
-            int attempt) {
+            int attempt,
+            Throwable lastTransportFailure) {
         final HealthService instance;
         try {
             Optional<HealthService> selected = resolver.resolve(route.getServiceName(), Set.copyOf(excludedInstanceIds));
             if (selected.isEmpty()) {
+                if (lastTransportFailure != null) {
+                    if (isTimeout(lastTransportFailure)) {
+                        return CompletableFuture.completedFuture(
+                                error(504, "UPSTREAM_TIMEOUT", "The upstream service timed out", requestId));
+                    }
+                    return CompletableFuture.completedFuture(
+                            error(502, "UPSTREAM_FAILURE", "The upstream service could not be reached", requestId));
+                }
                 return CompletableFuture.completedFuture(
                         error(503, "SERVICE_UNAVAILABLE", "No healthy instance is available", requestId));
             }
@@ -223,7 +233,8 @@ public class GatewayController extends Controller {
                         + " after instance " + serviceId + " failed");
                 return proxyAttempt(
                         request, route, identity, authorization, branchId,
-                        requestId, excludedInstanceIds, attempt + 1).toCompletableFuture();
+                        requestId, excludedInstanceIds, attempt + 1,
+                        failure == null ? null : unwrap(failure)).toCompletableFuture();
             }
 
             if (failure != null) {

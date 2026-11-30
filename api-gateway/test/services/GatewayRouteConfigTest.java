@@ -36,10 +36,26 @@ class GatewayRouteConfigTest {
         Config stubConfig = ConfigFactory.load("application.stub.conf");
         GatewayRouteConfig routes = new GatewayRouteConfig(stubConfig);
 
-        assertThat(routes.findRoute("/api/stub/items/7"))
+        assertThat(routes.findRoute("/api/stub/probe"))
                 .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("gateway-stub"));
-        assertThat(routes.allowedRoles("/api/stub/items/7", "GET"))
+        assertThat(routes.allowedRoles("/api/stub/probe", "GET"))
                 .contains(Set.of("AD", "WH", "SP"));
+    }
+
+    @Test
+    void catalogApiPrefixRoutesToCatalogAndKeepsLegacyAlias() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/catalog/api/v1/catalog/drugs"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("catalog-service");
+                    assertThat(route.getUpstreamPrefix()).isEmpty();
+                });
+        assertThat(routes.allowedRoles("/api/catalog/api/v1/catalog/drugs", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
+        assertThat(routes.findRoute("/catalog/api/v1/catalog/drugs"))
+                .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("catalog-service"));
     }
 
     private Config config() {
