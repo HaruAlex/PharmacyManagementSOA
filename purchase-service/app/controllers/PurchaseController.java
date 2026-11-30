@@ -9,6 +9,8 @@ import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
 import repository.PurchaseRepository;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import service.PurchaseService;
 
 import javax.inject.Inject;
@@ -26,155 +28,196 @@ public class PurchaseController extends Controller {
     }
 
     public Result createPurchaseOrder(Http.Request request) {
-        return execute(() -> okJson(purchaseOrderCreated(service.createPurchaseOrder(request.body().asJson()))));
+        return execute(request, () -> {
+            JsonNode body = request.body().asJson();
+            int branchId = writeBranch(request, body);
+            return okJson(purchaseOrderCreated(service.createPurchaseOrder(body, branchId, actorId(request))));
+        });
     }
 
     public Result listPurchaseOrders(Http.Request request) {
-        return execute(() -> {
+        return execute(request, () -> {
             String keyword = queryString(request, "keyword");
             Integer supplierId = queryInt(request, "supplierId");
             String status = queryString(request, "status");
-            List<PurchaseRepository.PurchaseRow> rows = service.listOrders(keyword, supplierId, status);
+            List<PurchaseRepository.PurchaseRow> rows = service.listOrders(
+                    keyword, supplierId, status, readScope(request));
             ArrayNode data = Json.newArray();
             for (PurchaseRepository.PurchaseRow row : rows) data.add(purchaseOrderJson(row));
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
-    public Result getPurchaseOrder(long id) {
-        return execute(() -> ok((JsonNode) Json.newObject().put("success", true).set("data", purchaseOrderJson(service.getPurchaseOrder(id)))));
+    public Result getPurchaseOrder(Http.Request request, long id) {
+        return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
+                .set("data", purchaseOrderJson(service.getPurchaseOrder(id, readScope(request))))));
     }
 
-    public Result getPurchaseOrderDetails(long id) {
-        return execute(() -> {
+    public Result getPurchaseOrderDetails(Http.Request request, long id) {
+        return execute(request, () -> {
+            Integer branchScope = readScope(request);
             ArrayNode data = Json.newArray();
-            for (PurchaseRepository.DetailRow row : service.getPurchaseOrderDetails(id)) data.add(orderDetailJson(row));
+            for (PurchaseRepository.DetailRow row : service.getPurchaseOrderDetails(id, branchScope)) {
+                data.add(orderDetailJson(row));
+            }
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
     public Result addPurchaseOrderDetail(Http.Request request, long id) {
-        return execute(() -> {
-            long detailId = service.addPurchaseOrderDetail(id, request.body().asJson());
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            long detailId = service.addPurchaseOrderDetail(id, request.body().asJson(), branchId);
             return ok((JsonNode) Json.newObject().put("success", true).set("data",
                     Json.newObject().put("purchaseOrderId", id).put("purchaseOrderDetailId", detailId)));
         });
     }
 
     public Result updatePurchaseOrderDetail(Http.Request request, long id, long detailId) {
-        return execute(() -> {
-            service.updatePurchaseOrderDetail(id, detailId, request.body().asJson());
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.updatePurchaseOrderDetail(id, detailId, request.body().asJson(), branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Purchase order detail updated"));
         });
     }
 
-    public Result deletePurchaseOrderDetail(long id, long detailId) {
-        return execute(() -> {
-            service.deletePurchaseOrderDetail(id, detailId);
+    public Result deletePurchaseOrderDetail(Http.Request request, long id, long detailId) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.deletePurchaseOrderDetail(id, detailId, branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Purchase order detail deleted"));
         });
     }
 
     public Result updatePurchaseOrder(Http.Request request, long id) {
-        return execute(() -> {
-            service.updatePurchaseOrder(id, request.body().asJson());
-            return ok((JsonNode) Json.newObject().put("success", true).set("data", purchaseOrderJson(service.getPurchaseOrder(id))));
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.updatePurchaseOrder(id, request.body().asJson(), branchId);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", purchaseOrderJson(service.getPurchaseOrder(id, branchId))));
         });
     }
 
-    public Result cancelPurchaseOrder(long id) {
-        return execute(() -> {
-            service.cancelPurchaseOrder(id);
+    public Result cancelPurchaseOrder(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.cancelPurchaseOrder(id, branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Purchase order cancelled"));
         });
     }
 
     public Result createReceipt(Http.Request request) {
-        return execute(() -> okJson(receiptCreated(service.createReceipt(request.body().asJson()))));
+        return execute(request, () -> {
+            JsonNode body = request.body().asJson();
+            int branchId = writeBranch(request, body);
+            return okJson(receiptCreated(service.createReceipt(body, branchId, actorId(request))));
+        });
     }
 
     public Result listReceipts(Http.Request request) {
-        return execute(() -> {
+        return execute(request, () -> {
             String fromDate = queryString(request, "fromDate");
             String toDate = queryString(request, "toDate");
             Integer supplierId = queryInt(request, "supplierId");
             String status = queryString(request, "status");
             ArrayNode data = Json.newArray();
-            for (PurchaseRepository.ReceiptRow row : service.searchReceipts(fromDate, toDate, supplierId, status)) {
+            for (PurchaseRepository.ReceiptRow row : service.searchReceipts(
+                    fromDate, toDate, supplierId, status, readScope(request))) {
                 data.add(receiptJson(row));
             }
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
-    public Result getReceipt(long id) {
-        return execute(() -> {
-            PurchaseRepository.ReceiptRow row = service.getReceipt(id);
+    public Result getReceipt(Http.Request request, long id) {
+        return execute(request, () -> {
+            Integer branchScope = readScope(request);
+            PurchaseRepository.ReceiptRow row = service.getReceipt(id, branchScope);
             ObjectNode data = receiptJson(row);
-            data.set("details", receiptDetailsArray(id));
+            data.set("details", receiptDetailsArray(id, branchScope));
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
     public Result updateReceipt(Http.Request request, long id) {
-        return execute(() -> {
-            service.updateReceipt(id, request.body().asJson());
-            return ok((JsonNode) Json.newObject().put("success", true).set("data", receiptJson(service.getReceipt(id))));
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.updateReceipt(id, request.body().asJson(), branchId);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", receiptJson(service.getReceipt(id, branchId))));
         });
     }
 
-    public Result getReceiptDetails(long receiptId) {
-        return execute(() -> ok((JsonNode) Json.newObject().put("success", true).set("data", receiptDetailsArray(receiptId))));
+    public Result getReceiptDetails(Http.Request request, long receiptId) {
+        return execute(request, () -> {
+            Integer branchScope = readScope(request);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", receiptDetailsArray(receiptId, branchScope)));
+        });
     }
 
     public Result addReceiptDetail(Http.Request request, long receiptId) {
-        return execute(() -> okJson(receiptDetailCreated(receiptId,
-                service.addReceiptDetail(receiptId, request.body().asJson()))));
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            return okJson(receiptDetailCreated(receiptId,
+                    service.addReceiptDetail(receiptId, request.body().asJson(), branchId)));
+        });
     }
 
     public Result updateReceiptDetail(Http.Request request, long receiptId, long detailId) {
-        return execute(() -> {
-            service.updateReceiptDetail(receiptId, detailId, request.body().asJson());
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.updateReceiptDetail(receiptId, detailId, request.body().asJson(), branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Receipt detail updated"));
         });
     }
 
-    public Result deleteReceiptDetail(long receiptId, long detailId) {
-        return execute(() -> {
-            service.deleteReceiptDetail(receiptId, detailId);
+    public Result deleteReceiptDetail(Http.Request request, long receiptId, long detailId) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.deleteReceiptDetail(receiptId, detailId, branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Receipt detail deleted"));
         });
     }
 
     public Result transitionReceipt(Http.Request request, long id) {
-        return execute(() -> {
-            service.transitionReceipt(id, request.body().asJson());
-            return ok((JsonNode) Json.newObject().put("success", true).set("data", receiptJson(service.getReceipt(id))));
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.transitionReceipt(id, request.body().asJson(), branchId, actorId(request));
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", receiptJson(service.getReceipt(id, branchId))));
         });
     }
 
     public Result createSupplierReturn(Http.Request request) {
-        return execute(() -> okJson(supplierReturnCreated(service.createSupplierReturn(request.body().asJson()))));
+        return execute(request, () -> {
+            JsonNode body = request.body().asJson();
+            int branchId = writeBranch(request, body);
+            return okJson(supplierReturnCreated(service.createSupplierReturn(body, branchId, actorId(request))));
+        });
     }
 
     public Result listSupplierReturns(Http.Request request) {
-        return execute(() -> {
+        return execute(request, () -> {
             Integer supplierId = queryInt(request, "supplierId");
             String status = queryString(request, "status");
             ArrayNode data = Json.newArray();
-            for (PurchaseRepository.ReturnRow row : service.listSupplierReturns(supplierId, status)) data.add(supplierReturnJson(row));
+            for (PurchaseRepository.ReturnRow row : service.listSupplierReturns(
+                    supplierId, status, readScope(request))) data.add(supplierReturnJson(row));
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
-    public Result getSupplierReturn(long id) {
-        return execute(() -> ok((JsonNode) Json.newObject().put("success", true).set("data", supplierReturnJson(service.getSupplierReturn(id)))));
+    public Result getSupplierReturn(Http.Request request, long id) {
+        return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
+                .set("data", supplierReturnJson(service.getSupplierReturn(id, readScope(request))))));
     }
 
-    public Result getSupplierReturnDetails(long id) {
-        return execute(() -> {
+    public Result getSupplierReturnDetails(Http.Request request, long id) {
+        return execute(request, () -> {
+            Integer branchScope = readScope(request);
             ArrayNode data = Json.newArray();
-            for (PurchaseRepository.ReturnDetailRow row : service.getSupplierReturnDetails(id)) {
+            for (PurchaseRepository.ReturnDetailRow row : service.getSupplierReturnDetails(id, branchScope)) {
                 data.add(supplierReturnDetailJson(row));
             }
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
@@ -182,44 +225,56 @@ public class PurchaseController extends Controller {
     }
 
     public Result confirmSupplierReturn(Http.Request request, long id) {
-        return execute(() -> {
-            service.confirmSupplierReturn(id, request.body().asJson());
-            return ok((JsonNode) Json.newObject().put("success", true).set("data", supplierReturnJson(service.getSupplierReturn(id))));
+        return execute(request, () -> {
+            int branchId = writeBranch(request, request.body().asJson());
+            service.confirmSupplierReturn(id, request.body().asJson(), branchId, actorId(request));
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", supplierReturnJson(service.getSupplierReturn(id, branchId))));
         });
     }
 
-    public Result cancelSupplierReturn(long id) {
-        return execute(() -> {
-            service.cancelSupplierReturn(id);
+    public Result cancelSupplierReturn(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.cancelSupplierReturn(id, branchId);
             return ok((JsonNode) Json.newObject().put("success", true).put("message", "Supplier return cancelled"));
         });
     }
 
     public Result createSupplierPayment(Http.Request request) {
-        return execute(() -> okJson(supplierPaymentCreated(service.createSupplierPayment(request.body().asJson()))));
+        return execute(request, () -> {
+            JsonNode body = request.body().asJson();
+            int branchId = writeBranch(request, body);
+            return okJson(supplierPaymentCreated(service.createSupplierPayment(body, branchId, actorId(request))));
+        });
     }
 
     public Result listSupplierPayments(Http.Request request) {
-        return execute(() -> {
+        return execute(request, () -> {
             Integer supplierId = queryInt(request, "supplierId");
             ArrayNode data = Json.newArray();
-            for (PurchaseRepository.PaymentRow row : service.listSupplierPayments(supplierId)) data.add(paymentJson(row));
+            for (PurchaseRepository.PaymentRow row : service.listSupplierPayments(
+                    supplierId, readScope(request))) data.add(paymentJson(row));
             return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
         });
     }
 
-    public Result getSupplierPayment(long id) {
-        return execute(() -> ok((JsonNode) Json.newObject().put("success", true).set("data", paymentJson(service.getSupplierPayment(id)))));
+    public Result getSupplierPayment(Http.Request request, long id) {
+        return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
+                .set("data", paymentJson(service.getSupplierPayment(id, readScope(request))))));
     }
 
-    public Result getSupplierDebt(int supplierId) {
-        return execute(() -> ok((JsonNode) Json.newObject().put("success", true)
-                .put("supplierId", supplierId).set("debt", Json.mapper().valueToTree(service.getSupplierDebt(supplierId)))));
+    public Result getSupplierDebt(Http.Request request, int supplierId) {
+        return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
+                .put("supplierId", supplierId)
+                .set("debt", Json.mapper().valueToTree(service.getSupplierDebt(supplierId, readScope(request))))));
     }
 
-    private ArrayNode receiptDetailsArray(long receiptId) {
+    private ArrayNode receiptDetailsArray(long receiptId, Integer branchScope) {
         ArrayNode data = Json.newArray();
-        for (PurchaseRepository.ReceiptDetailRow row : service.getReceiptDetails(receiptId)) data.add(receiptDetailJson(row));
+        for (PurchaseRepository.ReceiptDetailRow row : service.getReceiptDetails(receiptId, branchScope)) {
+            data.add(receiptDetailJson(row));
+        }
         return data;
     }
 
@@ -309,9 +364,38 @@ public class PurchaseController extends Controller {
         }
     }
 
-    private Result execute(CheckedSupplier<Result> action) {
+    private Integer readScope(Http.Request request) {
+        return BranchContext.from(request).readScope();
+    }
+
+    private int requiredWriteBranch(Http.Request request) {
+        return BranchContext.from(request).requireBranchForWrite();
+    }
+
+    private int actorId(Http.Request request) {
+        return BranchContext.from(request).userId();
+    }
+
+    private int writeBranch(Http.Request request, JsonNode body) {
+        Integer bodyBranch = null;
+        if (body != null && body.has("branchId") && !body.get("branchId").isNull()) {
+            JsonNode value = body.get("branchId");
+            if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt() < 1) {
+                throw new BranchContextException(
+                        Http.Status.BAD_REQUEST,
+                        "INVALID_BRANCH_ID",
+                        "body branchId must be a positive integer");
+            }
+            bodyBranch = value.asInt();
+        }
+        return BranchContext.from(request).requireBodyBranch(bodyBranch);
+    }
+
+    private Result execute(Http.Request request, CheckedSupplier<Result> action) {
         try {
             return action.get();
+        } catch (BranchContextException e) {
+            return BranchContext.error(request, e);
         } catch (PurchaseException e) {
             ObjectNode error = Json.newObject().put("success", false).put("error", e.getMessage());
             return status(e.getStatus(), error);

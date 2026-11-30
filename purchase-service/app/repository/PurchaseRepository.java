@@ -87,19 +87,22 @@ public class PurchaseRepository {
         }
     }
 
-    public List<PurchaseRow> listPurchaseOrders(String keyword, Integer supplierId, String status) throws SQLException {
+    public List<PurchaseRow> listPurchaseOrders(
+            String keyword, Integer supplierId, String status, Integer branchScope) throws SQLException {
         StringBuilder sql = new StringBuilder(
                 "SELECT o.PurchaseOrderId,o.OrderCode,o.SupplierId,o.BranchId,o.CreatedBy,o.OrderDate,o.Status,o.Note " +
                 "FROM purchase.PurchaseOrders o WHERE 1=1");
         if (keyword != null && !keyword.isBlank()) sql.append(" AND o.OrderCode LIKE ?");
         if (supplierId != null) sql.append(" AND o.SupplierId=?");
         if (status != null && !status.isBlank()) sql.append(" AND o.Status=?");
+        if (branchScope != null) sql.append(" AND o.BranchId=?");
         sql.append(" ORDER BY o.PurchaseOrderId DESC");
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql.toString())) {
             int i = 1;
             if (keyword != null && !keyword.isBlank()) ps.setString(i++, "%" + keyword + "%");
             if (supplierId != null) ps.setInt(i++, supplierId);
             if (status != null && !status.isBlank()) ps.setString(i++, status);
+            if (branchScope != null) ps.setInt(i++, branchScope);
             List<PurchaseRow> rows = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(PurchaseRow.from(rs));
@@ -109,11 +112,17 @@ public class PurchaseRepository {
     }
 
     public PurchaseRow getPurchaseOrder(long id) throws SQLException {
+        return getPurchaseOrder(id, null);
+    }
+
+    public PurchaseRow getPurchaseOrder(long id, Integer branchScope) throws SQLException {
+        String sql = "SELECT PurchaseOrderId,OrderCode,SupplierId,BranchId,CreatedBy,OrderDate,Status,Note " +
+                "FROM purchase.PurchaseOrders WHERE PurchaseOrderId=?" +
+                (branchScope == null ? "" : " AND BranchId=?");
         try (Connection c = database.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT PurchaseOrderId,OrderCode,SupplierId,BranchId,CreatedBy,OrderDate,Status,Note " +
-                     "FROM purchase.PurchaseOrders WHERE PurchaseOrderId=?")) {
+             PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, id);
+            if (branchScope != null) ps.setInt(2, branchScope);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? PurchaseRow.from(rs) : null;
             }
@@ -166,21 +175,20 @@ public class PurchaseRepository {
         }
     }
 
-    public boolean updatePurchaseOrder(long id, Integer supplierId, Integer branchId, Timestamp orderDate,
+    public boolean updatePurchaseOrder(long id, Integer supplierId, Timestamp orderDate,
                                        boolean noteProvided, String note, String status, String expectedStatus) throws SQLException {
         try (Connection c = database.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "UPDATE purchase.PurchaseOrders SET SupplierId=COALESCE(?,SupplierId),BranchId=COALESCE(?,BranchId)," +
+                     "UPDATE purchase.PurchaseOrders SET SupplierId=COALESCE(?,SupplierId)," +
                      "OrderDate=COALESCE(?,OrderDate),Note=CASE WHEN ?=1 THEN ? ELSE Note END," +
                      "Status=COALESCE(?,Status) WHERE PurchaseOrderId=? AND Status=?")) {
             if (supplierId == null) ps.setNull(1, Types.INTEGER); else ps.setInt(1, supplierId);
-            if (branchId == null) ps.setNull(2, Types.INTEGER); else ps.setInt(2, branchId);
-            if (orderDate == null) ps.setNull(3, Types.TIMESTAMP); else ps.setTimestamp(3, orderDate);
-            ps.setBoolean(4, noteProvided);
-            ps.setString(5, note);
-            if (status == null) ps.setNull(6, Types.VARCHAR); else ps.setString(6, status);
-            ps.setLong(7, id);
-            ps.setString(8, expectedStatus);
+            if (orderDate == null) ps.setNull(2, Types.TIMESTAMP); else ps.setTimestamp(2, orderDate);
+            ps.setBoolean(3, noteProvided);
+            ps.setString(4, note);
+            if (status == null) ps.setNull(5, Types.VARCHAR); else ps.setString(5, status);
+            ps.setLong(6, id);
+            ps.setString(7, expectedStatus);
             return ps.executeUpdate() > 0;
         }
     }
@@ -248,18 +256,26 @@ public class PurchaseRepository {
     }
 
     public ReceiptRow getReceipt(long id) throws SQLException {
+        return getReceipt(id, null);
+    }
+
+    public ReceiptRow getReceipt(long id, Integer branchScope) throws SQLException {
+        String sql = "SELECT PurchaseReceiptId,ReceiptCode,PurchaseOrderId,SupplierId,BranchId,CreatedBy,ApprovedBy,ReceiptDate,Status,TotalAmount,Note " +
+                "FROM purchase.PurchaseReceipts WHERE PurchaseReceiptId=?" +
+                (branchScope == null ? "" : " AND BranchId=?");
         try (Connection c = database.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT PurchaseReceiptId,ReceiptCode,PurchaseOrderId,SupplierId,BranchId,CreatedBy,ApprovedBy,ReceiptDate,Status,TotalAmount,Note " +
-                     "FROM purchase.PurchaseReceipts WHERE PurchaseReceiptId=?")) {
+             PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, id);
+            if (branchScope != null) ps.setInt(2, branchScope);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? ReceiptRow.from(rs) : null;
             }
         }
     }
 
-    public List<ReceiptRow> searchReceipts(Timestamp fromDate, Timestamp toDate, Integer supplierId, String status) throws SQLException {
+    public List<ReceiptRow> searchReceipts(
+            Timestamp fromDate, Timestamp toDate, Integer supplierId, String status, Integer branchScope)
+            throws SQLException {
         StringBuilder sql = new StringBuilder(
                 "SELECT PurchaseReceiptId,ReceiptCode,PurchaseOrderId,SupplierId,BranchId,CreatedBy,ApprovedBy,ReceiptDate,Status,TotalAmount,Note " +
                 "FROM purchase.PurchaseReceipts WHERE 1=1");
@@ -267,6 +283,7 @@ public class PurchaseRepository {
         if (toDate != null) sql.append(" AND ReceiptDate<=?");
         if (supplierId != null) sql.append(" AND SupplierId=?");
         if (status != null && !status.isBlank()) sql.append(" AND Status=?");
+        if (branchScope != null) sql.append(" AND BranchId=?");
         sql.append(" ORDER BY ReceiptDate DESC, PurchaseReceiptId DESC");
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql.toString())) {
             int i = 1;
@@ -274,6 +291,7 @@ public class PurchaseRepository {
             if (toDate != null) ps.setTimestamp(i++, toDate);
             if (supplierId != null) ps.setInt(i++, supplierId);
             if (status != null && !status.isBlank()) ps.setString(i++, status);
+            if (branchScope != null) ps.setInt(i++, branchScope);
             List<ReceiptRow> rows = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(ReceiptRow.from(rs));
@@ -344,19 +362,18 @@ public class PurchaseRepository {
         }
     }
 
-    public boolean updateReceipt(long id, Long purchaseOrderId, Integer supplierId, Integer branchId,
+    public boolean updateReceipt(long id, Long purchaseOrderId, Integer supplierId,
                                  Timestamp receiptDate, String note) throws SQLException {
         try (Connection c = database.getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "UPDATE purchase.PurchaseReceipts SET PurchaseOrderId=COALESCE(?,PurchaseOrderId)," +
-                     "SupplierId=COALESCE(?,SupplierId),BranchId=COALESCE(?,BranchId)," +
+                     "SupplierId=COALESCE(?,SupplierId)," +
                      "ReceiptDate=COALESCE(?,ReceiptDate),Note=? WHERE PurchaseReceiptId=?")) {
             if (purchaseOrderId == null) ps.setNull(1, Types.BIGINT); else ps.setLong(1, purchaseOrderId);
             if (supplierId == null) ps.setNull(2, Types.INTEGER); else ps.setInt(2, supplierId);
-            if (branchId == null) ps.setNull(3, Types.INTEGER); else ps.setInt(3, branchId);
-            if (receiptDate == null) ps.setNull(4, Types.TIMESTAMP); else ps.setTimestamp(4, receiptDate);
-            ps.setString(5, note);
-            ps.setLong(6, id);
+            if (receiptDate == null) ps.setNull(3, Types.TIMESTAMP); else ps.setTimestamp(3, receiptDate);
+            ps.setString(4, note);
+            ps.setLong(5, id);
             return ps.executeUpdate() > 0;
         }
     }
@@ -637,28 +654,37 @@ public class PurchaseRepository {
     }
 
     public ReturnRow getSupplierReturn(long id) throws SQLException {
+        return getSupplierReturn(id, null);
+    }
+
+    public ReturnRow getSupplierReturn(long id, Integer branchScope) throws SQLException {
+        String sql = "SELECT SupplierReturnId,ReturnCode,SupplierId,BranchId,CreatedBy,ReturnDate,Status,Reason " +
+                "FROM purchase.SupplierReturns WHERE SupplierReturnId=?" +
+                (branchScope == null ? "" : " AND BranchId=?");
         try (Connection c = database.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT SupplierReturnId,ReturnCode,SupplierId,BranchId,CreatedBy,ReturnDate,Status,Reason " +
-                     "FROM purchase.SupplierReturns WHERE SupplierReturnId=?")) {
+             PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, id);
+            if (branchScope != null) ps.setInt(2, branchScope);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? ReturnRow.from(rs) : null;
             }
         }
     }
 
-    public List<ReturnRow> listSupplierReturns(Integer supplierId, String status) throws SQLException {
+    public List<ReturnRow> listSupplierReturns(
+            Integer supplierId, String status, Integer branchScope) throws SQLException {
         StringBuilder sql = new StringBuilder(
                 "SELECT SupplierReturnId,ReturnCode,SupplierId,BranchId,CreatedBy,ReturnDate,Status,Reason " +
                 "FROM purchase.SupplierReturns WHERE 1=1");
         if (supplierId != null) sql.append(" AND SupplierId=?");
         if (status != null && !status.isBlank()) sql.append(" AND Status=?");
+        if (branchScope != null) sql.append(" AND BranchId=?");
         sql.append(" ORDER BY SupplierReturnId DESC");
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql.toString())) {
             int i = 1;
             if (supplierId != null) ps.setInt(i++, supplierId);
             if (status != null && !status.isBlank()) ps.setString(i++, status);
+            if (branchScope != null) ps.setInt(i++, branchScope);
             List<ReturnRow> rows = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(ReturnRow.from(rs));
@@ -781,23 +807,34 @@ public class PurchaseRepository {
     }
 
     public PaymentRow getSupplierPayment(long id) throws SQLException {
+        return getSupplierPayment(id, null);
+    }
+
+    public PaymentRow getSupplierPayment(long id, Integer branchScope) throws SQLException {
+        String sql = "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
+                "FROM purchase.SupplierPayments WHERE SupplierPaymentId=?" +
+                (branchScope == null ? "" : " AND BranchId=?");
         try (Connection c = database.getConnection();
-             PreparedStatement ps = c.prepareStatement(
-                     "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
-                     "FROM purchase.SupplierPayments WHERE SupplierPaymentId=?")) {
+             PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setLong(1, id);
+            if (branchScope != null) ps.setInt(2, branchScope);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next() ? PaymentRow.from(rs) : null;
             }
         }
     }
 
-    public List<PaymentRow> listSupplierPayments(Integer supplierId) throws SQLException {
-        String sql = "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
-                "FROM purchase.SupplierPayments " + (supplierId == null ? "" : "WHERE SupplierId=? ") +
-                "ORDER BY PaymentDate DESC,SupplierPaymentId DESC";
-        try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            if (supplierId != null) ps.setInt(1, supplierId);
+    public List<PaymentRow> listSupplierPayments(Integer supplierId, Integer branchScope) throws SQLException {
+        StringBuilder sql = new StringBuilder(
+                "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
+                        "FROM purchase.SupplierPayments WHERE 1=1");
+        if (supplierId != null) sql.append(" AND SupplierId=?");
+        if (branchScope != null) sql.append(" AND BranchId=?");
+        sql.append(" ORDER BY PaymentDate DESC,SupplierPaymentId DESC");
+        try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql.toString())) {
+            int i = 1;
+            if (supplierId != null) ps.setInt(i++, supplierId);
+            if (branchScope != null) ps.setInt(i++, branchScope);
             List<PaymentRow> rows = new ArrayList<>();
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(PaymentRow.from(rs));
@@ -806,19 +843,27 @@ public class PurchaseRepository {
         }
     }
 
-    public BigDecimal getSupplierDebt(int supplierId) throws SQLException {
+    public BigDecimal getSupplierDebt(int supplierId, Integer branchScope) throws SQLException {
+        String receiptBranch = branchScope == null ? "" : " AND BranchId=?";
+        String paymentBranch = branchScope == null ? "" : " AND BranchId=?";
+        String returnBranch = branchScope == null ? "" : " AND r.BranchId=?";
         try (Connection c = database.getConnection();
              PreparedStatement ps = c.prepareStatement(
                      "DECLARE @approved DECIMAL(18,2); " +
-                     "SELECT @approved=COALESCE(SUM(TotalAmount),0) FROM purchase.PurchaseReceipts WHERE SupplierId=? AND Status='APPROVED'; " +
+                     "SELECT @approved=COALESCE(SUM(TotalAmount),0) FROM purchase.PurchaseReceipts " +
+                     "WHERE SupplierId=? AND Status='APPROVED'" + receiptBranch + "; " +
                      "SELECT @approved " +
-                     "- COALESCE((SELECT SUM(Amount) FROM purchase.SupplierPayments WHERE SupplierId=?),0) " +
+                     "- COALESCE((SELECT SUM(Amount) FROM purchase.SupplierPayments WHERE SupplierId=?" + paymentBranch + "),0) " +
                      "- COALESCE((SELECT SUM(d.QuantityBase*d.UnitCostBase) FROM purchase.SupplierReturns r " +
                      "JOIN purchase.SupplierReturnDetails d ON d.SupplierReturnId=r.SupplierReturnId " +
-                     "WHERE r.SupplierId=? AND r.Status='APPROVED'),0) AS Debt")) {
-            ps.setInt(1, supplierId);
-            ps.setInt(2, supplierId);
-            ps.setInt(3, supplierId);
+                     "WHERE r.SupplierId=? AND r.Status='APPROVED'" + returnBranch + "),0) AS Debt")) {
+            int i = 1;
+            ps.setInt(i++, supplierId);
+            if (branchScope != null) ps.setInt(i++, branchScope);
+            ps.setInt(i++, supplierId);
+            if (branchScope != null) ps.setInt(i++, branchScope);
+            ps.setInt(i++, supplierId);
+            if (branchScope != null) ps.setInt(i, branchScope);
             try (ResultSet rs = ps.executeQuery()) {
                 rs.next();
                 return rs.getBigDecimal("Debt");

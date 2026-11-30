@@ -234,3 +234,22 @@ Giai đoạn 3.
   routes remain protected; correcting Auth's service-to-service identity
   propagation is not part of this Catalog commit.
 
+## Giai đoạn 2 — Bước 4b: Purchase branch scope
+
+- Purchase list and ID endpoints for purchase orders, receipts, supplier
+  returns, payments, and supplier debt now apply the selected branch scope.
+  Detail reads first verify that the parent record belongs to the selected
+  branch before returning child rows.
+- Purchase-order, receipt, supplier-return, and supplier-payment writes require
+  a branch from the authenticated request context. A supplied body `branchId`
+  must match that context; updates do not change an existing record's branch.
+- Actor IDs for order/receipt/return creation, receipt approval, supplier
+  return confirmation, and payments now come from the authenticated JWT
+  identity. A mismatching body actor ID is rejected.
+- Supplier debt and payment reads scoped to one branch exclude payments with
+  `BranchId IS NULL`; AD requests without a selected branch retain chain-wide
+  reads.
+- Verification: `purchase-service` `sbt -batch test` — 10 passed, 0 failed.
+  Direct runtime checks with branch-specific tokens and the configured SQL
+  Server have not yet been run.
+

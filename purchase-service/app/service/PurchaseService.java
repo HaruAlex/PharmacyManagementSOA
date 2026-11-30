@@ -4,6 +4,7 @@ import exception.PurchaseException;
 import play.db.Database;
 import play.mvc.Http;
 import repository.PurchaseRepository;
+import security.BranchContext.BranchContextException;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -26,11 +27,13 @@ public class PurchaseService {
         this.repository = repository;
     }
 
-    public long createPurchaseOrder(JsonNode body) {
+    public long createPurchaseOrder(JsonNode body, int selectedBranchId, int actorId) {
         requireBody(body);
         int supplierId = requiredInt(body, "supplierId");
-        int branchId = requiredInt(body, "branchId");
-        int createdBy = requiredInt(body, "createdBy");
+        verifyBodyBranch(body, selectedBranchId);
+        verifyBodyActor(body, "createdBy", actorId);
+        int branchId = selectedBranchId;
+        int createdBy = actorId;
         requireSupplier(supplierId);
         requireBranch(branchId);
         requireUser(createdBy);
@@ -50,21 +53,28 @@ public class PurchaseService {
         }
     }
 
-    public List<PurchaseRepository.PurchaseRow> listPurchaseOrders(JsonNode ignored, JsonNode query) {
-        return listOrders(text(query, "keyword"), intOptional(query, "supplierId"), text(query, "status"));
+    public List<PurchaseRepository.PurchaseRow> listPurchaseOrders(
+            JsonNode ignored, JsonNode query, Integer branchScope) {
+        return listOrders(text(query, "keyword"), intOptional(query, "supplierId"),
+                text(query, "status"), branchScope);
     }
 
-    public List<PurchaseRepository.PurchaseRow> listOrders(String keyword, Integer supplierId, String status) {
+    public List<PurchaseRepository.PurchaseRow> listOrders(
+            String keyword, Integer supplierId, String status, Integer branchScope) {
         try {
-            return repository.listPurchaseOrders(keyword, supplierId, status);
+            return repository.listPurchaseOrders(keyword, supplierId, status, branchScope);
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
     public PurchaseRepository.PurchaseRow getPurchaseOrder(long id) {
+        return getPurchaseOrder(id, null);
+    }
+
+    public PurchaseRepository.PurchaseRow getPurchaseOrder(long id, Integer branchScope) {
         try {
-            PurchaseRepository.PurchaseRow row = repository.getPurchaseOrder(id);
+            PurchaseRepository.PurchaseRow row = repository.getPurchaseOrder(id, branchScope);
             if (row == null) throw notFound("Purchase order not found");
             return row;
         } catch (SQLException e) {
@@ -72,8 +82,8 @@ public class PurchaseService {
         }
     }
 
-    public List<PurchaseRepository.DetailRow> getPurchaseOrderDetails(long id) {
-        getPurchaseOrder(id);
+    public List<PurchaseRepository.DetailRow> getPurchaseOrderDetails(long id, Integer branchScope) {
+        getPurchaseOrder(id, branchScope);
         try {
             return repository.getPurchaseOrderDetails(id);
         } catch (SQLException e) {
@@ -81,8 +91,8 @@ public class PurchaseService {
         }
     }
 
-    public long addPurchaseOrderDetail(long id, JsonNode body) {
-        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id);
+    public long addPurchaseOrderDetail(long id, JsonNode body, Integer branchScope) {
+        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id, branchScope);
         if (!"DRAFT".equals(order.status)) throw conflict("Purchase order details can only be changed while DRAFT");
         PurchaseRepository.OrderDetail detail = parsePurchaseOrderDetail(body);
         try {
@@ -92,8 +102,8 @@ public class PurchaseService {
         }
     }
 
-    public void updatePurchaseOrderDetail(long id, long detailId, JsonNode body) {
-        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id);
+    public void updatePurchaseOrderDetail(long id, long detailId, JsonNode body, Integer branchScope) {
+        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id, branchScope);
         if (!"DRAFT".equals(order.status)) throw conflict("Purchase order details can only be changed while DRAFT");
         PurchaseRepository.OrderDetail detail = parsePurchaseOrderDetail(body);
         try {
@@ -105,8 +115,8 @@ public class PurchaseService {
         }
     }
 
-    public void deletePurchaseOrderDetail(long id, long detailId) {
-        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id);
+    public void deletePurchaseOrderDetail(long id, long detailId, Integer branchScope) {
+        PurchaseRepository.PurchaseRow order = getPurchaseOrder(id, branchScope);
         if (!"DRAFT".equals(order.status)) throw conflict("Purchase order details can only be changed while DRAFT");
         try {
             if (!repository.deletePurchaseOrderDetail(id, detailId)) {
@@ -117,13 +127,12 @@ public class PurchaseService {
         }
     }
 
-    public void updatePurchaseOrder(long id, JsonNode body) {
-        PurchaseRepository.PurchaseRow current = getPurchaseOrder(id);
+    public void updatePurchaseOrder(long id, JsonNode body, Integer branchScope) {
+        PurchaseRepository.PurchaseRow current = getPurchaseOrder(id, branchScope);
         requireBody(body);
         Integer supplierId = intOptional(body, "supplierId");
-        Integer branchId = intOptional(body, "branchId");
         if (supplierId != null) requireSupplier(supplierId);
-        if (branchId != null) requireBranch(branchId);
+        verifyBodyBranch(body, current.branchId);
         Timestamp date = body.has("orderDate") ? parseTimestamp(body.get("orderDate").asText(), "orderDate") : null;
         String status = text(body, "status");
         if (status != null && !List.of("DRAFT", "SUBMITTED", "APPROVED", "CANCELLED").contains(status)) {
@@ -142,7 +151,7 @@ public class PurchaseService {
             if (!validTransition) throw conflict("Invalid purchase order status transition");
         }
         try {
-            if (!repository.updatePurchaseOrder(id, supplierId, branchId, date, body.has("note"),
+            if (!repository.updatePurchaseOrder(id, supplierId, date, body.has("note"),
                     text(body, "note"), status, current.status)) {
                 throw conflict("Purchase order was changed; reload and retry");
             }
@@ -151,8 +160,8 @@ public class PurchaseService {
         }
     }
 
-    public void cancelPurchaseOrder(long id) {
-        getPurchaseOrder(id);
+    public void cancelPurchaseOrder(long id, Integer branchScope) {
+        getPurchaseOrder(id, branchScope);
         try {
             if (!repository.cancelPurchaseOrder(id)) throw conflict("Only DRAFT purchase order can be cancelled");
         } catch (SQLException e) {
@@ -160,18 +169,20 @@ public class PurchaseService {
         }
     }
 
-    public long createReceipt(JsonNode body) {
+    public long createReceipt(JsonNode body, int selectedBranchId, int actorId) {
         requireBody(body);
         int supplierId = requiredInt(body, "supplierId");
-        int branchId = requiredInt(body, "branchId");
-        int createdBy = requiredInt(body, "createdBy");
+        verifyBodyBranch(body, selectedBranchId);
+        verifyBodyActor(body, "createdBy", actorId);
+        int branchId = selectedBranchId;
+        int createdBy = actorId;
         requireSupplier(supplierId);
         requireBranch(branchId);
         requireUser(createdBy);
         Long purchaseOrderId = longOptional(body, "purchaseOrderId");
         if (purchaseOrderId != null) {
             try {
-                PurchaseRepository.PurchaseRow po = repository.getPurchaseOrder(purchaseOrderId);
+                PurchaseRepository.PurchaseRow po = repository.getPurchaseOrder(purchaseOrderId, branchId);
                 if (po == null) throw notFound("Purchase order not found");
                 if (po.supplierId != supplierId) throw badRequest("Receipt supplier must match purchase order supplier");
             } catch (SQLException e) {
@@ -193,8 +204,12 @@ public class PurchaseService {
     }
 
     public PurchaseRepository.ReceiptRow getReceipt(long id) {
+        return getReceipt(id, null);
+    }
+
+    public PurchaseRepository.ReceiptRow getReceipt(long id, Integer branchScope) {
         try {
-            PurchaseRepository.ReceiptRow row = repository.getReceipt(id);
+            PurchaseRepository.ReceiptRow row = repository.getReceipt(id, branchScope);
             if (row == null) throw notFound("Purchase receipt not found");
             return row;
         } catch (SQLException e) {
@@ -202,20 +217,19 @@ public class PurchaseService {
         }
     }
 
-    public void updateReceipt(long id, JsonNode body) {
-        PurchaseRepository.ReceiptRow row = getReceipt(id);
+    public void updateReceipt(long id, JsonNode body, Integer branchScope) {
+        PurchaseRepository.ReceiptRow row = getReceipt(id, branchScope);
         if (!"DRAFT".equals(row.status)) throw conflict("Only DRAFT purchase receipt can be updated");
         requireBody(body);
         Long poId = longOptional(body, "purchaseOrderId");
         Integer supplierId = intOptional(body, "supplierId");
-        Integer branchId = intOptional(body, "branchId");
         if (supplierId != null) requireSupplier(supplierId);
-        if (branchId != null) requireBranch(branchId);
+        verifyBodyBranch(body, row.branchId);
         Long effectivePoId = poId == null ? row.purchaseOrderId : poId;
         int effectiveSupplierId = supplierId == null ? row.supplierId : supplierId;
         if (effectivePoId != null) {
             try {
-                PurchaseRepository.PurchaseRow order = repository.getPurchaseOrder(effectivePoId);
+                PurchaseRepository.PurchaseRow order = repository.getPurchaseOrder(effectivePoId, row.branchId);
                 if (order == null) throw notFound("Purchase order not found");
                 if (order.supplierId != effectiveSupplierId) {
                     throw badRequest("Receipt supplier must match purchase order supplier");
@@ -226,14 +240,14 @@ public class PurchaseService {
         }
         Timestamp date = body.has("receiptDate") ? parseTimestamp(body.get("receiptDate").asText(), "receiptDate") : null;
         try {
-            repository.updateReceipt(id, poId, supplierId, branchId, date, text(body, "note"));
+            repository.updateReceipt(id, poId, supplierId, date, text(body, "note"));
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
-    public List<PurchaseRepository.ReceiptRow> searchReceipts(String fromDate, String toDate,
-                                                              Integer supplierId, String status) {
+    public List<PurchaseRepository.ReceiptRow> searchReceipts(
+            String fromDate, String toDate, Integer supplierId, String status, Integer branchScope) {
         Timestamp from = fromDate == null ? null : parseTimestamp(fromDate, "fromDate");
         Timestamp to = null;
         if (toDate != null) {
@@ -250,14 +264,14 @@ public class PurchaseService {
             throw badRequest("Invalid receipt status");
         }
         try {
-            return repository.searchReceipts(from, to, supplierId, status);
+            return repository.searchReceipts(from, to, supplierId, status, branchScope);
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
-    public List<PurchaseRepository.ReceiptDetailRow> getReceiptDetails(long receiptId) {
-        getReceipt(receiptId);
+    public List<PurchaseRepository.ReceiptDetailRow> getReceiptDetails(long receiptId, Integer branchScope) {
+        getReceipt(receiptId, branchScope);
         try {
             return repository.getReceiptDetails(receiptId);
         } catch (SQLException e) {
@@ -265,8 +279,8 @@ public class PurchaseService {
         }
     }
 
-    public long addReceiptDetail(long receiptId, JsonNode body) {
-        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId);
+    public long addReceiptDetail(long receiptId, JsonNode body, Integer branchScope) {
+        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId, branchScope);
         if (!"DRAFT".equals(receipt.status)) throw conflict("Receipt details can only be added while DRAFT");
         requireBody(body);
         PurchaseRepository.ReceiptDetail d = parseReceiptDetail(body);
@@ -277,8 +291,8 @@ public class PurchaseService {
         }
     }
 
-    public void updateReceiptDetail(long receiptId, long detailId, JsonNode body) {
-        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId);
+    public void updateReceiptDetail(long receiptId, long detailId, JsonNode body, Integer branchScope) {
+        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId, branchScope);
         if (!"DRAFT".equals(receipt.status)) throw conflict("Receipt details can only be updated while DRAFT");
         requireBody(body);
         try {
@@ -294,8 +308,8 @@ public class PurchaseService {
         }
     }
 
-    public void deleteReceiptDetail(long receiptId, long detailId) {
-        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId);
+    public void deleteReceiptDetail(long receiptId, long detailId, Integer branchScope) {
+        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId, branchScope);
         if (!"DRAFT".equals(receipt.status)) throw conflict("Receipt details can only be deleted while DRAFT");
         try {
             if (!repository.getReceiptDetailOwnership(receiptId, detailId)) throw notFound("Receipt detail not found");
@@ -305,15 +319,15 @@ public class PurchaseService {
         }
     }
 
-    public void transitionReceipt(long receiptId, JsonNode body) {
-        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId);
+    public void transitionReceipt(long receiptId, JsonNode body, Integer branchScope, int actorId) {
+        PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId, branchScope);
         requireBody(body);
         String status = requiredText(body, "status");
         if (!List.of("SUBMITTED", "APPROVED", "CANCELLED").contains(status)) {
             throw badRequest("Invalid receipt status");
         }
-        Integer approvedBy = intOptional(body, "approvedBy");
-        if ("APPROVED".equals(status) && approvedBy == null) approvedBy = receipt.createdBy;
+        verifyBodyActor(body, "approvedBy", actorId);
+        Integer approvedBy = "APPROVED".equals(status) ? actorId : null;
         if (approvedBy != null) requireUser(approvedBy);
         try {
             if ("SUBMITTED".equals(status) || "APPROVED".equals(status)) {
@@ -358,11 +372,13 @@ public class PurchaseService {
         return detail;
     }
 
-    public long createSupplierReturn(JsonNode body) {
+    public long createSupplierReturn(JsonNode body, int selectedBranchId, int actorId) {
         requireBody(body);
         int supplierId = requiredInt(body, "supplierId");
-        int branchId = requiredInt(body, "branchId");
-        int createdBy = requiredInt(body, "createdBy");
+        verifyBodyBranch(body, selectedBranchId);
+        verifyBodyActor(body, "createdBy", actorId);
+        int branchId = selectedBranchId;
+        int createdBy = actorId;
         requireSupplier(supplierId);
         requireBranch(branchId);
         requireUser(createdBy);
@@ -398,8 +414,12 @@ public class PurchaseService {
     }
 
     public PurchaseRepository.ReturnRow getSupplierReturn(long id) {
+        return getSupplierReturn(id, null);
+    }
+
+    public PurchaseRepository.ReturnRow getSupplierReturn(long id, Integer branchScope) {
         try {
-            PurchaseRepository.ReturnRow row = repository.getSupplierReturn(id);
+            PurchaseRepository.ReturnRow row = repository.getSupplierReturn(id, branchScope);
             if (row == null) throw notFound("Supplier return not found");
             return row;
         } catch (SQLException e) {
@@ -407,16 +427,17 @@ public class PurchaseService {
         }
     }
 
-    public List<PurchaseRepository.ReturnRow> listSupplierReturns(Integer supplierId, String status) {
+    public List<PurchaseRepository.ReturnRow> listSupplierReturns(
+            Integer supplierId, String status, Integer branchScope) {
         try {
-            return repository.listSupplierReturns(supplierId, status);
+            return repository.listSupplierReturns(supplierId, status, branchScope);
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
-    public List<PurchaseRepository.ReturnDetailRow> getSupplierReturnDetails(long id) {
-        getSupplierReturn(id);
+    public List<PurchaseRepository.ReturnDetailRow> getSupplierReturnDetails(long id, Integer branchScope) {
+        getSupplierReturn(id, branchScope);
         try {
             return repository.getSupplierReturnDetails(id);
         } catch (SQLException e) {
@@ -424,13 +445,12 @@ public class PurchaseService {
         }
     }
 
-    public void confirmSupplierReturn(long id, JsonNode body) {
-        PurchaseRepository.ReturnRow row = getSupplierReturn(id);
-        int createdBy = body != null && body.has("createdBy")
-                ? body.get("createdBy").asInt() : row.createdBy;
-        requireUser(createdBy);
+    public void confirmSupplierReturn(long id, JsonNode body, Integer branchScope, int actorId) {
+        getSupplierReturn(id, branchScope);
+        verifyBodyActor(body, "createdBy", actorId);
+        requireUser(actorId);
         try {
-            if (!repository.confirmSupplierReturn(id, createdBy)) throw notFound("Supplier return not found");
+            if (!repository.confirmSupplierReturn(id, actorId)) throw notFound("Supplier return not found");
         } catch (IllegalArgumentException e) {
             throw conflict(e.getMessage());
         } catch (SQLException e) {
@@ -438,8 +458,8 @@ public class PurchaseService {
         }
     }
 
-    public void cancelSupplierReturn(long id) {
-        getSupplierReturn(id);
+    public void cancelSupplierReturn(long id, Integer branchScope) {
+        getSupplierReturn(id, branchScope);
         try {
             if (!repository.cancelSupplierReturn(id)) throw conflict("Only DRAFT supplier return can be cancelled");
         } catch (SQLException e) {
@@ -447,10 +467,12 @@ public class PurchaseService {
         }
     }
 
-    public long createSupplierPayment(JsonNode body) {
+    public long createSupplierPayment(JsonNode body, int selectedBranchId, int actorId) {
         requireBody(body);
         int supplierId = requiredInt(body, "supplierId");
-        int paidBy = requiredInt(body, "paidBy");
+        verifyBodyBranch(body, selectedBranchId);
+        verifyBodyActor(body, "paidBy", actorId);
+        int paidBy = actorId;
         requireSupplier(supplierId);
         requireUser(paidBy);
         BigDecimal amount = requiredDecimal(body, "amount");
@@ -458,25 +480,27 @@ public class PurchaseService {
         String method = requiredText(body, "paymentMethod");
         if (!List.of("CASH", "BANK_TRANSFER").contains(method)) throw badRequest("Invalid payment method");
         try {
-            BigDecimal debt = repository.getSupplierDebt(supplierId);
+            BigDecimal debt = repository.getSupplierDebt(supplierId, selectedBranchId);
             if (amount.compareTo(debt) > 0) throw badRequest("Payment amount exceeds outstanding debt");
         } catch (SQLException e) {
             throw sqlError(e);
         }
         Timestamp date = body.has("paymentDate") ? parseTimestamp(body.get("paymentDate").asText(), "paymentDate") : new Timestamp(System.currentTimeMillis());
-        Integer branchId = intOptional(body, "branchId");
-        if (branchId != null) requireBranch(branchId);
         try {
             return repository.createSupplierPayment(uniqueCode(body, "paymentCode", "TT"),
-                    supplierId, branchId, paidBy, date, amount, method, text(body, "note"));
+                    supplierId, selectedBranchId, paidBy, date, amount, method, text(body, "note"));
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
     public PurchaseRepository.PaymentRow getSupplierPayment(long id) {
+        return getSupplierPayment(id, null);
+    }
+
+    public PurchaseRepository.PaymentRow getSupplierPayment(long id, Integer branchScope) {
         try {
-            PurchaseRepository.PaymentRow row = repository.getSupplierPayment(id);
+            PurchaseRepository.PaymentRow row = repository.getSupplierPayment(id, branchScope);
             if (row == null) throw notFound("Supplier payment not found");
             return row;
         } catch (SQLException e) {
@@ -484,19 +508,19 @@ public class PurchaseService {
         }
     }
 
-    public List<PurchaseRepository.PaymentRow> listSupplierPayments(Integer supplierId) {
+    public List<PurchaseRepository.PaymentRow> listSupplierPayments(Integer supplierId, Integer branchScope) {
         if (supplierId != null) requireSupplier(supplierId);
         try {
-            return repository.listSupplierPayments(supplierId);
+            return repository.listSupplierPayments(supplierId, branchScope);
         } catch (SQLException e) {
             throw sqlError(e);
         }
     }
 
-    public BigDecimal getSupplierDebt(int supplierId) {
+    public BigDecimal getSupplierDebt(int supplierId, Integer branchScope) {
         requireSupplier(supplierId);
         try {
-            return repository.getSupplierDebt(supplierId);
+            return repository.getSupplierDebt(supplierId, branchScope);
         } catch (SQLException e) {
             throw sqlError(e);
         }
@@ -563,6 +587,37 @@ public class PurchaseService {
 
     private void requireBody(JsonNode body) {
         if (body == null || body.isNull()) throw badRequest("Missing JSON body");
+    }
+
+    private void verifyBodyBranch(JsonNode body, int selectedBranchId) {
+        if (body == null || !body.has("branchId") || body.get("branchId").isNull()) return;
+        JsonNode value = body.get("branchId");
+        if (!value.isIntegralNumber() || !value.canConvertToInt() || value.asInt() < 1) {
+            throw new BranchContextException(
+                    Http.Status.BAD_REQUEST,
+                    "INVALID_BRANCH_ID",
+                    "body branchId must be a positive integer");
+        }
+        if (value.asInt() != selectedBranchId) {
+            throw new BranchContextException(
+                    Http.Status.FORBIDDEN,
+                    "BRANCH_FORBIDDEN",
+                    "The body branchId does not match the selected branch");
+        }
+    }
+
+    private void verifyBodyActor(JsonNode body, String field, int actorId) {
+        if (body == null || !body.has(field) || body.get(field).isNull()) return;
+        JsonNode value = body.get(field);
+        if (!value.isIntegralNumber() || !value.canConvertToInt()) {
+            throw badRequest(field + " must be an integer");
+        }
+        if (value.asInt() != actorId) {
+            throw new BranchContextException(
+                    Http.Status.FORBIDDEN,
+                    "USER_FORBIDDEN",
+                    "The body user ID does not match the authenticated user");
+        }
     }
 
     private void requirePositive(BigDecimal value, String name) {

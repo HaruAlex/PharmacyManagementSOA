@@ -5,6 +5,7 @@ import exception.PurchaseException;
 import org.junit.Test;
 import play.libs.Json;
 import repository.PurchaseRepository;
+import security.BranchContext.BranchContextException;
 
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -20,7 +21,7 @@ public class PurchaseServiceTest {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseService service = new PurchaseService(repository);
 
-        service.searchReceipts("2025-02-10", "2025-02-10", null, null);
+        service.searchReceipts("2025-02-10", "2025-02-10", null, null, 7);
 
         assertEquals(Timestamp.valueOf("2025-02-10 00:00:00"), repository.fromDate);
         assertEquals(Timestamp.valueOf("2025-02-10 23:59:59"), repository.toDate);
@@ -31,12 +32,13 @@ public class PurchaseServiceTest {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseRepository.ReceiptRow receipt = new PurchaseRepository.ReceiptRow();
         receipt.id = 7;
+        receipt.branchId = 4;
         receipt.status = "DRAFT";
         receipt.createdBy = 3;
         repository.receipt = receipt;
         PurchaseService service = new PurchaseService(repository);
 
-        service.transitionReceipt(7, Json.newObject().put("status", "CANCELLED"));
+        service.transitionReceipt(7, Json.newObject().put("status", "CANCELLED"), 4, 3);
 
         assertTrue(repository.transitioned);
     }
@@ -46,12 +48,13 @@ public class PurchaseServiceTest {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseRepository.PurchaseRow order = new PurchaseRepository.PurchaseRow();
         order.id = 5;
+        order.branchId = 4;
         order.status = "DRAFT";
         repository.order = order;
         PurchaseService service = new PurchaseService(repository);
         ObjectNode body = Json.newObject().put("drugId", 2).put("quantity", 4).put("expectedUnitCost", 1.25);
 
-        long detailId = service.addPurchaseOrderDetail(5, body);
+        long detailId = service.addPurchaseOrderDetail(5, body, 4);
 
         assertEquals(11, detailId);
         assertEquals(4, repository.addedQuantity.intValue());
@@ -62,12 +65,13 @@ public class PurchaseServiceTest {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseRepository.PurchaseRow order = new PurchaseRepository.PurchaseRow();
         order.id = 5;
+        order.branchId = 4;
         order.status = "DRAFT";
         repository.order = order;
         PurchaseService service = new PurchaseService(repository);
 
         try {
-            service.updatePurchaseOrder(5, Json.newObject().put("status", "APPROVED"));
+            service.updatePurchaseOrder(5, Json.newObject().put("status", "APPROVED"), 4);
         } catch (PurchaseException e) {
             assertEquals(409, e.getStatus());
             return;
@@ -80,12 +84,13 @@ public class PurchaseServiceTest {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseRepository.PurchaseRow order = new PurchaseRepository.PurchaseRow();
         order.id = 5;
+        order.branchId = 4;
         order.status = "SUBMITTED";
         repository.order = order;
         PurchaseService service = new PurchaseService(repository);
 
         try {
-            service.addPurchaseOrderDetail(5, Json.newObject());
+            service.addPurchaseOrderDetail(5, Json.newObject(), 4);
         } catch (PurchaseException e) {
             assertEquals(409, e.getStatus());
             return;
@@ -98,12 +103,42 @@ public class PurchaseServiceTest {
         PurchaseService service = new PurchaseService(new TestPurchaseRepository());
 
         try {
-            service.searchReceipts("2025-02-11", "2025-02-10", null, null);
+            service.searchReceipts("2025-02-11", "2025-02-10", null, null, 4);
         } catch (PurchaseException e) {
             assertEquals(400, e.getStatus());
             return;
         }
         throw new AssertionError("Expected invalid date range to be rejected");
+    }
+
+    @Test
+    public void purchaseOrderRejectsBodyBranchThatDiffersFromSelectedBranch() {
+        PurchaseService service = new PurchaseService(new TestPurchaseRepository());
+
+        try {
+            service.createPurchaseOrder(
+                    Json.newObject().put("supplierId", 1).put("branchId", 8), 4, 3);
+        } catch (BranchContextException e) {
+            assertEquals(403, e.status());
+            assertEquals("BRANCH_FORBIDDEN", e.code());
+            return;
+        }
+        throw new AssertionError("Expected body branch mismatch to be rejected");
+    }
+
+    @Test
+    public void purchaseOrderRejectsBodyActorThatDiffersFromAuthenticatedUser() {
+        PurchaseService service = new PurchaseService(new TestPurchaseRepository());
+
+        try {
+            service.createPurchaseOrder(
+                    Json.newObject().put("supplierId", 1).put("createdBy", 9), 4, 3);
+        } catch (BranchContextException e) {
+            assertEquals(403, e.status());
+            assertEquals("USER_FORBIDDEN", e.code());
+            return;
+        }
+        throw new AssertionError("Expected body actor mismatch to be rejected");
     }
 
     private static class TestPurchaseRepository extends PurchaseRepository {
@@ -120,14 +155,14 @@ public class PurchaseServiceTest {
 
         @Override
         public java.util.List<PurchaseRepository.ReceiptRow> searchReceipts(
-                Timestamp fromDate, Timestamp toDate, Integer supplierId, String status) {
+                Timestamp fromDate, Timestamp toDate, Integer supplierId, String status, Integer branchScope) {
             this.fromDate = fromDate;
             this.toDate = toDate;
             return Collections.emptyList();
         }
 
         @Override
-        public PurchaseRepository.ReceiptRow getReceipt(long id) {
+        public PurchaseRepository.ReceiptRow getReceipt(long id, Integer branchScope) {
             return receipt;
         }
 
@@ -143,7 +178,7 @@ public class PurchaseServiceTest {
         }
 
         @Override
-        public PurchaseRepository.PurchaseRow getPurchaseOrder(long id) {
+        public PurchaseRepository.PurchaseRow getPurchaseOrder(long id, Integer branchScope) {
             return order;
         }
 
