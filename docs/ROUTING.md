@@ -11,7 +11,8 @@ service names and path rewrites are not selected in controller code.
 |---|---|---|---|
 | `/api/auth` | `auth-service` | unchanged suffix | Includes public login/refresh and protected Auth endpoints. |
 | `/api/users`, `/api/roles`, `/api/permissions`, `/api/audit-logs` | `auth-service` | unchanged suffix | Existing Auth API paths. |
-| `/catalog` | `catalog-service` | unchanged suffix | Preserves the approved legacy public prefix. For example, `/catalog/api/v1/catalog/drugs` forwards to `/api/v1/catalog/drugs`. |
+| `/api/catalog` | `catalog-service` | unchanged suffix | Current public prefix. For example, `/api/catalog/api/v1/catalog/drugs` forwards to `/api/v1/catalog/drugs`. |
+| `/catalog` | `catalog-service` | unchanged suffix | Legacy alias retained for compatibility. |
 | `/api/purchase` | `purchase-service` | unchanged suffix | For example, `/api/purchase/purchase-orders` forwards to `/purchase-orders`. |
 | `/api/inventory` | `inventory-service` | `/api/inventory` | Covers the existing lots API. |
 | `/api/inventory/ledger` | `inventory-service` | `/api/v1/inventory/ledger` | Specific route takes precedence over `/api/inventory`. |
@@ -43,9 +44,9 @@ The configured policy uses Auth role codes:
 | `/api/inventory` | GET, HEAD | AD, WH, SP |
 | `/api/inventory` | POST, PUT, PATCH, DELETE | AD, WH |
 | `/api/sales` | GET, HEAD, POST, PUT, PATCH, DELETE | AD, SP |
-| `/catalog` | GET, HEAD | AD, WH, SP |
-| `/catalog` | POST, PUT, PATCH, DELETE | AD |
-| `/catalog/api/v1/catalog/customers` | POST, PUT, DELETE | AD, SP |
+| `/api/catalog`, `/catalog` | GET, HEAD | AD, WH, SP |
+| `/api/catalog`, `/catalog` | POST, PUT, PATCH, DELETE | AD |
+| `/api/catalog/api/v1/catalog/customers`, `/catalog/api/v1/catalog/customers` | POST, PUT, DELETE | AD, SP |
 | `/report` | GET, HEAD, POST, PUT, PATCH, DELETE | AD, WH, SP |
 
 Most-specific path rules take precedence. A protected request with no matching
@@ -70,4 +71,4 @@ upstream 400/401/403/404 errors use:
 ```
 
 The same request ID is logged, forwarded, returned in the JSON envelope, and
-exposed as `X-Request-Id`. CORS is enabled for `/api` and `/catalog`.
+exposed as `X-Request-Id`. CORS is enabled for `/api` (including the legacy `/catalog` alias).

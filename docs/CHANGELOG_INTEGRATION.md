@@ -19,10 +19,11 @@
 - Đã thêm `.env.example` làm mẫu cấu hình biến môi trường (không commit mật khẩu/secret thật) để chạy trực tiếp toàn bộ hệ thống trên máy local (Consul + SQL Server + Gateway + 5 service). Docker/Compose không thuộc cổng kiểm tra.
 - Added focused Gateway and Auth tests, route contract documentation, new
   service instructions, and a smoke-test script.
-- Gateway tests pass, including retry/no-instance, CORS preflight, and loading
-  the config-only stub profile. Auth tests pass; Catalog, Purchase, Inventory,
-  and Sales compile. The smoke script passes PowerShell syntax parsing only;
-  it has not been run against live services.
+- At the time of this initial change-log entry, Gateway tests passed, including
+  retry/no-instance, CORS preflight, and loading the config-only stub profile;
+  Auth tests passed and Catalog, Purchase, Inventory, and Sales compiled. The
+  live smoke, multi-instance, and stub results are recorded in the later gate
+  section below.
 
 Trạng thái kiểm tra Cổng Giai đoạn 1: người dùng quyết định không sử dụng Docker, chạy kiểm thử trực tiếp trên máy local (Consul v2.1.0 + SQL Server + Play/SBT).
 
@@ -58,18 +59,84 @@ Sales Inventory operations still do not match the currently exposed service
 routes; the clients now discover their destination through Consul, but their
 business API contracts were not changed in this phase.
 
-## Kết quả gate runtime local
+## Kiểm kê Gateway và stub — 2026-11-30
 
-- `scripts/run-local.ps1` đã khởi thành công Consul agent ở `127.0.0.1:8500`
-  và Gateway/Auth/Catalog/Inventory/Purchase/Sales ở cổng `9000`–`9005`.
-- Bằng chứng Consul: Gateway và năm service đều có HTTP check `passing`,
-  return `200` tại `/health` bằng địa chỉ `127.0.0.1`.
-- Gateway login đã qua sau mapping `/api/auth` tới upstream `/api/auth`.
-- Qua Gateway: không token trả `401 UNAUTHORIZED`; branch `999` trả
-  `403 BRANCH_FORBIDDEN`; WH gọi route AD trả `403 FORBIDDEN`.
-- Stub PowerShell listener chạy ở `9100` và đăng ký Consul `gateway-stub`
-  với address `127.0.0.1`, status `passing`.
-- Chưa hoàn thành runtime 2-instance tại `Catalog 9002/9012` trong môi trường
-  agent hiện tại: instance 9012 không listen và JVM lần chạy exit với mã
-  `-1073740791`; do đó round-robin, stop-one và stop-all-503 cần chạy thủ công
-  theo hướng dẫn trong `RUN_LOCAL.md`.
+- Chỉ có một project Gateway: `api-gateway/`, Play application duy nhất ở cổng
+  `9000`. Các file chính là `build.sbt`, `conf/routes`,
+  `conf/application.conf`, `conf/application.dev.conf`,
+  `conf/application.prod.conf`, `conf/application.stub.conf`, các controller,
+  filter, service và test trong `app/` và `test/`.
+- Các file bên ngoài project có liên quan trực tiếp: `scripts/run-local.ps1`,
+  `scripts/test-phase1-gateway.ps1`, `scripts/smoke-gateway.ps1`,
+  `scripts/test-load-balancing.ps1`, `scripts/check-health.ps1`,
+  `scripts/status.ps1`, `scripts/start-all.ps1`,
+  `scripts/demo-soa-instances.ps1`, `scripts/services.conf`;
+  `tests/gateway-stub/StubService.ps1`,
+  `tests/gateway-stub/README.md`; và tài liệu
+  `docs/ADD_NEW_SERVICE.md`, `docs/CHANGELOG_INTEGRATION.md`,
+  `docs/INTEGRATION_AUDIT.md`, `docs/INTEGRATION_PLAN.md`,
+  `docs/ROUTING.md`, `docs/RUN_LOCAL.md`, `docs/RUN-FULL-DEMO.md`,
+  `docs/TESTING-DEMO.md`, `docs/testing/TEST-ROUND-ROBIN.md`.
+- Stub duy nhất là `tests/gateway-stub/StubService.ps1` (cổng `9100`) và
+  `tests/gateway-stub/README.md`. Nó chỉ cung cấp `/health` và `/probe`, không
+  có logic Gateway, định tuyến hay xác thực.
+- `scripts/run-local.ps1` là launcher được dùng cho gate; chỉ cho phép Gateway
+  chính ở `9000`, và chỉ bật stub khi có `-StartStub`. Stub được gọi qua route
+  cấu hình `/api/stub` trên Gateway chính; không có sửa code Gateway dành riêng
+  cho stub.
+- Các launcher cũ `scripts/start-all.ps1` và `scripts/demo-soa-instances.ps1`
+  cũng chỉ gọi cùng project `api-gateway` tại `9000`; chúng không triển khai
+  Gateway thứ hai. `scripts/smoke-gateway.ps1`, `scripts/test-load-balancing.ps1`,
+  `scripts/check-health.ps1`, `scripts/status.ps1` và `scripts/services.conf`
+  là script/cấu hình kiểm tra hoặc khởi động cùng Gateway đó.
+
+## Kết quả gate runtime local — 2026-11-30
+
+- Lệnh khởi động:
+  `.\scripts\run-local.ps1 -CatalogPorts @(9002,9012) -InventoryPorts @(9003,9013) -StartStub -MaxHeapMb 512`.
+  Consul, Gateway `9000`, Auth `9001`, Catalog `9002/9012`, Inventory
+  `9003/9013`, Purchase `9004`, Sales `9005` và stub `9100` đều báo `READY`.
+  Consul trả `passing` cho các HTTP health check; mọi address đăng ký là
+  `127.0.0.1`. SQL Server `127.0.0.1:1433` reachable.
+- `scripts/test-phase1-gateway.ps1 -CheckStub` đạt: `/api/auth`,
+  `/api/catalog`, `/api/purchase`, `/api/inventory`, `/api/sales` đều tới đúng
+  service theo `X-Served-By`; các request probe nhận upstream 404 chuẩn.
+  Không token nhận `401 UNAUTHORIZED`, sai role nhận `403 FORBIDDEN`,
+  `X-Branch-Id` chưa gán nhận `403 BRANCH_FORBIDDEN`, route không cấu hình
+  nhận `404 ROUTE_NOT_FOUND`; stub nhận HTTP 200 qua Gateway chính.
+- `-CheckRoundRobin -ExpectedInstances 2` gửi 10 request thành công và luân
+  phiên `inventory-service-9013`, `inventory-service-9003` năm lần mỗi
+  instance. Sau `-Stop -StopPort 9013`, 10/10 request tiếp tục thành công
+  qua `inventory-service-9003`. Sau khi dừng cả hai instance, script xác nhận
+  HTTP 503 `SERVICE_UNAVAILABLE` cùng error envelope chuẩn.
+- Gateway unit tests xác nhận 404, 502 `UPSTREAM_FAILURE` và 504
+  `UPSTREAM_TIMEOUT`, mỗi lỗi có đúng bốn trường
+  `success`, `code`, `message`, `requestId`. 502/504 được kiểm tra bằng unit
+  test mô phỏng transport failure/timeout, không tuyên bố đã tái hiện bằng
+  một upstream lỗi thật trong runtime.
+- Hai Catalog instance `9002/9012` cùng lên `READY` với heap 512 MB; instance
+  `9012` không còn lỗi SBT sau khi launcher tạo build directory riêng cho mỗi
+  instance phụ. Log của lần khởi chạy lỗi trước ghi
+  `ServerAlreadyBootingException` / `Could not create lock for \\.\pipe\...`,
+  Windows error 5. Không tìm thấy `hs_err_pid*.log`. Bằng chứng này xác nhận
+  lỗi SBT named-pipe contention khi dùng chung project directory và cách
+  workaround đã hoạt động; nguyên nhân chính xác gắn với mã thoát lịch sử
+  `-1073740791` chưa được chứng minh độc lập, nên không kết luận quá mức.
+  Catalog dùng SQL Server `PharmacyManagementSOA`, không có file database/lock
+  riêng giữa hai tiến trình; hai instance cùng dùng endpoint SQL Server.
+
+## Host whitelist và database
+
+- Commit `fc9aace` hạ whitelist wildcard `"."` xuống các host cụ thể
+  `localhost`, `127.0.0.1`, `::1`; dev config cho thêm đúng
+  `${service.address}`, còn prod chỉ cho `${service.address}` bắt buộc. Không
+  dùng wildcard. Việc này **tăng** giới hạn host so với wildcard, không làm
+  giảm bảo mật; dev cho loopback để Consul health check hoạt động, production
+  không tự mở rộng host list.
+- Consul đăng ký các service trên `127.0.0.1`, khớp whitelist dev và health
+  checks đều `passing`. Endpoint JDBC mặc định của Auth, Catalog, Inventory,
+  Purchase và Sales đã đồng bộ về SQL Server local
+  `localhost:1433/PharmacyManagementSOA`; Inventory còn đọc URL/user/password
+  từ biến môi trường thay vì URL/credential cố định trong repository code.
+
+Giai đoạn 1 vẫn chờ người dùng duyệt; Giai đoạn 2 chưa bắt đầu.

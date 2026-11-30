@@ -1,82 +1,180 @@
-# Run the SOA directly on Windows
+# Chạy cổng tích hợp trực tiếp trên Windows
 
-This project intentionally does not use Docker or Docker Compose for local
-integration testing.
+Quy trình này chạy Consul, Gateway và năm service bằng PowerShell/SBT trực tiếp
+trên máy; không cần container runtime.
 
-## Prerequisites
+## 1. Cài đặt điều kiện tiên quyết
 
-1. Java 17 or later.
-2. SBT 1.13 or later.
-3. Consul 2.1 or later in `PATH` (`consul.exe`). Consul is downloaded separately
-   and is not a Docker container.
-4. SQL Server accessible at `127.0.0.1:1433`, or override `DATABASE_URL`,
-   `DATABASE_USER`, and `DATABASE_PASSWORD` for the service processes.
-5. PowerShell 5.1 or later.
+### Java và SBT
 
-## Start
+- Cài JDK 17 trở lên và kiểm tra `java -version`.
+- Cài SBT 1.13 trở lên và kiểm tra `sbt --version`.
+- Đảm bảo `java.exe`, `sbt.bat` nằm trong `PATH`.
+
+### Consul
+
+1. Tải bản Windows từ [HashiCorp Consul](https://developer.hashicorp.com/consul/install).
+2. Giải nén `consul.exe` vào thư mục cố định, ví dụ `C:\tools\consul`.
+3. Thêm thư mục đó vào `PATH`, mở PowerShell mới và xác nhận:
+
+   ```powershell
+   consul version
+   ```
+
+`scripts/run-local.ps1` khởi động `consul agent -dev` tại `127.0.0.1:8500`.
+Không dùng `-dev` cho môi trường production.
+
+### SQL Server
+
+1. Cài SQL Server Developer hoặc Express từ
+   [Microsoft SQL Server downloads](https://www.microsoft.com/sql-server/sql-server-downloads).
+2. Bật TCP/IP trong SQL Server Configuration Manager, cấu hình TCP port `1433`,
+   rồi khởi động lại SQL Server. Có thể cài SSMS để quản trị, nhưng SSMS không
+   phải dịch vụ cơ sở dữ liệu.
+3. Tạo/khôi phục database `PharmacyManagementSOA` với schema mà repo yêu cầu.
+   Dùng database kiểm thử riêng hoặc backup trước khi chạy Auth: cấu hình Auth
+   có thể seed tài khoản development.
+4. Kiểm tra kết nối:
+
+   ```powershell
+   Test-NetConnection 127.0.0.1 -Port 1433
+   ```
+
+Mặc định các service dùng SQL Server local. Trước khi chạy, có thể truyền cấu
+hình riêng cho process:
+
+```powershell
+$env:DATABASE_URL = "jdbc:sqlserver://127.0.0.1:1433;databaseName=PharmacyManagementSOA;encrypt=false;trustServerCertificate=true"
+$env:DATABASE_USER = "sa"
+$env:DATABASE_PASSWORD = "<mat-khau-local>"
+$env:JWT_SECRET = "<secret-local-it-nhat-32-ky-tu>"
+$env:APPLICATION_SECRET = "<secret-ung-dung-local>"
+```
+
+Không ghi mật khẩu/secret thật vào repo hoặc log. Profile `prod` yêu cầu
+`SERVICE_ADDRESS`; Gateway còn yêu cầu `JWT_SECRET` và `APPLICATION_SECRET`.
+Auth profile production hiện dùng `DB_URL`, `DB_USER`, `DB_PASSWORD` theo cấu
+hình hiện có.
+
+## 2. Host whitelist và Consul address
+
+- `application.conf`/`application.dev.conf` dùng whitelist `localhost`,
+  `127.0.0.1`, `::1` và thêm đúng `service.address` được đăng ký Consul.
+- `application.prod.conf` chỉ cho phép `service.address`; profile này bắt buộc
+  biến `SERVICE_ADDRESS`, không có wildcard.
+- `run-local.ps1` truyền cùng `-ServiceAddress` cho service và cấu hình dev.
+  Consul health check gọi `http://<ServiceAddress>:<port>/health`, vì vậy địa
+  chỉ đăng ký và địa chỉ được whitelist trùng nhau.
+
+## 3. Khởi động
+
+Chạy một Gateway duy nhất tại `9000`, cùng năm service mặc định:
 
 ```powershell
 .\scripts\run-local.ps1
 ```
 
-Defaults:
-
-| Service | Port |
+| Thành phần | Cổng mặc định |
 |---|---:|
-| Consul | 8500 |
-| Gateway | 9000 |
+| Consul UI/API | 8500 |
+| Gateway chính | 9000 |
 | Auth | 9001 |
 | Catalog | 9002 |
 | Inventory | 9003 |
 | Purchase | 9004 |
 | Sales | 9005 |
 
-The script starts Consul with `consul agent -dev`, registers each Play service
-with address `127.0.0.1`, and starts a one-instance topology.
-
-Start extra instances, for example:
+Mỗi service bổ sung dùng cổng cách instance đầu `+10`. Ví dụ chạy hai
+Inventory:
 
 ```powershell
-.\scripts\run-local.ps1 `
-  -CatalogPorts @(9002,9012)
+.\scripts\run-local.ps1 -InventoryPorts @(9003, 9013)
 ```
 
-The example above should not be run twice; it only demonstrates an array of
-ports. Use one call:
+Catalog instance hai là `9012` (instance đầu `9002`); thử giới hạn heap:
 
 ```powershell
-.\scripts\run-local.ps1 -CatalogPorts @(9002,9012)
+.\scripts\run-local.ps1 -CatalogPorts @(9002, 9012) -MaxHeapMb 512
 ```
 
-Stop only the instance on port `9012`:
+Có thể chọn profile và địa chỉ Consul health check:
 
 ```powershell
-.\scripts\run-local.ps1 -Stop -StopPort 9012
+.\scripts\run-local.ps1 -Environment dev -ServiceAddress 192.168.1.25
 ```
 
-Set `-ServiceAddress` to a reachable IPv4 address if `127.0.0.1` is not the
-address Consul uses in your network:
+Chỉ chạy một Gateway chính tại cổng `9000`; launcher từ chối cấu hình cổng
+Gateway khác. Service logs nằm trong `logs\`, PID cục bộ trong `.run-local\`.
+
+Consul UI: <http://127.0.0.1:8500/ui/>. Kiểm tra trạng thái `passing`:
 
 ```powershell
-.\scripts\run-local.ps1 -ServiceAddress 192.168.1.25
+Invoke-RestMethod "http://127.0.0.1:8500/v1/health/service/inventory-service?passing=true" |
+  ConvertTo-Json -Depth 8
 ```
 
-## Stop
+## 4. Kiểm tra Gateway, failover và 503
+
+Chạy kiểm tra prefix, xác thực, role, branch và error envelope:
+
+```powershell
+.\scripts\test-phase1-gateway.ps1
+```
+
+Script dùng JWT development chỉ trong tiến trình kiểm tra và không in secret ra
+output. Với hai Inventory instance, gửi đúng 10 request và kiểm tra luân phiên:
+
+```powershell
+.\scripts\test-phase1-gateway.ps1 -CheckRoundRobin -ExpectedInstances 2
+```
+
+Sau khi dừng instance `9013`, lặp lại 10 request trên instance `9003`:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9013
+.\scripts\test-phase1-gateway.ps1 -CheckRoundRobin -ExpectedInstances 1
+```
+
+Sau khi dừng instance còn lại, kiểm tra envelope 503:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9003
+.\scripts\test-phase1-gateway.ps1 -CheckUnavailable
+```
+
+Envelope lỗi chuẩn gồm đúng `success`, `code`, `message`, `requestId`. Unit
+tests Gateway bao gồm 404, lỗi upstream 502 và timeout 504:
+
+```powershell
+Set-Location .\api-gateway
+sbt -batch test
+```
+
+## 5. Stub tùy chọn
+
+Stub chỉ có `/health` và endpoint đơn giản `/probe`; không chứa định tuyến hay
+xác thực. Nó chỉ được khởi động khi truyền `-StartStub`. Khi cần route stub,
+khởi động lại stack để Gateway chính nạp profile chỉ thêm route/role:
 
 ```powershell
 .\scripts\run-local.ps1 -Stop
+.\scripts\run-local.ps1 -StartStub
+.\scripts\test-phase1-gateway.ps1 -CheckStub
 ```
 
-The script stores process PIDs in `.run-local/` and log files in `logs/`.
+Request được gửi tới `http://127.0.0.1:9000/api/stub/probe` qua Gateway chính.
+Profile route nằm tại `api-gateway\conf\application.stub.conf`; không có code
+Gateway riêng cho stub.
 
-## Stub
+## 6. Dừng
 
-Start the config-only Gateway stub:
+Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi động:
 
 ```powershell
-.\scripts\run-local.ps1 -StartStub
+.\scripts\run-local.ps1 -Stop -StopPort 9013
+.\scripts\run-local.ps1 -Stop
 ```
 
-The stub listens on port `9100`. The Gateway route is added in
-`api-gateway/conf/application.stub.conf` and does not require Gateway Java code
-changes.
+Nếu một service không lên, xem cặp log `logs\<service>-<port>.out.log` và
+`logs\<service>-<port>.err.log`. Launcher dừng chờ ngay khi process thoát và
+in phần log cuối để tránh nhầm JVM đã crash với timeout HTTP.

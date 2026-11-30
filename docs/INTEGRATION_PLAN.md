@@ -13,25 +13,64 @@
 
 ## Các quyết định cần chốt trước khi triển khai
 
-- [x] **Prefix public:** đã được duyệt: `/api/auth`, `/catalog`, `/api/purchase`, `/api/inventory`, `/api/sales`; giữ `/catalog` và ánh xạ các prefix còn lại tới route nội bộ hiện hành.
+- [x] **Prefix public:** checklist hiện dùng `/api/auth`, `/api/catalog`,
+  `/api/purchase`, `/api/inventory`, `/api/sales`; giữ `/catalog` làm alias
+  tương thích ngược.
 - [ ] **Database/schema:** hiện năm service cùng dùng `PharmacyManagementSOA`. Chốt phương án tách database riêng hay giữ một database nhưng tách schema; xác nhận tên database/schema và kế hoạch migration/backup trước khi thay đổi.
 - [ ] **ID contract:** Auth dùng `Integer`, các service còn lại trộn `Long`/`Integer`/`String`. Chốt kiểu ID chuẩn và cách migrate/serialize; đề xuất dùng số nguyên 64-bit cho ID nghiệp vụ mới và chuyển đổi có tương thích ngược, nhưng không tự áp dụng khi chưa duyệt.
 - [ ] **Auth dev seed:** khi chạy `sbt run`, Auth seed tạo/cập nhật demo accounts. Lần khảo sát đã được cho phép; trước các lần chạy có seed sau này, xác nhận DB đích/backup và có thể cấu hình chế độ kiểm thử tách biệt.
 
 ## Giai đoạn 1 — Gateway + Consul (ưu tiên cao nhất)
 
-- [ ] **Consul registration helper** dùng chung: cấu hình service name/address/port/Consul, ID duy nhất theo instance/hostname/port, `/health`, interval/timeout, deregister và shutdown lifecycle thật.
-- [ ] Áp helper cho Gateway và đúng năm service trong phạm vi; dùng hostname/container address và runtime port; các ứng dụng có health endpoint không yêu cầu JWT.
-- [ ] **Resolver chung** dùng Consul health API (`passing`), cache TTL ngắn và thread-safe round-robin; Gateway cùng Auth/Catalog và Sales/Inventory client dùng resolver.
-- [ ] Đưa service routing và role rules ra cấu hình; giữ đúng prefix đã được duyệt và ghi contract vào `docs/ROUTING.md`.
-- [ ] Gateway giữ method, path/query, body, cần thiết headers và upstream status; retry loại instance đã lỗi; Gateway-generated/no-instance errors có envelope 503.
-- [ ] Thêm JWT validation tại Gateway (trừ POST login/refresh), role/method rules theo cấu hình, branch claim/header validation và identity/request header forwarding.
-- [ ] Chuẩn hóa Gateway errors, cấu hình CORS theo public prefixes, timeout và stable request ID.
-- [ ] Bổ sung focused tests cho failover, no-instance, CORS preflight, resolver round-robin, route config (bao gồm profile stub), JWT/branch, và method/query/body/status/header forwarding.
-- [ ] Ghi thay đổi và giới hạn còn lại trong `docs/CHANGELOG_INTEGRATION.md`.
-- [ ] Thêm fixture stub trong `tests/gateway-stub/` và profile chỉ cấu hình route/role; chưa chạy fixture thực tế.
-- [ ] Tạo một commit cho mỗi bước sửa độc lập theo quy tắc dự án (ví dụ `fix(consul): ...`, `fix(gateway): ...`).
-- [ ] **Cổng Giai đoạn 1:** chạy trực tiếp local bằng `scripts/run-local.ps1`; không dùng Docker/Compose. Chưa đầy đủ 2-instance, stub và smoke live; cổng chỉ được duyệt sau khi bằng chứng runtime local được ghi lại.
+- [x] **Consul registration helper** dùng chung: cấu hình service
+  name/address/port/Consul, ID duy nhất theo instance/hostname/port, `/health`,
+  interval/timeout, deregister và shutdown lifecycle thật.
+- [x] Áp helper cho Gateway và đúng năm service trong phạm vi; dùng
+  `ServiceAddress`/runtime port từ cấu hình; health endpoint không yêu cầu JWT.
+- [x] **Resolver chung** dùng Consul health API (`passing`), cache TTL ngắn và
+  thread-safe round-robin; Gateway cùng Auth/Catalog và Sales/Inventory client
+  dùng resolver.
+- [x] Đưa service routing và role rules ra cấu hình; hỗ trợ prefix public và
+  ghi contract vào `docs/ROUTING.md`.
+- [x] Gateway giữ method, path/query, body, headers cần thiết và upstream
+  status; retry loại instance đã lỗi; lỗi Gateway có envelope chuẩn.
+- [x] Thêm JWT validation tại Gateway (trừ POST login/refresh), role/method
+  rules theo cấu hình, branch claim/header validation và identity/request
+  header forwarding.
+- [x] Chuẩn hóa Gateway errors, cấu hình CORS theo public prefixes, timeout và
+  stable request ID.
+- [x] Bổ sung focused tests cho failover, no-instance, CORS preflight, resolver
+  round-robin, route config (bao gồm profile stub), JWT/branch, và
+  method/query/body/status/header forwarding.
+- [x] Ghi thay đổi và giới hạn còn lại trong `docs/CHANGELOG_INTEGRATION.md`.
+- [x] Thêm fixture stub trong `tests/gateway-stub/` và profile chỉ cấu hình
+  route/role; đã gọi fixture qua Gateway chính.
+- [x] Tạo commit riêng cho từng nhóm thay đổi độc lập; không gộp commit của
+  người khác.
+
+### Cổng kiểm tra runtime Giai đoạn 1 — 2026-11-30
+
+- [x] Chỉ một Gateway chính chạy ở cổng `9000`; stub tùy chọn ở `9100`, không
+  có code định tuyến/xác thực stub trong Gateway.
+- [x] Consul health `passing` cho Gateway, năm service, Catalog `9012`,
+  Inventory `9013` và stub; mọi `ServiceAddress` đăng ký được whitelist.
+- [x] Gọi đủ `/api/auth`, `/api/catalog`, `/api/purchase`, `/api/inventory`,
+  `/api/sales` qua Gateway; `X-Served-By` xác nhận đúng service.
+- [x] Smoke kiểm tra không token `401`, sai role `403`, sai branch `403`, route
+  không cấu hình `404`, và stub probe `200`.
+- [x] Inventory hai instance: 10 request luân phiên; dừng `9013` vẫn thành
+  công 10/10; dừng hết trả `503 SERVICE_UNAVAILABLE` đúng error envelope.
+- [x] Error envelope cho route 404 được kiểm tra runtime; các envelope 502 và
+  504 được xác nhận bằng Gateway unit tests với lỗi transport/timeout giả lập.
+- [x] Endpoint DB của năm service đồng bộ SQL Server
+  `localhost:1433/PharmacyManagementSOA`; TCP `1433` reachable.
+- [ ] Chưa chứng minh độc lập nguyên nhân native của mã thoát lịch sử Catalog
+  `-1073740791`: không tìm thấy `hs_err_pid*.log`. Log lần chạy lỗi có
+  `ServerAlreadyBootingException` và lỗi tạo SBT named-pipe lock (Windows
+  error 5); tách build directory đã giúp `9002/9012` cùng lên ở heap 512 MB,
+  nhưng chưa đủ bằng chứng khẳng định chính lỗi native lịch sử cũng do đó.
+
+**Trạng thái cổng:** chưa được người dùng duyệt; Giai đoạn 2 chưa bắt đầu.
 
 Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn được giữ nguyên trong Giai đoạn 1; việc sửa business routes/payloads thuộc các giai đoạn tích hợp sau.
 
@@ -68,7 +107,6 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 ## Điều kiện bắt đầu
 
 - Giai đoạn 0 đã hoàn tất; người dùng đã xác nhận kế hoạch và prefix public.
-- Giai đoạn 1 đang triển khai; các kiểm thử đơn vị/tích hợp cục bộ đã chạy,
-  nhưng cổng runtime local chưa đạt đầy đủ ở hai-instance và stub end-to-end.
-- Chưa bắt đầu Giai đoạn 2; cần xác minh full-stack, hai-instance failover và
-  gọi stub thật qua Gateway trước.
+- Giai đoạn 1 đã qua các kiểm tra runtime nêu trên, ngoại trừ việc chưa xác định
+  chắc chắn mã thoát native lịch sử của Catalog.
+- Chưa bắt đầu Giai đoạn 2; chờ người dùng duyệt Giai đoạn 1.
