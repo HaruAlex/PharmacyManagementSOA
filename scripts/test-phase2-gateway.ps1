@@ -24,7 +24,9 @@ param(
     [long]$AdjustmentDrugId = 0,
     [long]$AdjustmentLotId = 0,
     [long]$InvoiceIdToCancel = 0,
-    [switch]$AllowMutatingAuditProbes
+    [switch]$RunPriceAuditProbe,
+    [switch]$RunAdjustmentAuditProbe,
+    [switch]$RunInvoiceCancelAuditProbe
 )
 
 $ErrorActionPreference = "Stop"
@@ -40,7 +42,84 @@ $script:HttpClient = [System.Net.Http.HttpClient]::new()
 $script:HttpClient.Timeout = [TimeSpan]::FromSeconds(30)
 $script:PassCount = 0
 $script:FailCount = 0
+$script:SkipCount = 0
+$script:PriceBefore = $null
+$script:StockBefore = $null
 $script:TemporaryUserIds = @()
+$script:LogDirectory = Join-Path $PSScriptRoot "..\logs"
+$script:SensitiveValues = @(
+    $AdminPassword, $WarehousePassword, $PharmacistPassword,
+    $JwtSecret, $AuditServiceToken, $env:DATABASE_URL, $env:DATABASE_USER,
+    $env:DATABASE_PASSWORD, $env:APPLICATION_SECRET
+)
+$script:SensitiveValues = @($script:SensitiveValues | Where-Object {
+    -not [string]::IsNullOrWhiteSpace([string]$_)
+})
+
+function Write-RelatedLogs {
+    param([string]$Name)
+
+    $serviceNames = @()
+    if ($Name -match "Gateway") {
+        $serviceNames = @("api-gateway", "auth-service")
+    } elseif ($Name -match "Auth|Audit|select branch") {
+        $serviceNames = @("auth-service")
+    } elseif ($Name -match "Catalog|price|drug|branch list|branch-B") {
+        $serviceNames = @("catalog-service")
+    } elseif ($Name -match "Purchase") {
+        $serviceNames = @("purchase-service")
+    } elseif ($Name -match "Inventory|Stock|adjustment|body branch|body actor|AD write|lot quantity") {
+        $serviceNames = @("inventory-service")
+    } elseif ($Name -match "Sales|Prescription|invoice") {
+        $serviceNames = @("sales-service")
+    }
+
+    $servicePorts = @{
+        "api-gateway" = 9000
+        "auth-service" = 9001
+        "catalog-service" = 9002
+        "inventory-service" = 9003
+        "purchase-service" = 9004
+        "sales-service" = 9005
+    }
+    foreach ($serviceName in $serviceNames) {
+        $port = $servicePorts[$serviceName]
+        $logPaths = @(
+            (Join-Path $script:LogDirectory "$serviceName-$port.out.log"),
+            (Join-Path $script:LogDirectory "$serviceName-$port.err.log")
+        )
+        $existingLogs = @($logPaths | Where-Object { Test-Path -LiteralPath $_ } |
+            ForEach-Object { Get-Item -LiteralPath $_ } |
+            Sort-Object LastWriteTime)
+        if ($existingLogs.Count -eq 0) {
+            Write-Host ("LOG TAIL {0} unavailable (no matching files)" -f $serviceName)
+            continue
+        }
+
+        $tail = @()
+        foreach ($log in $existingLogs) {
+            $tail += Get-Content -LiteralPath $log.FullName -Tail 25
+        }
+        Write-Host ("LOG TAIL {0} (last 25 combined lines)" -f $serviceName)
+        foreach ($line in @($tail | Select-Object -Last 25)) {
+            $safeLine = [string]$line
+            foreach ($secret in $script:SensitiveValues) {
+                if (-not [string]::IsNullOrWhiteSpace([string]$secret)) {
+                    $safeLine = $safeLine.Replace([string]$secret, "[REDACTED]")
+                }
+            }
+            $safeLine = [regex]::Replace(
+                $safeLine,
+                "(?i)(Bearer\s+)[A-Za-z0-9._~-]+",
+                '$1[REDACTED]')
+            $safeLine = [regex]::Replace(
+                $safeLine,
+                "(?i)((?:password|secret|refresh.?token|access.?token)\s*[=:]\s*)[^,;\s]+",
+                '$1[REDACTED]')
+            Write-Host $safeLine
+        }
+    }
+}
 
 function Write-Result {
     param(
@@ -57,6 +136,15 @@ function Write-Result {
     }
     $suffix = if ([string]::IsNullOrWhiteSpace($Detail)) { "" } else { " $Detail" }
     Write-Host ("{0} {1} HTTP {2}{3}" -f $state, $Name, $Status, $suffix)
+    if (-not $Passed) {
+        Write-RelatedLogs $Name
+    }
+}
+
+function Write-Skip {
+    param([string]$Name, [int]$Status = 0, [string]$Reason)
+    $script:SkipCount++
+    Write-Host ("SKIP {0} HTTP {1} {2}" -f $Name, $Status, $Reason)
 }
 
 function Invoke-Http {
@@ -230,6 +318,7 @@ function New-Session {
     $loginBody = Get-JsonBody $login
     $accessToken = [string](Get-Field $loginBody @("accessToken"))
     $refreshToken = [string](Get-Field $loginBody @("refreshToken"))
+    $script:SensitiveValues += @($accessToken, $refreshToken)
     $userInfo = Get-Field $loginBody @("userInfo")
     $userId = Get-Field $userInfo @("userId")
     $branchIds = @(Get-Field $userInfo @("branchIds"))
@@ -245,6 +334,7 @@ function New-Session {
     $refreshBody = Get-JsonBody $refresh
     $rotatedAccessToken = [string](Get-Field $refreshBody @("accessToken"))
     $rotatedRefreshToken = [string](Get-Field $refreshBody @("refreshToken"))
+    $script:SensitiveValues += @($rotatedAccessToken, $rotatedRefreshToken)
     if ([string]::IsNullOrWhiteSpace($rotatedAccessToken) -or
             [string]::IsNullOrWhiteSpace($rotatedRefreshToken)) {
         $null = Write-Result "Gateway refresh response $Role" $false $refresh.Status "missing expected fields"
@@ -287,11 +377,54 @@ function Check-AuditEntry {
         $response.Status $detail
 }
 
+function Get-SalePriceState {
+    param([string]$Token)
+    if ($DrugId -le 0 -or $SaleUnitId -le 0) { return $null }
+
+    $response = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
+        -Path "/api/v1/catalog/drugs/$DrugId" `
+        -Headers (New-BearerHeaders $Token "" "phase2-price-state")
+    if (-not (Check-Status "Read sale price state" $response @(200) "")) { return $null }
+
+    foreach ($unit in @(Get-Field (Get-JsonBody $response) @("units"))) {
+        if ([long](Get-Field $unit @("unitId")) -eq $SaleUnitId) {
+            $price = Get-Field $unit @("salePrice")
+            if ($null -ne $price) { return [decimal]$price }
+        }
+    }
+    $null = Write-Result "Read sale price state" $false $response.Status "SaleUnitId not found or price is null"
+    return $null
+}
+
+function Get-LotQuantityState {
+    param([string]$Token, [int]$BranchId)
+    if ($AdjustmentLotId -le 0) { return $null }
+
+    $response = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "GET" `
+        -Path "/api/drug-lots/$AdjustmentLotId" `
+        -Headers (New-BearerHeaders $Token ([string]$BranchId) "phase2-lot-state")
+    if (-not (Check-Status "Read lot quantity state" $response @(200) "")) { return $null }
+
+    $quantity = Get-Field (Get-JsonBody $response) @("quantityBase")
+    if ($null -eq $quantity) {
+        $null = Write-Result "Read lot quantity state" $false $response.Status "quantityBase missing"
+        return $null
+    }
+    return [decimal]$quantity
+}
+
 function Invoke-PriceAuditProbe {
     param([string]$Token)
-    if (-not $AllowMutatingAuditProbes -or $DrugId -le 0 -or $SaleUnitId -le 0) {
-        $null = Write-Result "Price change audit probe" $false 0 `
-            "requires -AllowMutatingAuditProbes, -DrugId and -SaleUnitId"
+    if (-not $RunPriceAuditProbe) {
+        Write-Skip "Price change audit probe" 0 "mutation not enabled"
+        return
+    }
+    if ($null -eq $script:PriceBefore) {
+        $null = Write-Result "Price change audit probe" $false 0 "initial price state unavailable"
+        return
+    }
+    if ($DrugId -le 0 -or $SaleUnitId -le 0) {
+        $null = Write-Result "Price change audit probe" $false 0 "requires -DrugId and -SaleUnitId"
         return
     }
     $drugResponse = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
@@ -370,9 +503,17 @@ function New-Adjustment {
 
 function Invoke-AdjustmentAuditProbe {
     param([string]$Token, [int]$ActorId, [int]$BranchId)
-    if (-not $AllowMutatingAuditProbes -or $AdjustmentDrugId -le 0 -or $AdjustmentLotId -le 0) {
+    if (-not $RunAdjustmentAuditProbe) {
+        Write-Skip "Stock adjustment audit probe" 0 "mutation not enabled"
+        return
+    }
+    if ($null -eq $script:StockBefore) {
+        $null = Write-Result "Stock adjustment audit probe" $false 0 "initial lot quantity unavailable"
+        return
+    }
+    if ($AdjustmentDrugId -le 0 -or $AdjustmentLotId -le 0) {
         $null = Write-Result "Stock adjustment audit probe" $false 0 `
-            "requires -AllowMutatingAuditProbes, -AdjustmentDrugId and -AdjustmentLotId"
+            "requires -AdjustmentDrugId and -AdjustmentLotId"
         return
     }
     $created = New-Adjustment $Token $ActorId $BranchId 1 "phase2-adjustment-create"
@@ -413,9 +554,13 @@ function Invoke-AdjustmentAuditProbe {
 
 function Invoke-InvoiceAuditProbe {
     param([string]$Token, [int]$BranchId)
-    if (-not $AllowMutatingAuditProbes -or $InvoiceIdToCancel -le 0) {
+    if (-not $RunInvoiceCancelAuditProbe) {
+        Write-Skip "Invoice cancellation audit probe" 0 "not authorized or no cancellation fixture provided"
+        return
+    }
+    if ($InvoiceIdToCancel -le 0) {
         $null = Write-Result "Invoice cancellation audit probe" $false 0 `
-            "requires -AllowMutatingAuditProbes and a designated -InvoiceIdToCancel"
+            "requires a designated -InvoiceIdToCancel"
         return
     }
     $cancel = Invoke-Http -BaseUrl $SalesBaseUrl -Method "POST" `
@@ -451,7 +596,7 @@ if ([string]::IsNullOrWhiteSpace($AuditServiceToken) -or
 
 if ($script:FailCount -gt 0) {
     $script:HttpClient.Dispose()
-    Write-Output ("SUMMARY PASS={0} FAIL={1}" -f $script:PassCount, $script:FailCount)
+    Write-Output ("SUMMARY PASS={0} FAIL={1} SKIP={2}" -f $script:PassCount, $script:FailCount, $script:SkipCount)
     exit 1
 }
 
@@ -507,6 +652,11 @@ try {
         throw "Branch isolation needs an active B branch not assigned to the warehouse test user."
     }
 
+    $script:PriceBefore = Get-SalePriceState $adminToken
+    $script:StockBefore = Get-LotQuantityState $warehouseToken $BranchAId
+    Write-Output ("STATE BEFORE salePrice={0} lotQuantityBase={1}" -f `
+        $script:PriceBefore, $script:StockBefore)
+
     $warehouseUserId = $sessions.WH.UserId
     $pharmacistUserId = $sessions.SP.UserId
     $pharmacistBranchId = if ($pharmacistBranches.Count -gt 0) {
@@ -556,6 +706,7 @@ try {
         @{ Name = "wrong audience"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 60) ($now + 300) $JwtIssuer "$JwtAudience-invalid") }
     )
     foreach ($invalid in $invalidTokens) {
+        $script:SensitiveValues += $invalid.Token
         foreach ($probe in $serviceProbes) {
             $response = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
                 -Headers (New-BearerHeaders $invalid.Token ([string]$BranchAId) "phase2-$($invalid.Name)")
@@ -625,7 +776,7 @@ try {
         $null = Check-Condition "SP prescription from another branch" `
             $prescriptionProbeExpected $crossBranchPrescription.Status $detail
     } else {
-        $null = Write-Result "Prescription cross-branch probe" $false 0 "requires -PrescriptionBranchBId"
+        Write-Skip "Prescription cross-branch probe" 0 "no prescription fixture exists"
     }
 
     $auditBody = @{
@@ -653,12 +804,26 @@ try {
     Invoke-PriceAuditProbe $adminToken
     Invoke-AdjustmentAuditProbe $adminToken $sessions.AD.UserId $BranchAId
     Invoke-InvoiceAuditProbe $adminToken $BranchAId
+
+    $priceAfter = Get-SalePriceState $adminToken
+    $stockAfter = Get-LotQuantityState $warehouseToken $BranchAId
+    Write-Output ("STATE AFTER salePrice={0} lotQuantityBase={1}" -f $priceAfter, $stockAfter)
+    $null = Check-Condition "Sale price unchanged/restored" `
+        ($null -ne $script:PriceBefore -and $null -ne $priceAfter -and
+            [decimal]$script:PriceBefore -eq [decimal]$priceAfter) `
+        $(if ($null -eq $priceAfter) { 0 } else { 200 }) `
+        "before=$($script:PriceBefore) after=$priceAfter"
+    $null = Check-Condition "Lot quantity unchanged/restored" `
+        ($null -ne $script:StockBefore -and $null -ne $stockAfter -and
+            [decimal]$script:StockBefore -eq [decimal]$stockAfter) `
+        $(if ($null -eq $stockAfter) { 0 } else { 200 }) `
+        "before=$($script:StockBefore) after=$stockAfter"
 } catch {
     $null = Write-Result "Phase 2 test execution" $false 0 "execution stopped; inspect service logs"
 } finally {
     $script:HttpClient.Dispose()
 }
 
-Write-Output ("SUMMARY PASS={0} FAIL={1}" -f $script:PassCount, $script:FailCount)
+Write-Output ("SUMMARY PASS={0} FAIL={1} SKIP={2}" -f $script:PassCount, $script:FailCount, $script:SkipCount)
 if ($script:FailCount -gt 0) { exit 1 }
 exit 0
