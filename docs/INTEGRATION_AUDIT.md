@@ -117,7 +117,7 @@ Các instance được đăng ký là `auth-1`, `catalog-1`, `inventory-1`, `pur
 | RT-01 | P0 | Sales không compile hoặc khởi động. | `SalesPrescriptionController.java` gọi `InventoryClient.getStockByLotFefo(...)` và `deductStock(...)`, nhưng `InventoryClient` không có hai method này; javac báo cannot find symbol. |
 | RT-02 | P0 | Consul health check gửi request đến `NHI:<port>` bị Play `AllowedHostsFilter` từ chối. | Catalog, Inventory, Purchase và Gateway log `Host not allowed: nhi:<port>`; health endpoint không pass theo health check Consul nếu request Host là hostname thay vì `localhost`. |
 | RT-03 | P1 | Script khởi động tổng thể không thực thi. | `scripts/start-all.ps1` bị lỗi parser tại chuỗi/logic PowerShell; ứng dụng phải được khởi từng project để chạy thử. |
-| RT-04 | P1 | Không có Docker hoặc Docker Compose trong môi trường và không có compose file trong repo. | Không thể xác minh gate container, hostname container hoặc 2 instance Docker ở Giai đoạn 0. |
+| RT-04 | P1 | Docker/Compose không nằm trong quy định gate; hệ thống phải chạy trực tiếp local. | Không kiểm tra container làm tiêu chí Giai đoạn 1; thay bằng `scripts/run-local.ps1` và các cổng thực địa. |
 | RT-05 | P1 | Consul data directory trong repo hiện cũ hơn ngưỡng rejoin Consul. | Agent dev thử trên `consul-data` bị từ chối rejoin (`server_rejoin_age_max`); cần data directory mới hoặc xoá data cũ bằng quy trình tách biệt. |
 
 > Không sửa code trong Giai đoạn 0. Các mục RT-01–RT-05 cùng danh sách P0/P1 hiện có là đầu vào cho Giai đoạn 1.

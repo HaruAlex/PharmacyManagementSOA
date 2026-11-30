@@ -31,7 +31,7 @@
 - [ ] Ghi thay đổi và giới hạn còn lại trong `docs/CHANGELOG_INTEGRATION.md`.
 - [ ] Thêm fixture stub trong `tests/gateway-stub/` và profile chỉ cấu hình route/role; chưa chạy fixture thực tế.
 - [ ] Tạo một commit cho mỗi bước sửa độc lập theo quy tắc dự án (ví dụ `fix(consul): ...`, `fix(gateway): ...`).
-- [ ] **Cổng Giai đoạn 1:** chưa đạt. Theo khảo sát, repo không có Compose file và Docker/Compose không khả dụng; chưa chạy được full-stack/2-instance Consul failover hoặc fixture stub. Cần xác minh các gate này trong môi trường có Consul/Compose trước Giai đoạn 2.
+- [ ] **Cổng Giai đoạn 1:** chạy trực tiếp local bằng `scripts/run-local.ps1`; không dùng Docker/Compose. Chưa đầy đủ 2-instance, stub và smoke live; cổng chỉ được duyệt sau khi bằng chứng runtime local được ghi lại.
 
 Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn được giữ nguyên trong Giai đoạn 1; việc sửa business routes/payloads thuộc các giai đoạn tích hợp sau.
 
@@ -59,7 +59,7 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 
 - [ ] Chuẩn hóa JSON camelCase, ngày UTC ISO-8601, ID, pagination, response envelope và HTTP status.
 - [ ] Tách database/schema theo phương án đã duyệt; không truy vấn chéo DB.
-- [ ] Hoàn thiện Compose, `.env.example`, migrations/seeds; không đưa secret vào repo.
+- [ ] Hoàn thiện `.env.example`, migrations/seeds; không đưa secret vào repo. Không dùng Docker/Compose.
 - [ ] Postman collection chạy qua Gateway với biến môi trường và chuỗi nghiệp vụ tối thiểu theo prompt.
 - [ ] Thêm smoke test Gateway; thêm stub trong `tests/` chỉ bằng cấu hình, không sửa code Gateway; không tạo Report Service.
 - [ ] Xuất `docs/ADD_NEW_SERVICE.md`, `docs/ROUTING.md`, `docs/INTEGRATION_REPORT.md` (sơ đồ, routes, sequence nhập/bán/chuyển, lỗi đã sửa, chạy hệ thống, tồn đọng, sprint sau).
@@ -69,6 +69,6 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 
 - Giai đoạn 0 đã hoàn tất; người dùng đã xác nhận kế hoạch và prefix public.
 - Giai đoạn 1 đang triển khai; các kiểm thử đơn vị/tích hợp cục bộ đã chạy,
-  nhưng cổng runtime yêu cầu Consul/Compose vẫn chưa đạt.
+  nhưng cổng runtime local chưa đạt đầy đủ ở hai-instance và stub end-to-end.
 - Chưa bắt đầu Giai đoạn 2; cần xác minh full-stack, hai-instance failover và
   gọi stub thật qua Gateway trước.

@@ -1,25 +1,28 @@
 param(
     [int]$Port = 9100,
-    [string]$ConsulAddress = $env:CONSUL_ADDRESS
+    [string]$ConsulAddress = $env:CONSUL_ADDRESS,
+    [string]$ServiceAddress = $env:SERVICE_ADDRESS
 )
 
 $ErrorActionPreference = "Stop"
 if ([string]::IsNullOrWhiteSpace($ConsulAddress)) {
     $ConsulAddress = "http://localhost:8500"
 }
+if ([string]::IsNullOrWhiteSpace($ServiceAddress)) {
+    $ServiceAddress = "127.0.0.1"
+}
 $ConsulAddress = $ConsulAddress.TrimEnd("/")
-$ServiceAddress = if ($env:SERVICE_ADDRESS) { $env:SERVICE_ADDRESS } else { [Net.Dns]::GetHostName() }
 $ServiceId = "gateway-stub-$ServiceAddress-$Port"
 $listener = New-Object System.Net.HttpListener
-$listener.Prefixes.Add("http://localhost:$Port/")
+$listener.Prefixes.Add("http://$ServiceAddress`:$Port/")
 
 $registration = @{
     ID = $ServiceId
     Name = "gateway-stub"
-    Address = "localhost"
+    Address = $ServiceAddress
     Port = $Port
     Check = @{
-        HTTP = "http://localhost:$Port/health"
+        HTTP = "http://$ServiceAddress`:$Port/health"
         Interval = "5s"
         Timeout = "2s"
         DeregisterCriticalServiceAfter = "1m"

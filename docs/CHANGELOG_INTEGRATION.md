@@ -16,7 +16,7 @@
   exclusion, standard error envelopes, and CORS for the public prefixes.
 - Updated Auth-to-Catalog and Sales-to-Inventory clients to resolve healthy
   instances through Consul instead of fixed URLs.
-- Đã thêm `.env.example` làm mẫu cấu hình biến môi trường (không commit mật khẩu/secret thật); đã xóa `docker-compose.yml` và `Dockerfile` theo quyết định của người dùng để chạy trực tiếp toàn bộ hệ thống trên máy local (Consul + SQL Server + Gateway + 5 service).
+- Đã thêm `.env.example` làm mẫu cấu hình biến môi trường (không commit mật khẩu/secret thật) để chạy trực tiếp toàn bộ hệ thống trên máy local (Consul + SQL Server + Gateway + 5 service). Docker/Compose không thuộc cổng kiểm tra.
 - Added focused Gateway and Auth tests, route contract documentation, new
   service instructions, and a smoke-test script.
 - Gateway tests pass, including retry/no-instance, CORS preflight, and loading
@@ -40,9 +40,36 @@ Trạng thái kiểm tra Cổng Giai đoạn 1: người dùng quyết định k
 - Cập nhật fixture `tests/gateway-stub/StubService.ps1` để instance ID dùng
   hostname/container address thay cho tên máy cố định.
 
+## Chính sách host và môi trường local
+
+- Commit `fc9aace` đã thay wildcard host policy cũ bằng whitelist environment
+  local cụ thể: `localhost`, `127.0.0.1`, và `::1`.
+- Việc thắt host này nhằm cho phép Consul gọi `/health` bằng địa chỉ local
+  mà không giữ whitelist `"."`/mọi host. Nó không phải là tắt
+  `AllowedHostsFilter`.
+- Trong môi trường phát triển local, chỉnh `ServiceAddress` theo địa chỉ IPv4
+  reachable và thêm address đó vào cấu hình host của từng service nếu nó khác
+  `127.0.0.1`; không thêm wildcard cho production.
+
 The business endpoint mismatches documented in
 [`INTEGRATION_AUDIT.md`](./INTEGRATION_AUDIT.md) remain for later integration
 work. In particular, the Auth Catalog branch lookup path/response contract and
 Sales Inventory operations still do not match the currently exposed service
 routes; the clients now discover their destination through Consul, but their
 business API contracts were not changed in this phase.
+
+## Kết quả gate runtime local
+
+- `scripts/run-local.ps1` đã khởi thành công Consul agent ở `127.0.0.1:8500`
+  và Gateway/Auth/Catalog/Inventory/Purchase/Sales ở cổng `9000`–`9005`.
+- Bằng chứng Consul: Gateway và năm service đều có HTTP check `passing`,
+  return `200` tại `/health` bằng địa chỉ `127.0.0.1`.
+- Gateway login đã qua sau mapping `/api/auth` tới upstream `/api/auth`.
+- Qua Gateway: không token trả `401 UNAUTHORIZED`; branch `999` trả
+  `403 BRANCH_FORBIDDEN`; WH gọi route AD trả `403 FORBIDDEN`.
+- Stub PowerShell listener chạy ở `9100` và đăng ký Consul `gateway-stub`
+  với address `127.0.0.1`, status `passing`.
+- Chưa hoàn thành runtime 2-instance tại `Catalog 9002/9012` trong môi trường
+  agent hiện tại: instance 9012 không listen và JVM lần chạy exit với mã
+  `-1073740791`; do đó round-robin, stop-one và stop-all-503 cần chạy thủ công
+  theo hướng dẫn trong `RUN_LOCAL.md`.
