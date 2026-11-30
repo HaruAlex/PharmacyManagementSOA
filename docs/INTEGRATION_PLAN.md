@@ -1,6 +1,6 @@
 # Integration Plan
 
-**Trạng thái:** Kế hoạch Giai đoạn 0 đã được xác nhận; đang triển khai Giai đoạn 1. Chưa bắt đầu Giai đoạn 2.
+**Trạng thái:** Giai đoạn 0 đã hoàn tất khảo sát runtime; chờ xác nhận kế hoạch Giai đoạn 1. Chưa sửa code Giai đoạn 1 và chưa bắt đầu Giai đoạn 2.
 
 ## Giai đoạn 0 — Khảo sát
 
@@ -20,16 +20,16 @@
 
 ## Giai đoạn 1 — Gateway + Consul (ưu tiên cao nhất)
 
-- [x] **Consul registration helper** dùng chung: cấu hình service name/address/port/Consul, ID duy nhất theo instance/hostname/port, `/health`, interval/timeout, deregister và shutdown lifecycle thật.
-- [x] Áp helper cho Gateway và đúng năm service trong phạm vi; dùng hostname/container address và runtime port; các ứng dụng có health endpoint không yêu cầu JWT.
-- [x] **Resolver chung** dùng Consul health API (`passing`), cache TTL ngắn và thread-safe round-robin; Gateway cùng Auth/Catalog và Sales/Inventory client dùng resolver.
-- [x] Đưa service routing và role rules ra cấu hình; giữ đúng prefix đã được duyệt và ghi contract vào `docs/ROUTING.md`.
-- [x] Gateway giữ method, path/query, body, cần thiết headers và upstream status; retry loại instance đã lỗi; Gateway-generated/no-instance errors có envelope 503.
-- [x] Thêm JWT validation tại Gateway (trừ POST login/refresh), role/method rules theo cấu hình, branch claim/header validation và identity/request header forwarding.
-- [x] Chuẩn hóa Gateway errors, cấu hình CORS theo public prefixes, timeout và stable request ID.
-- [x] Bổ sung focused tests cho failover, no-instance, CORS preflight, resolver round-robin, route config (bao gồm profile stub), JWT/branch, và method/query/body/status/header forwarding.
-- [x] Ghi thay đổi và giới hạn còn lại trong `docs/CHANGELOG_INTEGRATION.md`.
-- [x] Thêm fixture stub trong `tests/gateway-stub/` và profile chỉ cấu hình route/role; chưa chạy fixture thực tế.
+- [ ] **Consul registration helper** dùng chung: cấu hình service name/address/port/Consul, ID duy nhất theo instance/hostname/port, `/health`, interval/timeout, deregister và shutdown lifecycle thật.
+- [ ] Áp helper cho Gateway và đúng năm service trong phạm vi; dùng hostname/container address và runtime port; các ứng dụng có health endpoint không yêu cầu JWT.
+- [ ] **Resolver chung** dùng Consul health API (`passing`), cache TTL ngắn và thread-safe round-robin; Gateway cùng Auth/Catalog và Sales/Inventory client dùng resolver.
+- [ ] Đưa service routing và role rules ra cấu hình; giữ đúng prefix đã được duyệt và ghi contract vào `docs/ROUTING.md`.
+- [ ] Gateway giữ method, path/query, body, cần thiết headers và upstream status; retry loại instance đã lỗi; Gateway-generated/no-instance errors có envelope 503.
+- [ ] Thêm JWT validation tại Gateway (trừ POST login/refresh), role/method rules theo cấu hình, branch claim/header validation và identity/request header forwarding.
+- [ ] Chuẩn hóa Gateway errors, cấu hình CORS theo public prefixes, timeout và stable request ID.
+- [ ] Bổ sung focused tests cho failover, no-instance, CORS preflight, resolver round-robin, route config (bao gồm profile stub), JWT/branch, và method/query/body/status/header forwarding.
+- [ ] Ghi thay đổi và giới hạn còn lại trong `docs/CHANGELOG_INTEGRATION.md`.
+- [ ] Thêm fixture stub trong `tests/gateway-stub/` và profile chỉ cấu hình route/role; chưa chạy fixture thực tế.
 - [ ] Tạo một commit cho mỗi bước sửa độc lập theo quy tắc dự án (ví dụ `fix(consul): ...`, `fix(gateway): ...`).
 - [ ] **Cổng Giai đoạn 1:** chưa đạt. Theo khảo sát, repo không có Compose file và Docker/Compose không khả dụng; chưa chạy được full-stack/2-instance Consul failover hoặc fixture stub. Cần xác minh các gate này trong môi trường có Consul/Compose trước Giai đoạn 2.
 

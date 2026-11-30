@@ -99,3 +99,25 @@ Các instance được đăng ký là `auth-1`, `catalog-1`, `inventory-1`, `pur
 - [x] Đã tái hiện lỗi HTTP status của Gateway, CORS prefix và Catalog DB schema.
 - [x] Đã ghi các khác biệt API và yêu cầu còn thiếu.
 - [x] Tại thời điểm hoàn tất Giai đoạn 0, chỉ tạo tài liệu và chờ xác nhận kế hoạch trước khi sửa mã nguồn.
+
+## 6. Snapshot runtime bổ sung (2026-11-30)
+
+### Bằng chứng đã xác minh
+
+- Consul đã khởi động lại thành công bằng data directory tạm mới tại `%TEMP%/pharmacy-consul-phase0`; leader: `127.0.0.1:8300`, HTTP: `200`.
+- Gateway và Auth, Catalog, Inventory, Purchase đều chạy bằng Play/SBT ở cổng `9000`–`9004`; Sales không khởi động ứng dụng do compile-time method mismatch.
+- Consul nhận đăng ký cho Gateway, Auth, Catalog, Inventory và Purchase với address runtime `NHI`, port tương ứng `9000`–`9004`.
+- Lần kiểm tra Consul health chỉ thấy Auth instance `auth-1` ở trạng thái passing sau khi probe; các check HTTP khác có thể bị ảnh hưởng bởi ràng buộc host Play khi Consul gọi bằng hostname `NHI`.
+- Gateway trả `401` cho `/api/auth/me`, `/catalog/api/v1/catalog/branches` và `/api/purchase/purchase-orders` khi không có token, nhưng response body trên lần kiểm tra còn trống do endpoint/header host chưa được snapshot đầy đủ.
+
+### Lỗi runtime mới / cần đưa vào backlog
+
+| ID | Mức ưu tiên | Triệu chứng runtime | Nguyên nhân gốc / bằng chứng |
+|---|---|---|---|
+| RT-01 | P0 | Sales không compile hoặc khởi động. | `SalesPrescriptionController.java` gọi `InventoryClient.getStockByLotFefo(...)` và `deductStock(...)`, nhưng `InventoryClient` không có hai method này; javac báo cannot find symbol. |
+| RT-02 | P0 | Consul health check gửi request đến `NHI:<port>` bị Play `AllowedHostsFilter` từ chối. | Catalog, Inventory, Purchase và Gateway log `Host not allowed: nhi:<port>`; health endpoint không pass theo health check Consul nếu request Host là hostname thay vì `localhost`. |
+| RT-03 | P1 | Script khởi động tổng thể không thực thi. | `scripts/start-all.ps1` bị lỗi parser tại chuỗi/logic PowerShell; ứng dụng phải được khởi từng project để chạy thử. |
+| RT-04 | P1 | Không có Docker hoặc Docker Compose trong môi trường và không có compose file trong repo. | Không thể xác minh gate container, hostname container hoặc 2 instance Docker ở Giai đoạn 0. |
+| RT-05 | P1 | Consul data directory trong repo hiện cũ hơn ngưỡng rejoin Consul. | Agent dev thử trên `consul-data` bị từ chối rejoin (`server_rejoin_age_max`); cần data directory mới hoặc xoá data cũ bằng quy trình tách biệt. |
+
+> Không sửa code trong Giai đoạn 0. Các mục RT-01–RT-05 cùng danh sách P0/P1 hiện có là đầu vào cho Giai đoạn 1.
