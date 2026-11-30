@@ -368,6 +368,11 @@ Giai đoạn 3.
   `security.jwt.allowed-roles`; services without that setting preserve the
   existing AD/WH/SP behavior. Purchase sets the allowlist to AD and WH, so an
   authenticated SP is rejected with HTTP 403 before reaching a business route.
+- Changed files: `shared/src/main/java/security/JwtAuthenticationFilter.java`
+  adds the optional role allowlist; `purchase-service/conf/application.conf`
+  configures Purchase for AD/WH; `purchase-service/test/controllers/HomeControllerTest.java`
+  verifies that SP is rejected. This closes the gap where Purchase inherited
+  the shared filter's default SP permission.
 - Verification: `purchase-service` `sbt -batch test` — 11 passed, 0 failed.
   The Phase 2 direct-service runtime probe also returned 403 for SP and 200 for
   the authorized WH request.
@@ -391,6 +396,27 @@ Giai đoạn 3.
   Catalog HTTP 500. A prior read-only schema check also found missing
   `catalog.DrugUnitConversions.SalePrice`; AD chain-wide/explicit branch and
   sale-price state therefore remain unverified.
+- Exact runtime failures:
+  1. `Catalog branch fixture list` — HTTP 500; Catalog branch query references
+     missing `catalog.Branches.LicenseNumber`.
+  2. Initial `Read sale price state` — HTTP 500; Catalog drug query references
+     missing `catalog.Drugs.Concentration`.
+  3. `Select branch for AD context test` — HTTP 500; Auth's Catalog lookup
+     receives the branch-query failure caused by missing `LicenseNumber`.
+  4. `AD no X-Branch-Id sees chain; explicit header scopes` — HTTP 500; the
+     Catalog branch query fails on missing `LicenseNumber`.
+  5. Final `Read sale price state` — HTTP 500; the Catalog drug query fails on
+     missing `Concentration`.
+  6. `Sale price unchanged/restored` — HTTP 0; dependent verification could
+     not read the initial/final price after the preceding Catalog read failed.
+  All six are rooted in Catalog schema/query incompatibility; item 6 is a
+  downstream assertion failure, not a separate SQL error or HTTP response.
+- Added `docs/database/06_compare_schema_readonly.sql` to compare all 40
+  repository tables and 299 columns from the base schema and Catalog
+  extensions. It reports missing/extra tables or columns and type,
+  nullability, or identity differences without modifying the database;
+  defaults, keys, constraints, indexes, views, and row data are outside its
+  comparison scope.
 - Price/adjustment mutations were disabled; no invoice was cancelled. The
   valid audit probe wrote one `PHASE2_RUNTIME_PROBE` row. No price or stock
   quantity was changed. Prescription cross-branch probe was skipped because
