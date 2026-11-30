@@ -11,14 +11,20 @@ Dịch vụ xác thực, quản lý phiên đăng nhập và phân quyền cho P
 
 ## Chạy local
 
-`application.conf` dùng SQL Server local và tài khoản dev mặc định để tiện chạy thử. Nên ghi đè thông tin DB bằng biến môi trường:
+`application.conf` nhận database, JWT và Play secrets qua biến môi trường; không
+có giá trị secret/DB mặc định:
 
 ```powershell
 $env:DATABASE_URL = "jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;encrypt=false;trustServerCertificate=true"
 $env:DATABASE_USER = "sa"
 $env:DATABASE_PASSWORD = "<mật khẩu SQL Server>"
 $env:JWT_SECRET = "<chuỗi ngẫu nhiên tối thiểu 32 byte>"
+$env:JWT_ISSUER = "auth-service"
+$env:JWT_AUDIENCE = "pharmacy-management-soa"
 $env:APPLICATION_SECRET = "<chuỗi ngẫu nhiên riêng cho Play>"
+$env:SEED_ADMIN_PASSWORD = "<mật khẩu admin demo>"
+$env:SEED_WAREHOUSE_PASSWORD = "<mật khẩu warehouse demo>"
+$env:SEED_PHARMACIST_PASSWORD = "<mật khẩu pharmacist demo>"
 Set-Location auth-service
 sbt run
 ```
@@ -33,19 +39,21 @@ Seeder dev tự tạo hoặc khôi phục ba tài khoản mẫu, trạng thái v
 
 | Username | Mật khẩu dev/test | Role | Chi nhánh |
 |---|---|---|---|
-| `admin.demo` | `Admin@12345` | AD | Tất cả chi nhánh giả lập |
-| `warehouse.demo` | `Warehouse@12345` | WH | CN000, CN001 |
-| `pharmacist.demo` | `Pharmacist@12345` | SP | CN001 |
+| `admin.demo` | `SEED_ADMIN_PASSWORD` | AD | Các chi nhánh đang hoạt động |
+| `warehouse.demo` | `SEED_WAREHOUSE_PASSWORD` | WH | Hai chi nhánh đầu |
+| `pharmacist.demo` | `SEED_PHARMACIST_PASSWORD` | SP | Chi nhánh thứ hai |
 
 ## Cấu hình production
 
 Chạy qua TLS termination proxy tin cậy; proxy phải đặt `X-Forwarded-Proto: https`. Bắt buộc khai báo các biến môi trường bên dưới, không dùng giá trị mẫu:
 
 ```powershell
-$env:DB_URL = "jdbc:sqlserver://<host>:1433;databaseName=PharmacyManagementSOA;encrypt=true;trustServerCertificate=false"
-$env:DB_USER = "<user>"
-$env:DB_PASSWORD = "<secret>"
+$env:DATABASE_URL = "jdbc:sqlserver://<host>:1433;databaseName=PharmacyManagementSOA;encrypt=true;trustServerCertificate=false"
+$env:DATABASE_USER = "<user>"
+$env:DATABASE_PASSWORD = "<secret>"
 $env:JWT_SECRET = "<secret ngẫu nhiên tối thiểu 32 byte>"
+$env:JWT_ISSUER = "auth-service"
+$env:JWT_AUDIENCE = "pharmacy-management-soa"
 $env:APPLICATION_SECRET = "<secret ngẫu nhiên riêng cho Play>"
 Set-Location auth-service
 sbt "-Dconfig.file=conf/application.prod.conf" run
@@ -75,7 +83,7 @@ Ví dụ đăng nhập và gọi endpoint cần token:
 POST /api/auth/login
 Content-Type: application/json
 
-{"usernameOrEmail":"admin.demo","password":"Admin@12345"}
+{"usernameOrEmail":"admin.demo","password":"<SEED_ADMIN_PASSWORD>"}
 ```
 
 Response thành công chứa `accessToken` và `refreshToken`; gửi access token tiếp theo bằng:
@@ -101,7 +109,10 @@ Lỗi JSON có `status`, `code`, `message`. Các mã thường gặp: `VALIDATIO
 - Login, refresh và change-password có rate limit Caffeine theo IP và danh tính, tính riêng trên từng instance.
 - Cache trạng thái/quyền user là cục bộ, nên thu hồi access token có thể trễ tối đa 10 giây và không đồng bộ giữa các instance.
 - Mỗi instance giữ limiter/cache trong bộ nhớ; triển khai nhiều instance cần gateway rate limit bổ sung.
-- Branch Lookup dùng fake data trong Dev/Test; Production gọi Catalog qua `CATALOG_SERVICE_URL`.
+- Auth phát JWT duy nhất với `sub`/`userId`, `role`, `branch_ids`, `exp`,
+  `iss` và `aud`; Auth, Gateway và services phải dùng cùng cấu hình JWT.
+- Branch Lookup dùng fake data trong Dev/Test; Production resolve Catalog qua
+  Consul theo `catalog.service.name` và `catalog.service.activeBranchesPath`.
 - Không đưa secrets, mật khẩu, token, password hash hoặc nội dung nhạy cảm vào log, Postman export hay báo cáo.
 - Production cần TLS, secret manager, CORS allowlist chính xác và SQL Server encryption; các thiết lập mẫu trong `application.conf` chỉ dành cho local dev.
 

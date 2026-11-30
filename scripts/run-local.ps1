@@ -272,6 +272,31 @@ if ($StartStub -and $Environment -ne "dev") {
 if ($GatewayPorts.Count -ne 1 -or $GatewayPorts[0] -ne 9000) {
     throw "Only the main Gateway instance on port 9000 is supported."
 }
+if ([string]::IsNullOrWhiteSpace($env:JWT_SECRET) -or
+        [Text.Encoding]::UTF8.GetByteCount($env:JWT_SECRET) -lt 32) {
+    throw "Set JWT_SECRET to a secret of at least 32 bytes before starting services."
+}
+if ([string]::IsNullOrWhiteSpace($env:JWT_ISSUER) -or [string]::IsNullOrWhiteSpace($env:JWT_AUDIENCE)) {
+    throw "Set both JWT_ISSUER and JWT_AUDIENCE before starting services."
+}
+if ([string]::IsNullOrWhiteSpace($env:APPLICATION_SECRET) -or
+        [Text.Encoding]::UTF8.GetByteCount($env:APPLICATION_SECRET) -lt 32) {
+    throw "Set APPLICATION_SECRET to a secret of at least 32 bytes before starting services."
+}
+if ($env:JWT_SECRET -ceq $env:APPLICATION_SECRET) {
+    throw "JWT_SECRET and APPLICATION_SECRET must be different values."
+}
+if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL) -or
+        [string]::IsNullOrWhiteSpace($env:DATABASE_USER) -or
+        [string]::IsNullOrWhiteSpace($env:DATABASE_PASSWORD)) {
+    throw "Set DATABASE_URL, DATABASE_USER, and DATABASE_PASSWORD before starting services."
+}
+if ($Environment -eq "dev" -and
+        ([string]::IsNullOrWhiteSpace($env:SEED_ADMIN_PASSWORD) -or
+         [string]::IsNullOrWhiteSpace($env:SEED_WAREHOUSE_PASSWORD) -or
+         [string]::IsNullOrWhiteSpace($env:SEED_PHARMACIST_PASSWORD))) {
+    throw "Set SEED_ADMIN_PASSWORD, SEED_WAREHOUSE_PASSWORD, and SEED_PHARMACIST_PASSWORD for the development seeder."
+}
 if ($StartStub -and (Get-NetTCPConnection -State Listen -LocalPort 9000 -ErrorAction SilentlyContinue)) {
     throw "Stop Gateway port 9000 before starting with -StartStub so the stub route profile is loaded."
 }

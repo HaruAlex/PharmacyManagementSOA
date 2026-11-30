@@ -5,7 +5,6 @@ import com.auth0.jwt.interfaces.DecodedJWT;
 import com.typesafe.config.Config;
 import com.typesafe.config.ConfigFactory;
 import org.junit.jupiter.api.Test;
-import play.Environment;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -16,8 +15,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 
 class JwtTokenServiceTest {
     private static final Instant START = Instant.parse("2026-11-26T00:00:00Z");
@@ -32,6 +29,10 @@ class JwtTokenServiceTest {
 
         assertThat(decoded.getIssuedAt().toInstant()).isEqualTo(START);
         assertThat(decoded.getExpiresAt().toInstant()).isEqualTo(START.plus(Duration.ofMinutes(2)));
+        assertThat(decoded.getSubject()).isEqualTo("12");
+        assertThat(decoded.getClaim("userId").asInt()).isEqualTo(12);
+        assertThat(decoded.getIssuer()).isEqualTo("auth-service-test");
+        assertThat(decoded.getAudience()).containsExactly("pharmacy-services-test");
         assertThat(service.verifyToken(token).getUserId()).isEqualTo(12);
     }
 
@@ -50,10 +51,10 @@ class JwtTokenServiceTest {
     private JwtTokenService service(Clock clock) {
         Config config = ConfigFactory.parseString(
                 "jwt.secret=\"unit-test-secret-key-that-is-long-enough\"\n"
+                        + "jwt.issuer=\"auth-service-test\"\n"
+                        + "jwt.audience=\"pharmacy-services-test\"\n"
                         + "jwt.accessTokenMinutes=2");
-        Environment environment = mock(Environment.class);
-        when(environment.isProd()).thenReturn(false);
-        return new JwtTokenService(config, environment, clock);
+        return new JwtTokenService(config, clock);
     }
 
     private static final class MutableClock extends Clock {

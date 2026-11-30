@@ -56,6 +56,7 @@ import static play.test.Helpers.stop;
 
 class AuthPhase7EndToEndTest {
     private static final String ADMIN_PASSWORD = "Admin@12345";
+    private static final String JWT_SECRET = "auth-end-to-end-test-secret-longer-than-32-bytes";
     private static final Instant START = Instant.parse("2026-11-26T00:00:00Z");
 
     private Application application;
@@ -81,6 +82,18 @@ class AuthPhase7EndToEndTest {
                 .configure("security.rateLimit.refresh.maxPerIp", 1000)
                 .configure("security.rateLimit.changePassword.maxPerIdentity", 100)
                 .configure("security.rateLimit.changePassword.maxPerIp", 1000)
+                .configure("jwt.secret", JWT_SECRET)
+                .configure("jwt.issuer", "auth-service-test")
+                .configure("jwt.audience", "pharmacy-services-test")
+                .configure("play.http.secret.key", "auth-test-application-secret-key-32-bytes")
+                .configure("seed.admin.password", ADMIN_PASSWORD)
+                .configure("seed.warehouse.password", "Warehouse@12345")
+                .configure("seed.pharmacist.password", "Pharmacist@12345")
+                .configure("db.default.url",
+                        "jdbc:sqlserver://127.0.0.1:1433;databaseName=AuthTest;encrypt=false;trustServerCertificate=true")
+                .configure("db.default.username", "test")
+                .configure("db.default.password", "test")
+                .configure("db.default.hikaricp.initializationFailTimeout", -1)
                 .overrides(
                         bind(Clock.class).toInstance(clock),
                         bind(UserRepository.class).toInstance(store),

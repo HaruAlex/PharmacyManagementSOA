@@ -8,8 +8,11 @@ import com.typesafe.config.Config;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 @Singleton
 public final class GatewayJwtVerifier {
@@ -18,10 +21,12 @@ public final class GatewayJwtVerifier {
     @Inject
     public GatewayJwtVerifier(Config config) {
         String secret = config.getString("jwt.secret");
-        if (secret.length() < 32) {
-            throw new IllegalArgumentException("JWT secret must be at least 32 characters");
+        if (secret.getBytes(StandardCharsets.UTF_8).length < 32) {
+            throw new IllegalArgumentException("JWT secret must be at least 32 bytes");
         }
         this.verifier = JWT.require(Algorithm.HMAC256(secret))
+                .withIssuer(config.getString("jwt.issuer"))
+                .withAudience(config.getString("jwt.audience"))
                 .acceptLeeway(config.getLong("jwt.clock-skew-seconds"))
                 .build();
     }
@@ -32,10 +37,14 @@ public final class GatewayJwtVerifier {
             throw new IllegalArgumentException("JWT is missing required claims");
         }
         int userId = Integer.parseInt(jwt.getSubject());
+        Integer claimedUserId = jwt.getClaim("userId").asInt();
         String role = jwt.getClaim("role").asString();
         List<Integer> branchIds = jwt.getClaim("branch_ids").asList(Integer.class);
-        if (userId < 1 || role == null || role.isBlank() || branchIds == null
-                || branchIds.stream().anyMatch(branchId -> branchId == null || branchId < 1)) {
+        if (userId < 1 || claimedUserId == null || claimedUserId != userId
+                || role == null || !Set.of("AD", "WH", "SP").contains(role)
+                || branchIds == null
+                || branchIds.stream().anyMatch(branchId -> branchId == null || branchId < 1)
+                || new HashSet<>(branchIds).size() != branchIds.size()) {
             throw new IllegalArgumentException("JWT contains invalid identity claims");
         }
         Integer currentBranchId = jwt.getClaim("current_branch_id").isNull()

@@ -39,8 +39,9 @@ route plus one role policy in `api-gateway/conf/application.conf`.
    set `SERVICE_INSTANCE_ID` only when an explicit stable ID is needed.
 4. Ensure the port configured for registration matches the listener port
    (`-Dservice.port=<port>` when starting a second local instance).
-5. Configure the same `JWT_SECRET` as Auth and Gateway. Never use the
-   development fallback outside local development.
+5. Configure the same `JWT_SECRET`, `JWT_ISSUER`, and `JWT_AUDIENCE` as Auth
+   and Gateway. Supply secrets through the environment; do not add fallback
+   secrets or commit real values.
 
 ## Gateway configuration
 

@@ -1,6 +1,8 @@
 param(
     [string]$GatewayBaseUrl = "http://127.0.0.1:9000",
     [string]$JwtSecret = $env:JWT_SECRET,
+    [string]$JwtIssuer = $env:JWT_ISSUER,
+    [string]$JwtAudience = $env:JWT_AUDIENCE,
     [switch]$CheckStub,
     [switch]$CheckRoundRobin,
     [string]$RoundRobinPath = "/api/inventory/lots",
@@ -15,16 +17,13 @@ Add-Type -AssemblyName System.Net.Http
 $script:HttpClient = [System.Net.Http.HttpClient]::new()
 
 if ([string]::IsNullOrWhiteSpace($JwtSecret)) {
-    $gatewayConfig = Join-Path (Split-Path -Parent $PSScriptRoot) "api-gateway\conf\application.conf"
-    $secretLine = Select-String -Path $gatewayConfig -Pattern '^\s*jwt\.secret\s*=\s*"([^"]+)"' |
-        Select-Object -First 1
-    if (-not $secretLine) {
-        throw "Set JWT_SECRET to the secret configured for the running Gateway."
-    }
-    $JwtSecret = $secretLine.Matches[0].Groups[1].Value
+    throw "Set JWT_SECRET to the secret configured for Auth and Gateway."
 }
-if ($JwtSecret.Length -lt 32) {
-    throw "JWT_SECRET must be at least 32 characters."
+if ([Text.Encoding]::UTF8.GetByteCount($JwtSecret) -lt 32) {
+    throw "JWT_SECRET must be at least 32 bytes."
+}
+if ([string]::IsNullOrWhiteSpace($JwtIssuer) -or [string]::IsNullOrWhiteSpace($JwtAudience)) {
+    throw "Set JWT_ISSUER and JWT_AUDIENCE to the values configured for Auth and Gateway."
 }
 
 function ConvertTo-Base64Url {
@@ -38,9 +37,12 @@ function New-TestToken {
     $header = ConvertTo-Base64Url ([Text.Encoding]::UTF8.GetBytes('{"alg":"HS256","typ":"JWT"}'))
     $payloadJson = @{
         sub = "42"
+        userId = 42
         role = $Role
         branch_ids = @(1)
         current_branch_id = 1
+        iss = $JwtIssuer
+        aud = $JwtAudience
         iat = $now
         exp = $now + 300
     } | ConvertTo-Json -Compress

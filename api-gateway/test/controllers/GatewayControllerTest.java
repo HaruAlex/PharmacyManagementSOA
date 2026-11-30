@@ -235,6 +235,8 @@ class GatewayControllerTest {
                         + "gateway.public-routes=[]\n"
                         + "gateway.role-rules=[{path-prefix=\"/api/sales\", methods=[\"GET\", \"POST\"], roles=[\"AD\", \"SP\"]}]\n"
                         + "jwt.secret=\"" + SECRET + "\"\n"
+                        + "jwt.issuer=\"auth-service-test\"\n"
+                        + "jwt.audience=\"pharmacy-services-test\"\n"
                         + "jwt.clock-skew-seconds=0");
         return new GatewayController(
                 resolver,
@@ -262,9 +264,12 @@ class GatewayControllerTest {
     private String token(String role, List<Integer> branches) {
         return JWT.create()
                 .withSubject("42")
+                .withClaim("userId", 42)
                 .withClaim("role", role)
                 .withClaim("branch_ids", branches)
                 .withClaim("current_branch_id", branches.get(0))
+                .withIssuer("auth-service-test")
+                .withAudience("pharmacy-services-test")
                 .withExpiresAt(Date.from(Instant.now().plusSeconds(120)))
                 .sign(Algorithm.HMAC256(SECRET));
     }

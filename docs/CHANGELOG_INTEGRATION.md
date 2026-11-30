@@ -137,10 +137,9 @@ integration item.
   giảm bảo mật; dev cho loopback để Consul health check hoạt động, production
   không tự mở rộng host list.
 - Consul đăng ký các service trên `127.0.0.1`, khớp whitelist dev và health
-  checks đều `passing`. Endpoint JDBC mặc định của Auth, Catalog, Inventory,
-  Purchase và Sales đã đồng bộ về SQL Server local
-  `localhost:1433/PharmacyManagementSOA`; Inventory còn đọc URL/user/password
-  từ biến môi trường thay vì URL/credential cố định trong repository code.
+  checks đều `passing`. Cấu hình Giai đoạn 2 hiện yêu cầu năm service dùng
+  chung `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`; các URL và
+  credential SQL không còn có giá trị mặc định trong application configs.
 
 ## Giai đoạn 2 — Bước 1: hợp đồng Auth-Catalog
 
@@ -166,3 +165,26 @@ integration item.
 
 Giai đoạn 1 đã được người dùng duyệt. Giai đoạn 2 đang triển khai; chưa bắt đầu
 Giai đoạn 3.
+
+## Giai đoạn 2 — Bước 2: thống nhất JWT và cấu hình môi trường
+
+- Auth tiếp tục là nơi duy nhất phát JWT. Access token mới có `sub` và
+  `userId` cùng giá trị, `role` chỉ nhận `AD`/`WH`/`SP`, `branch_ids`,
+  `current_branch_id` khi đã chọn, `iat`, `exp`, `jti`, `iss` và `aud`.
+- Auth và Gateway xác minh cùng `JWT_SECRET`, `JWT_ISSUER` và
+  `JWT_AUDIENCE`; Gateway từ chối token thiếu/không khớp issuer/audience hoặc
+  identity claims không hợp lệ. Năm service có cùng cấu hình JWT sẵn cho bước
+  middleware tiếp theo.
+- Bỏ secret JWT, Play application secret, SQL Server URL/user/password và mật
+  khẩu tài khoản seeder mặc định khỏi cấu hình local. `scripts/run-local.ps1`
+  kiểm tra các biến môi trường bắt buộc và độ dài secret; `.env.example` chỉ
+  chứa placeholder. DB config production cũng dùng chung tên biến
+  `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD`.
+- Token đã phát hành trước thay đổi này thiếu `iss`, `aud` và `userId`; sau
+  khi Auth/Gateway được nâng cấp đồng bộ, người dùng cần đăng nhập lại để lấy
+  token mới.
+- Kiểm tra: `auth-service` `sbt test` — 69 JUnit 5 tests found, 69
+  successful. Gateway `sbt test` và `sbt "testOnly suites.JupiterTestsTest"`
+  thành công; PowerShell parser xác nhận `run-local.ps1` và
+  `test-phase1-gateway.ps1` hợp lệ. Chưa chạy runtime vì bước này đang thiết
+  lập hợp đồng/configuration; xác minh runtime thuộc cổng cuối Giai đoạn 2.

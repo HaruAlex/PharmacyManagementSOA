@@ -40,21 +40,31 @@ Không dùng `-dev` cho môi trường production.
    Test-NetConnection 127.0.0.1 -Port 1433
    ```
 
-Mặc định các service dùng SQL Server local. Trước khi chạy, có thể truyền cấu
-hình riêng cho process:
+Các service dùng cùng database SQL Server theo `DATABASE_URL`,
+`DATABASE_USER` và `DATABASE_PASSWORD`; các giá trị này không còn được đặt
+sẵn trong cấu hình ứng dụng. Auth dev seeder dùng ba mật khẩu riêng trong
+`SEED_*_PASSWORD`. Trước khi chạy, thiết lập chúng cho PowerShell process:
 
 ```powershell
 $env:DATABASE_URL = "jdbc:sqlserver://127.0.0.1:1433;databaseName=PharmacyManagementSOA;encrypt=false;trustServerCertificate=true"
 $env:DATABASE_USER = "sa"
 $env:DATABASE_PASSWORD = "<mat-khau-local>"
 $env:JWT_SECRET = "<secret-local-it-nhat-32-ky-tu>"
+$env:JWT_ISSUER = "auth-service"
+$env:JWT_AUDIENCE = "pharmacy-management-soa"
 $env:APPLICATION_SECRET = "<secret-ung-dung-local>"
+$env:SEED_ADMIN_PASSWORD = "<mat-khau-admin-demo-local>"
+$env:SEED_WAREHOUSE_PASSWORD = "<mat-khau-warehouse-demo-local>"
+$env:SEED_PHARMACIST_PASSWORD = "<mat-khau-pharmacist-demo-local>"
 ```
 
-Không ghi mật khẩu/secret thật vào repo hoặc log. Profile `prod` yêu cầu
-`SERVICE_ADDRESS`; Gateway còn yêu cầu `JWT_SECRET` và `APPLICATION_SECRET`.
-Auth profile production hiện dùng `DB_URL`, `DB_USER`, `DB_PASSWORD` theo cấu
-hình hiện có.
+`scripts/run-local.ps1` từ chối khởi động nếu thiếu JWT secret (tối thiểu 32
+byte UTF-8), issuer, audience, application secret (tối thiểu 32 byte UTF-8),
+database URL/user/password hoặc mật khẩu seeder dev; hai secret phải khác
+nhau. Mọi ứng dụng nhận cùng `JWT_SECRET`, `JWT_ISSUER` và
+`JWT_AUDIENCE`; chỉ Auth phát token. Tạo secret ngẫu nhiên cục bộ, không dùng
+giá trị minh họa trong `.env.example`, không ghi secret thật vào repo hoặc log.
+Profile `prod` còn yêu cầu `SERVICE_ADDRESS` và cấu hình database production.
 
 ## 2. Host whitelist và Consul address
 
@@ -121,8 +131,9 @@ Chạy kiểm tra prefix, xác thực, role, branch và error envelope:
 .\scripts\test-phase1-gateway.ps1
 ```
 
-Script dùng JWT development chỉ trong tiến trình kiểm tra và không in secret ra
-output. Với hai Inventory instance, gửi đúng 10 request và kiểm tra luân phiên:
+Script ký token kiểm thử ngắn hạn bằng `JWT_SECRET`, `JWT_ISSUER` và
+`JWT_AUDIENCE` hiện có trong môi trường; secret không được in ra output. Với
+hai Inventory instance, gửi đúng 10 request và kiểm tra luân phiên:
 
 ```powershell
 .\scripts\test-phase1-gateway.ps1 -CheckRoundRobin -ExpectedInstances 2

@@ -32,9 +32,11 @@ request's retries. If no eligible instance remains, the Gateway returns 503.
 ## Authentication and route roles
 
 Only exact `POST /api/auth/login` and `POST /api/auth/refresh` paths are public.
-Other configured routes require a valid HS256 Bearer token. The key is shared
-with Auth through `JWT_SECRET`; the development fallback must not be used in a
-deployed environment.
+Other configured routes require a valid HS256 Bearer token. Auth issues tokens
+with `sub` and matching `userId`, `role`, `branch_ids`, `exp`, `iss`, and `aud`.
+Gateway verifies the shared `JWT_SECRET`, `JWT_ISSUER`, and `JWT_AUDIENCE`;
+these values must be supplied through the environment and have no source
+fallback.
 
 The configured policy uses Auth role codes:
 

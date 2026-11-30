@@ -23,6 +23,10 @@ public class HomeControllerTest extends WithApplication {
                 .configure("play.modules.disabled", java.util.List.of(
                         "modules.StartupModule",
                         "integration.consul.ConsulModule"))
+                .configure("jwt.secret", "gateway-home-test-secret-longer-than-32-bytes")
+                .configure("jwt.issuer", "auth-service-test")
+                .configure("jwt.audience", "pharmacy-services-test")
+                .configure("play.http.secret.key", "gateway-home-test-application-secret-key")
                 .overrides(bind(ServiceResolver.class).toInstance(mock(ServiceResolver.class)))
                 .build();
     }
