@@ -426,6 +426,33 @@ Giai đoạn 3.
   `user`. The parser now accepts either property; the final run completed
   login/refresh/logout for all three roles. The initial attempt may leave
   refresh tokens valid until their normal expiry.
-- Runtime gate remains incomplete. No schema/database repair was applied and
-  Giai đoạn 3 has not started.
+- At the time of this initial runtime run, no schema/database repair had been
+  applied. Giai đoạn 3 had not started.
+
+## Recheck chọn lọc sau khi schema Catalog khớp — 2026-11-30
+
+- The user-provided output from `docs/database/06_compare_schema_readonly.sql`
+  showed only the SQL Server helper table `dbo.sysdiagrams`; no missing or
+  divergent repository tables/columns were reported.
+- Added `-SchemaRecheckOnly` to `scripts/test-phase2-gateway.ps1` so the rerun
+  covers the prior Catalog/schema failures and fixture-backed branch checks
+  without repeating the unrelated direct-service/JWT/audit matrix. The final
+  run completed with `PASS=35 FAIL=0 SKIP=3`; all six services were stopped and
+  deregistered afterward.
+- Auth branch selection returned HTTP 200 through the real Catalog lookup.
+  AD chain-wide/explicit scope passed; WH and SP were denied branch-B list and
+  ID reads with HTTP 403; SP transfer-target access returned HTTP 403.
+- Drug 1/unit 2 exists with nullable `SalePrice = NULL`. The probe changed the
+  value, verified a `DRUG_SALE_PRICE_UPDATED` audit row, restored it to NULL,
+  and confirmed the final value matched. SQL lot 3 remained at `800.00`.
+- The first adjustment probe using SQL branch 2/drug 2/lot 3 returned HTTP 400
+  before creating an adjustment. Inventory binds
+  `StockAdjustmentRepository` to `InMemoryStockAdjustmentRepository`, whose
+  seeded lot is branch 2/drug 101/lot 203; the supplied SQL lot is not present
+  in that repository. The final targeted run therefore reported adjustment
+  audit as `SKIP`; no stock mutation occurred. A DB-backed adjustment
+  repository/persistence gap remains.
+- Prescription cross-branch and invoice-cancellation probes remain `SKIP`
+  because fixtures are unavailable. The Phase 2 runtime gate remains
+  incomplete, and Giai đoạn 3 has not started.
 
