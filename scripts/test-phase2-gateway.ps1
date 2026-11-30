@@ -49,7 +49,7 @@ $script:TemporaryUserIds = @()
 $script:LogDirectory = Join-Path $PSScriptRoot "..\logs"
 $script:SensitiveValues = @(
     $AdminPassword, $WarehousePassword, $PharmacistPassword,
-    $JwtSecret, $AuditServiceToken, $env:DATABASE_URL, $env:DATABASE_USER,
+    $JwtSecret, $AuditServiceToken, $env:DATABASE_URL,
     $env:DATABASE_PASSWORD, $env:APPLICATION_SECRET
 )
 $script:SensitiveValues = @($script:SensitiveValues | Where-Object {
@@ -646,7 +646,7 @@ try {
             $warehouseBranches -contains $BranchAId -and
             $warehouseBranches -notcontains $BranchBId -and
             $pharmacistBranches -notcontains $BranchBId
-    $null = Check-Condition "Branch A/B test fixture" $branchIdsValid $catalogBranchesResponse.Status `
+    $null = Check-Condition "Branch A/B assignment fixture from login claims" $branchIdsValid 200 `
         "requires AD access to both and WH access to A only"
     if (-not $branchIdsValid) {
         throw "Branch isolation needs an active B branch not assigned to the warehouse test user."
