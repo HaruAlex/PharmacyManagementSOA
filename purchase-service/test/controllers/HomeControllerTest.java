@@ -14,6 +14,7 @@ import java.util.Date;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static play.mvc.Http.Status.FORBIDDEN;
 import static play.mvc.Http.Status.OK;
 import static play.mvc.Http.Status.UNAUTHORIZED;
 import static play.test.Helpers.GET;
@@ -55,14 +56,30 @@ public class HomeControllerTest extends WithApplication {
         assertEquals(UNAUTHORIZED, result.status());
     }
 
+    @Test
+    public void pharmacistRoleCannotAccessPurchaseService() {
+        Http.RequestBuilder request = new Http.RequestBuilder()
+                .method(GET)
+                .uri("/purchase-orders")
+                .header("Authorization", "Bearer " + createToken("SP"));
+
+        Result result = route(app, request);
+
+        assertEquals(FORBIDDEN, result.status());
+    }
+
     private String createToken() {
+        return createToken("AD");
+    }
+
+    private String createToken(String role) {
         Instant now = Instant.now();
         return JWT.create()
                 .withIssuer("test-issuer")
                 .withAudience("test-audience")
                 .withSubject("17")
                 .withClaim("userId", 17)
-                .withClaim("role", "AD")
+                .withClaim("role", role)
                 .withClaim("branch_ids", List.of(1))
                 .withIssuedAt(Date.from(now))
                 .withExpiresAt(Date.from(now.plusSeconds(600)))

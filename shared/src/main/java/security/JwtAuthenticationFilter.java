@@ -30,6 +30,7 @@ public final class JwtAuthenticationFilter extends Filter {
     private final JWTVerifier verifier;
     private final List<String> publicPathPrefixes;
     private final List<PublicRoute> publicRoutes;
+    private final Set<String> allowedRoles;
 
     @Inject
     public JwtAuthenticationFilter(Materializer materializer, Config config) {
@@ -49,6 +50,12 @@ public final class JwtAuthenticationFilter extends Filter {
                         route.getString("path"),
                         route.getStringList("methods")))
                 .toList();
+        this.allowedRoles = config.hasPath("security.jwt.allowed-roles")
+                ? Set.copyOf(config.getStringList("security.jwt.allowed-roles"))
+                : ALLOWED_ROLES;
+        if (allowedRoles.isEmpty() || !ALLOWED_ROLES.containsAll(allowedRoles)) {
+            throw new IllegalArgumentException("security.jwt.allowed-roles contains an invalid role");
+        }
     }
 
     @Override
@@ -71,6 +78,9 @@ public final class JwtAuthenticationFilter extends Filter {
 
         try {
             JwtIdentity identity = readIdentity(verifier.verify(token));
+            if (!allowedRoles.contains(identity.getRole())) {
+                return forbidden(requestId);
+            }
             BranchContext branchContext = BranchContext.resolve(identity, requestWithId);
             Http.RequestHeader authenticated = requestWithId.addAttr(
                     JwtIdentity.REQUEST_IDENTITY,
@@ -139,6 +149,18 @@ public final class JwtAuthenticationFilter extends Filter {
         body.put("requestId", requestId);
         return java.util.concurrent.CompletableFuture.completedFuture(
                 play.mvc.Results.status(Http.Status.UNAUTHORIZED, body)
+                        .as("application/json")
+                        .withHeader("X-Request-Id", requestId));
+    }
+
+    private CompletionStage<Result> forbidden(String requestId) {
+        ObjectNode body = Json.newObject();
+        body.put("success", false);
+        body.put("code", "FORBIDDEN");
+        body.put("message", "The user's role cannot access this service");
+        body.put("requestId", requestId);
+        return java.util.concurrent.CompletableFuture.completedFuture(
+                play.mvc.Results.status(Http.Status.FORBIDDEN, body)
                         .as("application/json")
                         .withHeader("X-Request-Id", requestId));
     }
