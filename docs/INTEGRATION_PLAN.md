@@ -80,12 +80,26 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 
 ## Giai đoạn 2 — JWT và phân quyền đồng bộ
 
-- [x] Chốt và cấu hình chung `issuer`, `audience`, key/secret; Auth là nơi duy nhất phát hành JWT với claims chuẩn.
-- [x] Validate JWT ở từng service nghiệp vụ (trừ health/Swagger); middleware chuẩn hóa user/role/branch và kiểm soát dữ liệu theo branch.
+- [x] Chốt và cấu hình chung `issuer`, `audience`, key/secret; Auth là nơi duy
+  nhất phát hành JWT với claims chuẩn. Bằng chứng test hiện chỉ có unit test;
+  runtime chưa xác minh.
+- [x] Validate JWT ở từng service nghiệp vụ (trừ health/Swagger); middleware
+  chuẩn hóa user/role/branch và kiểm soát dữ liệu theo branch. Bằng chứng hiện
+  chỉ có unit test; runtime chưa xác minh.
 - [ ] Áp role policy theo endpoint đã nêu; xác nhận mọi route không thể truy cập khi thiếu token hợp lệ.
-- [x] Các lời gọi service-to-service hiện có chuyển tiếp JWT gốc, `X-Branch-Id`, `X-Request-Id`; target qua resolver Consul. Runtime xác nhận còn chờ.
-- [x] Thêm internal audit write API và shared client qua resolver; đã nối log giá Catalog, điều chỉnh kho Inventory, hủy hóa đơn Sales; Auth tiếp tục log đổi quyền qua AuditService.
-- [ ] Test Auth login/refresh/logout, invalid/expired token, role, branch và request ID.
+- [x] Auth→Catalog chuyển tiếp JWT người dùng gốc và `X-Request-Id`; khi
+  chọn branch gửi `X-Branch-Id`, khi AD gán branch không gửi branch header.
+  Đã test bằng HTTP client thật tới local HTTP server (không dùng Fake); đây
+  chỉ có unit test, chưa phải runtime giữa services.
+- [x] Các lời gọi service-to-service hiện có chuyển tiếp JWT gốc,
+  `X-Branch-Id`, `X-Request-Id`; target qua resolver Consul. Bằng chứng test
+  hiện chỉ có unit test; runtime xác nhận còn chờ.
+- [x] Thêm internal audit write API và shared client qua resolver; đã nối log
+  giá Catalog, điều chỉnh kho Inventory, hủy hóa đơn Sales; Auth tiếp tục log
+  đổi quyền qua AuditService. Hiện chỉ có unit test; ghi nhận DB runtime còn
+  chờ.
+- [ ] Chạy `scripts/test-phase2-gateway.ps1` để xác nhận login/refresh/logout, invalid/expired token, role, branch, request ID và audit qua HTTP runtime.
+- [ ] Prescriptions: AD/SP được truy cập, WH bị 403. Ghi nhận tồn đọng: SP hiện có thể đọc hồ sơ đơn thuộc chi nhánh khác nếu biết ID; script có probe cần fixture, chưa xác minh runtime.
 
 ### Cổng runtime Giai đoạn 2 — đang chờ chạy thủ công
 
@@ -93,6 +107,7 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - [ ] Login qua Gateway; gọi trực tiếp cả năm service: thiếu token → 401, sai role → 403, đúng role → 200.
 - [ ] Xác minh branch isolation cho WH/SP và chain-wide read cho AD; kiểm tra body không thể ghi đè branch/actor.
 - [ ] Audit: JWT + secret hợp lệ ghi được; thiếu/sai secret bị 401/403; `/internal/audit` qua Gateway trả 404.
+- [ ] Audit rows sau thay đổi giá, điều chỉnh kho và hủy hóa đơn; script cần fixture IDs và cờ cho phép mutation.
 
 Trong phiên kiểm tra hiện tại, `Test-NetConnection 127.0.0.1 -Port 1433` trả
 `True`, nhưng biến môi trường DB, JWT, application secret và seed passwords

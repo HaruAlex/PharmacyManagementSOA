@@ -33,3 +33,15 @@ caller. Chi tiết mapping ở [ROUTING.md](./ROUTING.md).
   runtime. Cổng 503 khi không còn healthy instance đã được kiểm tra riêng.
 - Sẽ thử kiểm tra runtime an toàn trong quá trình Giai đoạn 2; kết quả sẽ được
   ghi tại đây. Không coi unit test là bằng chứng runtime.
+
+### Sales prescriptions branch scope
+
+- `GET /prescriptions/:id` hiện giới hạn role ở `AD`/`SP`, nhưng truy vấn đơn
+  thuốc theo ID không lọc theo branch hoặc người tạo. Vì vậy SP có thể đọc hồ
+  sơ chi nhánh khác nếu biết ID; WH bị từ chối theo role.
+- Cần bổ sung nguồn branch đáng tin cậy cho prescription và lọc cả truy vấn
+  theo ID lẫn danh sách trước khi đóng Giai đoạn 2. Script
+  `scripts/test-phase2-gateway.ps1` có probe runtime cho hồ sơ chi nhánh khác
+  bằng token SP; cần cung cấp ID fixture hợp lệ. HTTP 200 là bằng chứng tái
+  hiện tồn đọng, HTTP 403 cho thấy đã được khắc phục. Chưa ghi nhận kết quả
+  runtime trong môi trường hiện tại.
