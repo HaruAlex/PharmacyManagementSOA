@@ -38,20 +38,17 @@ public class StocktakeService {
     /**
      * Tạo mới phiếu kiểm kê ở trạng thái DANG_KIEM_KE.
      */
-    public Stocktake createStocktake(StocktakeCreateRequest request) {
-        if (request == null || request.getBranchId() == null) {
-            throw new IllegalArgumentException("branchId không được để trống");
-        }
-        if (request.getCreatedBy() == null) {
-            throw new IllegalArgumentException("createdBy không được để trống");
+    public Stocktake createStocktake(StocktakeCreateRequest request, Long branchId, Long actorId) {
+        if (request == null || branchId == null || actorId == null) {
+            throw new IllegalArgumentException("branchId and authenticated actor are required");
         }
 
         Stocktake stocktake = new Stocktake();
         stocktake.setStocktakeCode(generateStocktakeCode());
-        stocktake.setBranchId(request.getBranchId());
+        stocktake.setBranchId(branchId);
         stocktake.setStatus(Stocktake.STATUS_IN_PROGRESS);
         stocktake.setNote(request.getNote());
-        stocktake.setCreatedBy(request.getCreatedBy());
+        stocktake.setCreatedBy(actorId);
         stocktake.setCreatedAt(Instant.now());
 
         List<StocktakeItem> items = new ArrayList<>();
@@ -64,9 +61,9 @@ public class StocktakeService {
                     throw new IllegalArgumentException("lotId trong danh sách kiểm kê không được để trống");
                 }
                 BranchLotSnapshot snapshot = stocktakeRepository
-                        .findBranchLotSnapshot(request.getBranchId(), reqItem.getLotId())
+                        .findBranchLotSnapshot(branchId, reqItem.getLotId())
                         .orElseThrow(() -> new IllegalArgumentException(
-                                "Không tìm thấy lô " + reqItem.getLotId() + " tại chi nhánh " + request.getBranchId()));
+                                "Không tìm thấy lô " + reqItem.getLotId() + " tại chi nhánh " + branchId));
 
                 StocktakeItem item = new StocktakeItem();
                 item.setDrugId(reqItem.getDrugId() != null ? reqItem.getDrugId() : snapshot.drugId);
@@ -86,7 +83,7 @@ public class StocktakeService {
                 items.add(item);
             }
         } else {
-            List<BranchLotSnapshot> snapshots = stocktakeRepository.findBranchLotSnapshots(request.getBranchId());
+            List<BranchLotSnapshot> snapshots = stocktakeRepository.findBranchLotSnapshots(branchId);
             for (BranchLotSnapshot snapshot : snapshots) {
                 StocktakeItem item = new StocktakeItem();
                 item.setDrugId(snapshot.drugId);
@@ -113,19 +110,21 @@ public class StocktakeService {
     /**
      * Lấy chi tiết một phiếu kiểm kê theo ID.
      */
-    public Optional<Stocktake> getStocktakeById(Long id) {
-        return stocktakeRepository.findById(id);
+    public Optional<Stocktake> getStocktakeById(Long id, Long branchScope) {
+        return stocktakeRepository.findById(id)
+                .filter(stocktake -> branchScope == null || branchScope.equals(stocktake.getBranchId()));
     }
 
     /**
      * Cập nhật số lượng đếm thực tế cho các lô trong phiếu kiểm kê đang mở.
      */
-    public Stocktake updateCountedItems(Long stocktakeId, List<StocktakeItemCountRequest> countRequests) {
+    public Stocktake updateCountedItems(
+            Long stocktakeId, Long branchScope, List<StocktakeItemCountRequest> countRequests) {
         if (countRequests == null || countRequests.isEmpty()) {
             throw new IllegalArgumentException("Danh sách dòng kiểm kê cập nhật không được rỗng");
         }
 
-        Stocktake stocktake = stocktakeRepository.findById(stocktakeId)
+        Stocktake stocktake = getStocktakeById(stocktakeId, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu kiểm kê ID: " + stocktakeId));
 
         ensureInProgress(stocktake);
@@ -159,8 +158,9 @@ public class StocktakeService {
     /**
      * Chốt phiếu kiểm kê: kiểm tra mọi lô đều đã đếm, điều chỉnh tồn kho thực tế và ghi thẻ kho.
      */
-    public Stocktake completeStocktake(Long stocktakeId, StocktakeCompleteRequest request) {
-        Stocktake stocktake = stocktakeRepository.findById(stocktakeId)
+    public Stocktake completeStocktake(
+            Long stocktakeId, Long branchScope, StocktakeCompleteRequest request, Long actorId) {
+        Stocktake stocktake = getStocktakeById(stocktakeId, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu kiểm kê ID: " + stocktakeId));
 
         ensureInProgress(stocktake);
@@ -177,9 +177,7 @@ public class StocktakeService {
             validateNonNegative(item.getCountedQuantity(), "countedQuantity");
         }
 
-        Long completedBy = (request != null && request.getCompletedBy() != null)
-                ? request.getCompletedBy()
-                : stocktake.getCreatedBy();
+        Long completedBy = actorId;
 
         if (request != null && request.getNote() != null && !request.getNote().isBlank()) {
             stocktake.setNote(request.getNote());

@@ -9,6 +9,8 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import services.SalesStockService;
 
 import javax.inject.Inject;
@@ -30,8 +32,11 @@ public class SalesStockController extends Controller {
             return badRequest(error("Request body must be a JSON object"));
         }
         try {
+            BranchContext context = InventoryBranchSupport.context(httpRequest);
+            context.requireRole("SP", "AD");
+            Long branchId = (long) context.requireBranchForWrite();
+            InventoryBranchSupport.verifyBodyBranch(request, branchId);
             Long invoiceId = positiveLong(request.get("invoiceId"), "invoiceId");
-            Long branchId = positiveLong(request.get("branchId"), "branchId");
             JsonNode items = request.get("items");
             if (items == null || !items.isArray()) {
                 return badRequest(error("items must be an array"));
@@ -67,6 +72,8 @@ public class SalesStockController extends Controller {
                 node.put("costBaseAtSale", allocation.getCostBaseAtSale());
             }
             return ok(response);
+        } catch (BranchContextException e) {
+            return InventoryBranchSupport.error(httpRequest, e);
         } catch (IllegalArgumentException e) {
             return badRequest(error(e.getMessage()));
         } catch (IllegalStateException e) {
@@ -85,13 +92,18 @@ public class SalesStockController extends Controller {
             return badRequest(error("Request body must be a JSON object"));
         }
         try {
-            Long branchId = positiveLong(request.get("branchId"), "branchId");
+            BranchContext context = InventoryBranchSupport.context(httpRequest);
+            context.requireRole("SP", "AD");
+            Long branchId = (long) context.requireBranchForWrite();
+            InventoryBranchSupport.verifyBodyBranch(request, branchId);
             service.restoreInvoice(branchId, invoiceId);
             ObjectNode response = Json.newObject();
             response.put("success", true);
             response.put("invoiceId", invoiceId);
             response.put("restored", true);
             return ok(response);
+        } catch (BranchContextException e) {
+            return InventoryBranchSupport.error(httpRequest, e);
         } catch (IllegalArgumentException e) {
             return badRequest(error(e.getMessage()));
         } catch (IllegalStateException e) {

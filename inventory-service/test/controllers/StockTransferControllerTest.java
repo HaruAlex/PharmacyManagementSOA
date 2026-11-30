@@ -2,15 +2,18 @@ package controllers;
 
 import models.common.PagedResponse;
 import models.stockTransfers.StockTransferDto;
+import clients.CatalogBranchClient;
 import org.junit.Before;
 import org.junit.Test;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
 import play.test.Helpers;
+import security.JwtIdentity;
 import services.StockTransferService;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 
@@ -25,12 +28,14 @@ import static org.mockito.Mockito.*;
 public class StockTransferControllerTest {
 
     private StockTransferService mockService;
+    private CatalogBranchClient mockCatalogClient;
     private StockTransferController controller;
 
     @Before
     public void setUp() {
         mockService = mock(StockTransferService.class);
-        controller = new StockTransferController(mockService);
+        mockCatalogClient = mock(CatalogBranchClient.class);
+        controller = new StockTransferController(mockService, mockCatalogClient);
     }
 
     /**
@@ -47,6 +52,8 @@ public class StockTransferControllerTest {
 
         when(mockService.createTransfer(eq(2), eq(3), anyString(), eq(5), anyList()))
                 .thenReturn(CompletableFuture.completedFuture(createdDto));
+        when(mockCatalogClient.isActiveTransferTarget(eq(3), any()))
+                .thenReturn(CompletableFuture.completedFuture(true));
 
         String jsonBody = "{"
                 + "\"targetBranchId\": 3,"
@@ -62,10 +69,28 @@ public class StockTransferControllerTest {
                 .header("X-Branch-Id", "2")
                 .bodyJson(Json.parse(jsonBody));
 
-        Result result = controller.createTransfer(req.build()).toCompletableFuture().join();
+        Result result = controller.createTransfer(authenticated(req, "WH", 5, List.of(2)))
+                .toCompletableFuture().join();
 
         assertEquals(Http.Status.CREATED, result.status());
         assertTrue(result.contentType().orElse("").contains("application/json"));
+    }
+
+    @Test
+    public void createTransfer_shouldRejectSourceAsTarget() {
+        String jsonBody = "{\"targetBranchId\":2,\"items\":[]}";
+        Http.RequestBuilder req = Helpers.fakeRequest()
+                .method("POST")
+                .uri("/api/v1/inventory/transfers")
+                .header("X-Branch-Id", "2")
+                .bodyJson(Json.parse(jsonBody));
+
+        Result result = controller.createTransfer(authenticated(req, "WH", 5, List.of(2)))
+                .toCompletableFuture().join();
+
+        assertEquals(Http.Status.BAD_REQUEST, result.status());
+        assertTrue(Helpers.contentAsString(result).contains("INVALID_TARGET_BRANCH"));
+        verifyNoInteractions(mockCatalogClient, mockService);
     }
 
     /**
@@ -79,7 +104,7 @@ public class StockTransferControllerTest {
                 .header("X-User-Role", "SP")
                 .header("X-Branch-Id", "2");
 
-        Result result = controller.listTransfers(req.build(), null, null, 1, 20, "createdAt,desc")
+        Result result = controller.listTransfers(authenticated(req, "SP", 5, List.of(2)), null, null, 1, 20, "createdAt,desc")
                 .toCompletableFuture().join();
 
         assertEquals(Http.Status.FORBIDDEN, result.status());
@@ -96,10 +121,10 @@ public class StockTransferControllerTest {
                 .uri("/api/v1/inventory/transfers")
                 .header("X-User-Role", "WH");
 
-        Result result = controller.listTransfers(req.build(), null, null, 1, 20, "createdAt,desc")
+        Result result = controller.listTransfers(authenticated(req, "WH", 5, List.of(2)), null, null, 1, 20, "createdAt,desc")
                 .toCompletableFuture().join();
 
-        assertEquals(Http.Status.BAD_REQUEST, result.status());
+        assertEquals(Http.Status.FORBIDDEN, result.status());
         verifyNoInteractions(mockService);
     }
 
@@ -119,7 +144,7 @@ public class StockTransferControllerTest {
                 .header("X-User-Role", "AD")
                 .header("X-Branch-Id", "2");
 
-        Result result = controller.listTransfers(req.build(), null, null, 1, 20, "createdAt,desc")
+        Result result = controller.listTransfers(authenticated(req, "AD", 5, List.of(2)), null, null, 1, 20, "createdAt,desc")
                 .toCompletableFuture().join();
 
         assertEquals(Http.Status.OK, result.status());
@@ -131,7 +156,7 @@ public class StockTransferControllerTest {
      */
     @Test
     public void getTransferById_shouldReturn404_whenNotFound() {
-        when(mockService.getTransferById(999L))
+        when(mockService.getTransferById(999L, 2))
                 .thenReturn(CompletableFuture.completedFuture(Optional.empty()));
 
         Http.RequestBuilder req = Helpers.fakeRequest()
@@ -140,8 +165,16 @@ public class StockTransferControllerTest {
                 .header("X-User-Role", "WH")
                 .header("X-Branch-Id", "2");
 
-        Result result = controller.getTransferById(req.build(), 999L).toCompletableFuture().join();
+        Result result = controller.getTransferById(authenticated(req, "WH", 5, List.of(2)), 999L)
+                .toCompletableFuture().join();
 
         assertEquals(Http.Status.NOT_FOUND, result.status());
+    }
+
+    private Http.Request authenticated(
+            Http.RequestBuilder request, String role, int userId, List<Integer> branchIds) {
+        return request.build().addAttr(
+                JwtIdentity.REQUEST_IDENTITY,
+                new JwtIdentity(userId, role, branchIds, null));
     }
 }

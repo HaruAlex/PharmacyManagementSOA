@@ -98,34 +98,35 @@ public class LowStockAlertService {
         return current;
     }
 
-    public Optional<LowStockAlert> getAlertById(Long id) {
-        return repository.findById(id);
+    public Optional<LowStockAlert> getAlertById(Long id, Long branchScope) {
+        return repository.findById(id)
+                .filter(alert -> branchScope == null || branchScope.equals(alert.getBranchId()));
     }
 
     /**
      * Cập nhật ngưỡng tồn tối thiểu cho lô thuốc tại chi nhánh và quét lại cảnh báo.
      */
-    public List<LowStockAlert> updateThreshold(LowStockThresholdRequest req) {
-        if (req == null || req.getBranchId() == null || req.getLotId() == null) {
-            throw new IllegalArgumentException("branchId và lotId không được để trống");
+    public List<LowStockAlert> updateThreshold(LowStockThresholdRequest req, Long branchId) {
+        if (req == null || branchId == null || req.getLotId() == null) {
+            throw new IllegalArgumentException("branchId and lotId are required");
         }
         if (req.getMinThreshold() < 0) {
             throw new IllegalArgumentException("minThreshold không được nhỏ hơn 0");
         }
 
-        repository.findStockRecord(req.getBranchId(), req.getLotId())
+        repository.findStockRecord(branchId, req.getLotId())
                 .orElseThrow(() -> new IllegalArgumentException(
-                        "Không tìm thấy lô #" + req.getLotId() + " tại chi nhánh #" + req.getBranchId()));
+                        "Không tìm thấy lô #" + req.getLotId() + " tại chi nhánh #" + branchId));
 
-        repository.updateMinThreshold(req.getBranchId(), req.getLotId(), req.getMinThreshold());
-        return scanLowStock(req.getBranchId());
+        repository.updateMinThreshold(branchId, req.getLotId(), req.getMinThreshold());
+        return scanLowStock(branchId);
     }
 
     /**
      * Đánh dấu cảnh báo là đã xử lý (DA_XU_LY).
      */
-    public LowStockAlert resolveAlert(Long id, LowStockActionRequest req) {
-        LowStockAlert alert = repository.findById(id)
+    public LowStockAlert resolveAlert(Long id, Long branchScope, LowStockActionRequest req, Long actorId) {
+        LowStockAlert alert = getAlertById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cảnh báo #" + id));
 
         if (!LowStockAlert.STATUS_OPEN.equals(alert.getStatus())) {
@@ -134,8 +135,8 @@ public class LowStockAlertService {
 
         Instant now = Instant.now();
         alert.setStatus(LowStockAlert.STATUS_RESOLVED);
+        alert.setResolvedBy(actorId);
         if (req != null) {
-            alert.setResolvedBy(req.getActorId());
             if (req.getNote() != null && !req.getNote().isBlank()) {
                 alert.setNote(req.getNote());
             }
@@ -148,8 +149,8 @@ public class LowStockAlertService {
     /**
      * Bỏ qua cảnh báo đang mở (BO_QUA).
      */
-    public LowStockAlert ignoreAlert(Long id, LowStockActionRequest req) {
-        LowStockAlert alert = repository.findById(id)
+    public LowStockAlert ignoreAlert(Long id, Long branchScope, LowStockActionRequest req, Long actorId) {
+        LowStockAlert alert = getAlertById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cảnh báo #" + id));
 
         if (!LowStockAlert.STATUS_OPEN.equals(alert.getStatus())) {
@@ -158,8 +159,8 @@ public class LowStockAlertService {
 
         Instant now = Instant.now();
         alert.setStatus(LowStockAlert.STATUS_IGNORED);
+        alert.setResolvedBy(actorId);
         if (req != null) {
-            alert.setResolvedBy(req.getActorId());
             if (req.getNote() != null && !req.getNote().isBlank()) {
                 alert.setNote(req.getNote());
             }

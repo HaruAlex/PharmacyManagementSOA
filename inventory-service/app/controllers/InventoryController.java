@@ -5,10 +5,14 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import models.stockByLot.StockLot;
 import play.libs.Json;
 import play.mvc.Controller;
+import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import services.InventoryService;
 
 import javax.inject.Inject;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -30,10 +34,13 @@ public class InventoryController extends Controller {
      * GET /api/inventory/lots
      * Trả về danh sách các lô thuốc kèm tổng số lượng tồn cộng dồn.
      */
-    public Result getStockByLots(String keyword) {
+    public Result getStockByLots(Http.Request request, String keyword) {
         try {
-            List<StockLot> lots = inventoryService.getStockByLots(keyword);
-            int totalQuantity = inventoryService.calculateTotalQuantity(lots);
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Long branchScope = InventoryBranchSupport.readScope(request);
+            List<StockLot> lots = inventoryService.getStockByLots(keyword, branchScope);
+            BigDecimal totalQuantity = inventoryService.calculateTotalQuantity(lots);
 
             ArrayNode lotsArray = Json.newArray();
             for (StockLot lot : lots) {
@@ -47,6 +54,8 @@ public class InventoryController extends Controller {
             response.set("lots", lotsArray);
 
             return ok(response);
+        } catch (BranchContextException e) {
+            return InventoryBranchSupport.error(request, e);
         } catch (Exception e) {
             ObjectNode error = Json.newObject();
             error.put("status", "error");
@@ -59,16 +68,18 @@ public class InventoryController extends Controller {
      * GET /api/inventory/lots/:medicineId
      * Trả về danh sách các lô tồn kho thuộc một loại thuốc.
      */
-    public Result getStockByMedicineId(String medicineId) {
-        if (medicineId == null || medicineId.trim().isEmpty()) {
-            ObjectNode badReq = Json.newObject();
-            badReq.put("status", "error");
-            badReq.put("message", "Medicine ID is required");
-            return badRequest(badReq);
-        }
-
+    public Result getStockByMedicineId(Http.Request request, String medicineId) {
         try {
-            List<StockLot> lots = inventoryService.getStockByMedicineId(medicineId);
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Long branchScope = InventoryBranchSupport.readScope(request);
+            if (medicineId == null || medicineId.trim().isEmpty()) {
+                ObjectNode badReq = Json.newObject();
+                badReq.put("status", "error");
+                badReq.put("message", "Medicine ID is required");
+                return badRequest(badReq);
+            }
+            List<StockLot> lots = inventoryService.getStockByMedicineId(medicineId, branchScope);
             if (lots.isEmpty()) {
                 ObjectNode notFound = Json.newObject();
                 notFound.put("status", "error");
@@ -94,6 +105,8 @@ public class InventoryController extends Controller {
             response.set("data", dataNode);
 
             return ok(response);
+        } catch (BranchContextException e) {
+            return InventoryBranchSupport.error(request, e);
         } catch (Exception e) {
             ObjectNode error = Json.newObject();
             error.put("status", "error");

@@ -37,12 +37,10 @@ public class StockAdjustmentService {
         this(new InMemoryStockAdjustmentRepository());
     }
 
-    public StockAdjustment createAdjustment(StockAdjustmentCreateRequest req) {
-        if (req == null || req.getBranchId() == null) {
-            throw new IllegalArgumentException("branchId không được để trống");
-        }
-        if (req.getCreatedBy() == null) {
-            throw new IllegalArgumentException("createdBy không được để trống");
+    public StockAdjustment createAdjustment(
+            StockAdjustmentCreateRequest req, Long branchId, Long actorId) {
+        if (req == null || branchId == null || actorId == null) {
+            throw new IllegalArgumentException("branchId and authenticated actor are required");
         }
         if (req.getItems() == null || req.getItems().isEmpty()) {
             throw new IllegalArgumentException("Phiếu điều chỉnh phải có ít nhất 1 dòng thuốc/lô");
@@ -55,11 +53,11 @@ public class StockAdjustmentService {
         Instant now = Instant.now();
         StockAdjustment adjustment = new StockAdjustment();
         adjustment.setAdjustmentCode(code);
-        adjustment.setBranchId(req.getBranchId());
+        adjustment.setBranchId(branchId);
         adjustment.setStatus(StockAdjustment.STATUS_PENDING);
         adjustment.setReason(req.getReason() != null && !req.getReason().isBlank() ? req.getReason() : "Điều chỉnh tồn kho");
         adjustment.setNote(req.getNote());
-        adjustment.setCreatedBy(req.getCreatedBy());
+        adjustment.setCreatedBy(actorId);
         adjustment.setCreatedAt(now);
 
         List<StockAdjustmentItem> resultItems = new ArrayList<>();
@@ -72,9 +70,9 @@ public class StockAdjustmentService {
             }
 
             StockAdjustmentRepository.BranchLotStock stock = repository
-                    .findBranchLotStock(req.getBranchId(), itemReq.getLotId())
+                    .findBranchLotStock(branchId, itemReq.getLotId())
                     .orElseThrow(() -> new IllegalArgumentException(
-                            "Không tìm thấy tồn kho lô #" + itemReq.getLotId() + " tại chi nhánh #" + req.getBranchId()));
+                            "Không tìm thấy tồn kho lô #" + itemReq.getLotId() + " tại chi nhánh #" + branchId));
 
             int beforeQty = stock.currentQuantity;
             int delta = itemReq.getAdjustmentQuantity();
@@ -104,12 +102,14 @@ public class StockAdjustmentService {
         return repository.findAll(branchId, status);
     }
 
-    public Optional<StockAdjustment> getAdjustmentById(Long id) {
-        return repository.findById(id);
+    public Optional<StockAdjustment> getAdjustmentById(Long id, Long branchScope) {
+        return repository.findById(id)
+                .filter(adjustment -> branchScope == null || branchScope.equals(adjustment.getBranchId()));
     }
 
-    public StockAdjustment approveAdjustment(Long id, StockAdjustmentActionRequest req) {
-        StockAdjustment adjustment = repository.findById(id)
+    public StockAdjustment approveAdjustment(
+            Long id, Long branchScope, StockAdjustmentActionRequest req, Long actorId) {
+        StockAdjustment adjustment = getAdjustmentById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu điều chỉnh #" + id));
 
         if (!StockAdjustment.STATUS_PENDING.equals(adjustment.getStatus())) {
@@ -143,13 +143,14 @@ public class StockAdjustmentService {
         }
 
         adjustment.setStatus(StockAdjustment.STATUS_APPROVED);
-        adjustment.setApprovedBy(req != null ? req.getActorId() : null);
+        adjustment.setApprovedBy(actorId);
         adjustment.setApprovedAt(now);
         return repository.save(adjustment);
     }
 
-    public StockAdjustment cancelAdjustment(Long id, StockAdjustmentActionRequest req) {
-        StockAdjustment adjustment = repository.findById(id)
+    public StockAdjustment cancelAdjustment(
+            Long id, Long branchScope, StockAdjustmentActionRequest req) {
+        StockAdjustment adjustment = getAdjustmentById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu điều chỉnh #" + id));
 
         if (!StockAdjustment.STATUS_PENDING.equals(adjustment.getStatus())) {

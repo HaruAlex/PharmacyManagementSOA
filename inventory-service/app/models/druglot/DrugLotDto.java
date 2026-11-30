@@ -36,7 +36,7 @@ public class DrugLotDto {
     private String branchName;
 
     /** Số lượng tồn kho quy đổi theo đơn vị cơ sở. */
-    private Long quantityBase;
+    private BigDecimal quantityBase;
 
     /** Giá vốn tính theo đơn vị cơ sở (dùng BigDecimal để tránh sai số tiền tệ). */
     private BigDecimal costBase;
@@ -99,10 +99,10 @@ public class DrugLotDto {
     public void setBranchName(String branchName) { this.branchName = branchName; }
 
     /** @return số lượng tồn theo đơn vị cơ sở. */
-    public Long getQuantityBase() { return quantityBase; }
+    public BigDecimal getQuantityBase() { return quantityBase; }
 
     /** @param quantityBase số lượng tồn theo đơn vị cơ sở cần gán. */
-    public void setQuantityBase(Long quantityBase) { this.quantityBase = quantityBase; }
+    public void setQuantityBase(BigDecimal quantityBase) { this.quantityBase = quantityBase; }
 
     /** @return giá vốn theo đơn vị cơ sở. */
     public BigDecimal getCostBase() { return costBase; }

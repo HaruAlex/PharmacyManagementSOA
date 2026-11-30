@@ -1,5 +1,6 @@
 package models.stockByLot;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -7,6 +8,10 @@ import java.time.LocalDate;
  * Model đại diện cho thông tin tồn kho của một lô thuốc cụ thể (Stock By Lot).
  */
 public class StockLot {
+
+    private Long lotId;
+    private Long branchId;
+    private String branchName;
 
     // Mã lô thuốc (ví dụ: LOT-2026-01)
     private String lotNumber;
@@ -21,10 +26,10 @@ public class StockLot {
     private String unit;
 
     // Số lượng tồn hiện tại của riêng lô này
-    private int quantity;
+    private BigDecimal quantity;
 
     // Ngưỡng cảnh báo sắp hết hàng theo mức cấu hình của lô/thuốc
-    private int minStockThreshold;
+    private BigDecimal minStockThreshold;
 
     // Ngày hết hạn của lô thuốc
     private LocalDate expiryDate;
@@ -45,6 +50,20 @@ public class StockLot {
             LocalDate expiryDate,
             Instant updatedAt
     ) {
+        this(lotNumber, medicineId, medicineName, unit, BigDecimal.valueOf(quantity),
+                BigDecimal.valueOf(minStockThreshold), expiryDate, updatedAt);
+    }
+
+    public StockLot(
+            String lotNumber,
+            String medicineId,
+            String medicineName,
+            String unit,
+            BigDecimal quantity,
+            BigDecimal minStockThreshold,
+            LocalDate expiryDate,
+            Instant updatedAt
+    ) {
         this.lotNumber = lotNumber;
         this.medicineId = medicineId;
         this.medicineName = medicineName;
@@ -53,6 +72,64 @@ public class StockLot {
         this.minStockThreshold = minStockThreshold;
         this.expiryDate = expiryDate;
         this.updatedAt = updatedAt;
+    }
+
+    public StockLot(
+            Long lotId,
+            Long branchId,
+            String lotNumber,
+            String medicineId,
+            String medicineName,
+            String unit,
+            int quantity,
+            int minStockThreshold,
+            LocalDate expiryDate,
+            Instant updatedAt
+    ) {
+        this(lotNumber, medicineId, medicineName, unit, quantity, minStockThreshold, expiryDate, updatedAt);
+        this.lotId = lotId;
+        this.branchId = branchId;
+    }
+
+    public StockLot(
+            Long lotId,
+            Long branchId,
+            String lotNumber,
+            String medicineId,
+            String medicineName,
+            String unit,
+            BigDecimal quantity,
+            BigDecimal minStockThreshold,
+            LocalDate expiryDate,
+            Instant updatedAt
+    ) {
+        this(lotNumber, medicineId, medicineName, unit, quantity, minStockThreshold, expiryDate, updatedAt);
+        this.lotId = lotId;
+        this.branchId = branchId;
+    }
+
+    public Long getLotId() {
+        return lotId;
+    }
+
+    public void setLotId(Long lotId) {
+        this.lotId = lotId;
+    }
+
+    public Long getBranchId() {
+        return branchId;
+    }
+
+    public void setBranchId(Long branchId) {
+        this.branchId = branchId;
+    }
+
+    public String getBranchName() {
+        return branchName;
+    }
+
+    public void setBranchName(String branchName) {
+        this.branchName = branchName;
     }
 
     public String getLotNumber() {
@@ -87,19 +164,19 @@ public class StockLot {
         this.unit = unit;
     }
 
-    public int getQuantity() {
+    public BigDecimal getQuantity() {
         return quantity;
     }
 
-    public void setQuantity(int quantity) {
+    public void setQuantity(BigDecimal quantity) {
         this.quantity = quantity;
     }
 
-    public int getMinStockThreshold() {
+    public BigDecimal getMinStockThreshold() {
         return minStockThreshold;
     }
 
-    public void setMinStockThreshold(int minStockThreshold) {
+    public void setMinStockThreshold(BigDecimal minStockThreshold) {
         this.minStockThreshold = minStockThreshold;
     }
 
@@ -123,7 +200,7 @@ public class StockLot {
      * Kiểm tra lô có tồn kho thấp hơn hoặc bằng ngưỡng tối thiểu hay không.
      */
     public boolean isLowStock() {
-        return quantity <= minStockThreshold;
+        return quantity.compareTo(minStockThreshold) <= 0;
     }
 
     /**

@@ -8,6 +8,8 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import services.TransferReceiveService;
 
 import javax.inject.Inject;
@@ -31,20 +33,10 @@ public class TransferReceiveController extends Controller {
      */
     public Result receive(Http.Request request, Long id) {
         try {
-            // Lấy ID chi nhánh hiện hành từ header X-Branch-Id
-            String branchHeader = request.header("X-Branch-Id").orElse(null);
-            if (branchHeader == null || branchHeader.isBlank()) {
-                return badRequest(Json.toJson(
-                        new ErrorResponse("MISSING_HEADER", "Thiếu header X-Branch-Id", Collections.emptyMap())
-                ));
-            }
-            Long currentBranchId = Long.parseLong(branchHeader.trim());
-
-            // Lấy ID người dùng từ header X-User-Id (mặc định 1L nếu chạy test trực tiếp không qua Gateway)
-            Long userId = request.header("X-User-Id")
-                    .map(String::trim)
-                    .map(Long::parseLong)
-                    .orElse(1L);
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Long currentBranchId = (long) context.requireBranchForWrite();
+            Long userId = (long) context.userId();
 
             // Kiểm tra và chuyển đổi JSON body sang TransferReceiveRequest
             JsonNode json = request.body().asJson();
@@ -60,10 +52,11 @@ public class TransferReceiveController extends Controller {
             // Trả về HTTP 200 OK kèm kết quả TransferReceive
             return ok(Json.toJson(result));
 
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (NumberFormatException ex) {
-            // Lỗi định dạng số ở header X-Branch-Id hoặc X-User-Id
             return badRequest(Json.toJson(
-                    new ErrorResponse("INVALID_HEADER_FORMAT", "X-Branch-Id hoặc X-User-Id không hợp lệ", Collections.emptyMap())
+                    new ErrorResponse("INVALID_RECEIVE_REQUEST", "ID phiếu nhận không hợp lệ", Collections.emptyMap())
             ));
         } catch (IllegalArgumentException ex) {
             // Lỗi dữ liệu đầu vào, sai chi nhánh hoặc thiếu lý do chênh lệch -> HTTP 400

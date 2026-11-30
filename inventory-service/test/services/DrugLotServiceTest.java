@@ -102,9 +102,27 @@ public class DrugLotServiceTest {
         assertEquals(LocalDate.of(2027, 6, 30), dto.getExpiryDate());
         assertEquals(Long.valueOf(2L), dto.getBranchId());
         assertEquals("Chi nhánh #2", dto.getBranchName());
-        assertEquals(Long.valueOf(25L), dto.getQuantityBase());
+        assertEquals(BigDecimal.valueOf(25), dto.getQuantityBase());
         assertEquals(BigDecimal.ZERO, dto.getCostBase());
         assertEquals("CON_HAN", dto.getExpiryStatus());
+    }
+
+    @Test
+    public void toDto_shouldPreserveFractionalStockQuantity() {
+        StockLot lot = new StockLot(
+                "LOT-FRACTIONAL",
+                "MED-01",
+                "Medicine",
+                "ml",
+                new BigDecimal("2.75"),
+                new BigDecimal("3.50"),
+                LocalDate.of(2027, 6, 30),
+                Instant.parse("2026-11-20T08:00:00Z"));
+
+        DrugLotDto dto = drugLotService.toDto(lot, 2L, 10L, LocalDate.of(2026, 11, 26));
+
+        assertEquals(new BigDecimal("2.75"), dto.getQuantityBase());
+        assertTrue(lot.isLowStock());
     }
 
     /**
@@ -183,5 +201,12 @@ public class DrugLotServiceTest {
 
         Optional<DrugLotDto> missing = drugLotService.getLotDetail(999L, 1L);
         assertFalse(missing.isPresent());
+    }
+
+    @Test
+    public void getLotDetail_shouldAllowUnscopedAdminLookup() {
+        Optional<DrugLotDto> found = drugLotService.getLotDetail(1L, null);
+
+        assertTrue(found.isPresent());
     }
 }

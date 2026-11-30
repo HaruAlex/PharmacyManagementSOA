@@ -71,7 +71,7 @@ public class LowStockAlertServiceTest {
         req.setMinThreshold(10);
         req.setUpdatedBy(5L);
 
-        List<LowStockAlert> remainingOpen = service.updateThreshold(req);
+        List<LowStockAlert> remainingOpen = service.updateThreshold(req, 1L);
 
         assertTrue(remainingOpen.stream().noneMatch(a -> a.getLotId().equals(202L)));
         assertEquals(
@@ -92,7 +92,7 @@ public class LowStockAlertServiceTest {
         actionReq.setActorId(77L);
         actionReq.setNote("Đã lập phiếu nhập bổ sung");
 
-        LowStockAlert resolved = service.resolveAlert(target.getId(), actionReq);
+        LowStockAlert resolved = service.resolveAlert(target.getId(), 1L, actionReq, 77L);
 
         assertEquals(LowStockAlert.STATUS_RESOLVED, resolved.getStatus());
         assertEquals(77L, resolved.getResolvedBy());
@@ -102,7 +102,7 @@ public class LowStockAlertServiceTest {
         // Cảnh báo đã xử lý thì không thể xử lý lại
         assertThrows(
                 IllegalStateException.class,
-                () -> service.resolveAlert(target.getId(), new LowStockActionRequest())
+                () -> service.resolveAlert(target.getId(), 1L, new LowStockActionRequest(), 77L)
         );
     }
 
@@ -118,7 +118,7 @@ public class LowStockAlertServiceTest {
         ignoreReq.setActorId(12L);
         ignoreReq.setNote("Ngừng kinh doanh lô này");
 
-        LowStockAlert ignored = service.ignoreAlert(target.getId(), ignoreReq);
+        LowStockAlert ignored = service.ignoreAlert(target.getId(), 1L, ignoreReq, 12L);
         assertEquals(LowStockAlert.STATUS_IGNORED, ignored.getStatus());
 
         LowStockThresholdRequest invalidReq = new LowStockThresholdRequest();
@@ -126,6 +126,6 @@ public class LowStockAlertServiceTest {
         invalidReq.setLotId(201L);
         invalidReq.setMinThreshold(-5);
 
-        assertThrows(IllegalArgumentException.class, () -> service.updateThreshold(invalidReq));
+        assertThrows(IllegalArgumentException.class, () -> service.updateThreshold(invalidReq, 1L));
     }
 }

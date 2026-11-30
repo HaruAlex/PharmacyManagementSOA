@@ -139,20 +139,20 @@ public class StockTransferRepository {
      * Truy vấn danh sách phiếu chuyển kho liên quan tới chi nhánh (xuất hoặc nhận), có phân trang chuẩn PagedResponse.
      */
     public PagedResponse findTransfers(
-            int branchId,
+            Integer branchId,
             Integer targetBranchId,
             String status,
             int page,
             int size,
             String sortOrder
     ) throws SQLException {
-        // Lọc các phiếu mà chi nhánh hiện hành tham gia (là chi nhánh xuất hoặc chi nhánh nhận)
-        StringBuilder whereClause = new StringBuilder(
-                " WHERE (p.chi_nhanh_xuat_id = ? OR p.chi_nhanh_nhan_id = ?) "
-        );
+        StringBuilder whereClause = new StringBuilder(" WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
-        params.add(branchId);
-        params.add(branchId);
+        if (branchId != null) {
+            whereClause.append(" AND (p.chi_nhanh_xuat_id = ? OR p.chi_nhanh_nhan_id = ?) ");
+            params.add(branchId);
+            params.add(branchId);
+        }
 
         if (targetBranchId != null) {
             whereClause.append(" AND p.chi_nhanh_nhan_id = ? ");
@@ -218,14 +218,19 @@ public class StockTransferRepository {
     /**
      * Lấy chi tiết một phiếu chuyển kho theo ID (kèm danh sách dòng thuốc/lô).
      */
-    public Optional<StockTransferDto> findById(long transferId) throws SQLException {
+    public Optional<StockTransferDto> findById(long transferId, Integer branchScope) throws SQLException {
         String sql = "SELECT id, ma_phieu, chi_nhanh_xuat_id, chi_nhanh_nhan_id, " +
                 "trang_thai, ghi_chu, nguoi_tao, ngay_tao " +
-                "FROM PhieuChuyenKho WHERE id = ?";
+                "FROM PhieuChuyenKho WHERE id = ?" +
+                (branchScope == null ? "" : " AND (chi_nhanh_xuat_id = ? OR chi_nhanh_nhan_id = ?)");
 
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setLong(1, transferId);
+            if (branchScope != null) {
+                ps.setInt(2, branchScope);
+                ps.setInt(3, branchScope);
+            }
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return Optional.empty();

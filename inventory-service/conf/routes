@@ -23,8 +23,8 @@ GET     /assets/*file               controllers.Assets.versioned(path="/public",
 
 
 # Routes cho Inventory Inquiry API - Stock By Lot (BE-28)
-GET     /api/inventory/lots                 controllers.InventoryController.getStockByLots(keyword: String ?= null)
-GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getStockByMedicineId(medicineId: String)
+GET     /api/inventory/lots                 controllers.InventoryController.getStockByLots(request: Request, keyword: String ?= null)
+GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getStockByMedicineId(request: Request, medicineId: String)
 
 
 
@@ -62,7 +62,7 @@ POST    /api/v1/inventory/transfers/:id/receive     controllers.TransferReceiveC
 # BE-33: API Kiểm kê kho (Stocktakes)
 POST    /api/v1/inventory/stocktakes                      controllers.StocktakeController.create(request: Request)
 GET     /api/v1/inventory/stocktakes                      controllers.StocktakeController.list(request: Request)
-GET     /api/v1/inventory/stocktakes/:id                  controllers.StocktakeController.getById(id: Long)
+GET     /api/v1/inventory/stocktakes/:id                  controllers.StocktakeController.getById(request: Request, id: Long)
 PUT     /api/v1/inventory/stocktakes/:id/items            controllers.StocktakeController.updateItems(id: Long, request: Request)
 POST    /api/v1/inventory/stocktakes/:id/complete         controllers.StocktakeController.complete(id: Long, request: Request)
 
@@ -71,7 +71,7 @@ POST    /api/v1/inventory/stocktakes/:id/complete         controllers.StocktakeC
 # BE-34: Stock Adjustment
 POST    /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.create(request: Request)
 GET     /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.list(request: Request)
-GET     /api/v1/inventory/adjustments/:id              controllers.StockAdjustmentController.getById(id: Long)
+GET     /api/v1/inventory/adjustments/:id              controllers.StockAdjustmentController.getById(request: Request, id: Long)
 POST    /api/v1/inventory/adjustments/:id/approve      controllers.StockAdjustmentController.approve(id: Long, request: Request)
 POST    /api/v1/inventory/adjustments/:id/cancel       controllers.StockAdjustmentController.cancel(id: Long, request: Request)
 
@@ -79,7 +79,7 @@ POST    /api/v1/inventory/adjustments/:id/cancel       controllers.StockAdjustme
 
 # BE-35: Low Stock Alert
 GET     /api/v1/inventory/alerts/low-stock                      controllers.LowStockAlertController.list(request: Request)
-GET     /api/v1/inventory/alerts/low-stock/:id                  controllers.LowStockAlertController.getById(id: Long)
+GET     /api/v1/inventory/alerts/low-stock/:id                  controllers.LowStockAlertController.getById(request: Request, id: Long)
 POST    /api/v1/inventory/alerts/low-stock/scan                 controllers.LowStockAlertController.scan(request: Request)
 PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowStockAlertController.updateThreshold(request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)

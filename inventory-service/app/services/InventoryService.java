@@ -5,6 +5,7 @@ import repositories.InventoryRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -23,23 +24,23 @@ public class InventoryService {
     /**
      * Lấy danh sách các lô tồn kho theo từ khóa tìm kiếm tùy chọn.
      */
-    public List<StockLot> getStockByLots(String keyword) {
-        return inventoryRepository.findAllLots(keyword);
+    public List<StockLot> getStockByLots(String keyword, Long branchScope) {
+        return inventoryRepository.findAllLots(keyword, branchScope);
     }
 
     /**
      * Lấy danh sách các lô tồn kho theo mã thuốc.
      */
-    public List<StockLot> getStockByMedicineId(String medicineId) {
-        return inventoryRepository.findLotsByMedicineId(medicineId);
+    public List<StockLot> getStockByMedicineId(String medicineId, Long branchScope) {
+        return inventoryRepository.findLotsByMedicineId(medicineId, branchScope);
     }
 
     /**
      * Tính tổng số lượng tồn kho cộng dồn từ danh sách lô.
      */
-    public int calculateTotalQuantity(List<StockLot> lots) {
+    public BigDecimal calculateTotalQuantity(List<StockLot> lots) {
         return lots.stream()
-                .mapToInt(StockLot::getQuantity)
-                .sum();
+                .map(StockLot::getQuantity)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 }

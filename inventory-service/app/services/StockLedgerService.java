@@ -89,7 +89,7 @@ public class StockLedgerService {
      * Kiểm tra tham số lọc và truy vấn thẻ kho bất đồng bộ.
      */
     public CompletionStage<PagedResponse> getStockLedger(
-            int branchId,
+            Integer branchId,
             Integer drugId,
             Integer lotId,
             String type,

@@ -5,6 +5,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
@@ -45,7 +46,7 @@ public class InventoryRepositoryTest {
         // Tìm theo mã lô
         List<StockLot> byLot = repository.findAllLots("lot-para-02");
         assertEquals(1L, byLot.size());
-        assertEquals(45L, byLot.get(0).getQuantity());
+        assertEquals(BigDecimal.valueOf(45), byLot.get(0).getQuantity());
         assertFalse(byLot.get(0).isLowStock());
 
         // Tìm theo tên thuốc có 2 lô (LOT-PARA-01 và LOT-PARA-02)

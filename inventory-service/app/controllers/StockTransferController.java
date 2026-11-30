@@ -3,10 +3,13 @@ package controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import models.common.ErrorResponse;
 import models.stockTransfers.StockTransferItem;
+import clients.CatalogBranchClient;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import services.StockTransferService;
 
 import javax.inject.Inject;
@@ -23,12 +26,15 @@ import java.util.concurrent.CompletionStage;
 public class StockTransferController extends Controller {
 
     // Chỉ Nhân viên kho (WH) và Admin (AD) được phép thao tác chuyển kho
-    private static final Set<String> ALLOWED_ROLES = Set.of("WH", "AD");
     private final StockTransferService transferService;
+    private final CatalogBranchClient catalogBranchClient;
 
     @Inject
-    public StockTransferController(StockTransferService transferService) {
+    public StockTransferController(
+            StockTransferService transferService,
+            CatalogBranchClient catalogBranchClient) {
         this.transferService = transferService;
+        this.catalogBranchClient = catalogBranchClient;
     }
 
     /**
@@ -42,42 +48,68 @@ public class StockTransferController extends Controller {
      * }
      */
     public CompletionStage<Result> createTransfer(Http.Request request) {
-        Result authOrBranchError = validateRoleAndBranch(request);
-        if (authOrBranchError != null) {
-            return CompletableFuture.completedFuture(authOrBranchError);
-        }
-
-        int sourceBranchId = Integer.parseInt(request.header("X-Branch-Id").get().trim());
-        JsonNode body = request.body().asJson();
-        if (body == null || !body.has("targetBranchId")) {
-            return CompletableFuture.completedFuture(
-                    badRequest(Json.toJson(new ErrorResponse(
-                            "INVALID_PAYLOAD",
-                            "Thiếu dữ liệu JSON hoặc trường targetBranchId",
-                            Collections.emptyMap()
-                    )))
-            );
-        }
-
         try {
-            int targetBranchId = body.get("targetBranchId").asInt(-1);
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            int sourceBranchId = context.requireBranchForWrite();
+            int userId = context.userId();
+
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.isObject() || !body.has("targetBranchId")) {
+                return CompletableFuture.completedFuture(
+                        badRequest(Json.toJson(new ErrorResponse(
+                                "INVALID_PAYLOAD",
+                                "Thiếu dữ liệu JSON hoặc trường targetBranchId",
+                                Collections.emptyMap()
+                        )))
+                );
+            }
+            InventoryBranchSupport.verifyBodyBranch(body, sourceBranchId);
+            InventoryBranchSupport.verifyBodyBranch(body, "sourceBranchId", sourceBranchId);
+            int targetBranchId = positiveInt(body.get("targetBranchId"), "targetBranchId");
+            if (targetBranchId == sourceBranchId) {
+                return CompletableFuture.completedFuture(
+                        badRequest(Json.toJson(new ErrorResponse(
+                                "INVALID_TARGET_BRANCH",
+                                "Target branch must differ from the source branch",
+                                Collections.emptyMap()
+                        )))
+                );
+            }
+            InventoryBranchSupport.verifyBodyActor(body, "createdBy", userId);
             String note = body.hasNonNull("note") ? body.get("note").asText() : null;
-            int userId = parseUserId(request, body);
 
             List<StockTransferItem> items = new ArrayList<>();
             if (body.has("items") && body.get("items").isArray()) {
                 for (JsonNode node : body.get("items")) {
+                    if (!node.isObject()) {
+                        throw new IllegalArgumentException("Each transfer item must be an object");
+                    }
                     StockTransferItem item = new StockTransferItem();
-                    if (node.hasNonNull("drugId")) item.setDrugId(node.get("drugId").asInt());
-                    if (node.hasNonNull("lotId")) item.setLotId(node.get("lotId").asInt());
-                    if (node.hasNonNull("quantity")) item.setQuantity(node.get("quantity").asInt());
+                    if (node.hasNonNull("drugId")) item.setDrugId(positiveInt(node.get("drugId"), "drugId"));
+                    if (node.hasNonNull("lotId")) item.setLotId(positiveInt(node.get("lotId"), "lotId"));
+                    if (node.hasNonNull("quantity")) item.setQuantity(positiveInt(node.get("quantity"), "quantity"));
                     items.add(item);
                 }
             }
 
-            return transferService.createTransfer(sourceBranchId, targetBranchId, note, userId, items)
-                    .thenApply(created -> created(Json.toJson(created)))
-                    .exceptionally(ex -> handleException(ex));
+            return catalogBranchClient.isActiveTransferTarget(targetBranchId, request)
+                    .thenCompose(isActive -> {
+                        if (!isActive) {
+                            return CompletableFuture.completedFuture(
+                                    badRequest(Json.toJson(new ErrorResponse(
+                                            "INVALID_TARGET_BRANCH",
+                                            "Target branch must exist, be active, and differ from the source branch",
+                                            Collections.emptyMap()
+                                    )))
+                            );
+                        }
+                        return transferService.createTransfer(sourceBranchId, targetBranchId, note, userId, items)
+                                .thenApply(created -> created(Json.toJson(created)));
+                    })
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
         } catch (IllegalArgumentException e) {
             return CompletableFuture.completedFuture(
                     badRequest(Json.toJson(new ErrorResponse(
@@ -101,26 +133,28 @@ public class StockTransferController extends Controller {
             int size,
             String sort
     ) {
-        Result authOrBranchError = validateRoleAndBranch(request);
-        if (authOrBranchError != null) {
-            return CompletableFuture.completedFuture(authOrBranchError);
-        }
-
-        if (page < 1 || size < 1 || size > 100) {
-            return CompletableFuture.completedFuture(
-                    badRequest(Json.toJson(new ErrorResponse(
-                            "INVALID_PAGINATION",
-                            "Tham số page >= 1 và 1 <= size <= 100",
-                            Map.of("page", page, "size", size)
-                    )))
-            );
-        }
-
-        int branchId = Integer.parseInt(request.header("X-Branch-Id").get().trim());
         try {
-            return transferService.listTransfers(branchId, targetBranchId, status, page, size, sort)
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Long branchScope = InventoryBranchSupport.readScope(request);
+            if (targetBranchId != null && targetBranchId < 1) {
+                throw new IllegalArgumentException("targetBranchId must be a positive integer");
+            }
+            if (page < 1 || size < 1 || size > 100) {
+                return CompletableFuture.completedFuture(
+                        badRequest(Json.toJson(new ErrorResponse(
+                                "INVALID_PAGINATION",
+                                "Tham số page >= 1 và 1 <= size <= 100",
+                                Map.of("page", page, "size", size)
+                        )))
+                );
+            }
+            Integer scopedBranchId = branchScope == null ? null : Math.toIntExact(branchScope);
+            return transferService.listTransfers(scopedBranchId, targetBranchId, status, page, size, sort)
                     .thenApply(paged -> ok(Json.toJson(paged)))
-                    .exceptionally(ex -> handleException(ex));
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
         } catch (IllegalArgumentException e) {
             return CompletableFuture.completedFuture(
                     badRequest(Json.toJson(new ErrorResponse(
@@ -137,13 +171,12 @@ public class StockTransferController extends Controller {
      * Trả về chi tiết một phiếu chuyển kho theo ID.
      */
     public CompletionStage<Result> getTransferById(Http.Request request, long id) {
-        Result authOrBranchError = validateRoleAndBranch(request);
-        if (authOrBranchError != null) {
-            return CompletableFuture.completedFuture(authOrBranchError);
-        }
-
         try {
-            return transferService.getTransferById(id)
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Long branchScope = InventoryBranchSupport.readScope(request);
+            Integer scopedBranchId = branchScope == null ? null : Math.toIntExact(branchScope);
+            return transferService.getTransferById(id, scopedBranchId)
                     .thenApply(opt -> opt
                             .<Result>map(dto -> ok(Json.toJson(dto)))
                             .orElseGet(() -> notFound(Json.toJson(new ErrorResponse(
@@ -151,7 +184,9 @@ public class StockTransferController extends Controller {
                                     "Không tìm thấy phiếu chuyển kho với id = " + id,
                                     Collections.emptyMap()
                             )))))
-                    .exceptionally(ex -> handleException(ex));
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
         } catch (IllegalArgumentException e) {
             return CompletableFuture.completedFuture(
                     badRequest(Json.toJson(new ErrorResponse(
@@ -163,56 +198,11 @@ public class StockTransferController extends Controller {
         }
     }
 
-    /**
-     * Kiểm tra quyền RBAC (WH, AD) và header bắt buộc X-Branch-Id.
-     */
-    private Result validateRoleAndBranch(Http.Request request) {
-        Optional<String> roleOpt = request.header("X-User-Role");
-        if (roleOpt.isEmpty() || !ALLOWED_ROLES.contains(roleOpt.get().trim().toUpperCase())) {
-            return forbidden(Json.toJson(new ErrorResponse(
-                    "FORBIDDEN",
-                    "Chỉ Nhân viên kho (WH) hoặc Admin (AD) mới được thao tác chuyển kho",
-                    Collections.emptyMap()
-            )));
+    private int positiveInt(JsonNode value, String field) {
+        if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
+            throw new IllegalArgumentException(field + " must be a positive integer");
         }
-
-        Optional<String> branchOpt = request.header("X-Branch-Id");
-        if (branchOpt.isEmpty() || branchOpt.get().isBlank()) {
-            return badRequest(Json.toJson(new ErrorResponse(
-                    "MISSING_BRANCH_ID",
-                    "Thiếu header X-Branch-Id cho chi nhánh hiện hành",
-                    Collections.emptyMap()
-            )));
-        }
-
-        try {
-            Integer.parseInt(branchOpt.get().trim());
-        } catch (NumberFormatException e) {
-            return badRequest(Json.toJson(new ErrorResponse(
-                    "INVALID_BRANCH_ID",
-                    "Header X-Branch-Id phải là số nguyên hợp lệ",
-                    Map.of("X-Branch-Id", branchOpt.get())
-            )));
-        }
-
-        return null;
-    }
-
-    /**
-     * Lấy userId từ header X-User-Id (nếu có) hoặc body.createdBy, mặc định 1 khi test.
-     */
-    private int parseUserId(Http.Request request, JsonNode body) {
-        Optional<String> headerUser = request.header("X-User-Id");
-        if (headerUser.isPresent() && !headerUser.get().isBlank()) {
-            try {
-                return Integer.parseInt(headerUser.get().trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        if (body.hasNonNull("createdBy")) {
-            return body.get("createdBy").asInt(1);
-        }
-        return 1;
+        return value.intValue();
     }
 
     private Result handleException(Throwable ex) {
@@ -221,6 +211,13 @@ public class StockTransferController extends Controller {
             return badRequest(Json.toJson(new ErrorResponse(
                     "INVALID_PARAMETER",
                     cause.getMessage(),
+                    Collections.emptyMap()
+            )));
+        }
+        if (cause instanceof IllegalStateException) {
+            return status(502, Json.toJson(new ErrorResponse(
+                    "CATALOG_LOOKUP_FAILED",
+                    "Could not validate the target branch with Catalog",
                     Collections.emptyMap()
             )));
         }

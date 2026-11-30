@@ -10,6 +10,7 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext.BranchContextException;
 import services.StockAdjustmentService;
 
 import javax.inject.Inject;
@@ -33,13 +34,22 @@ public class StockAdjustmentController extends Controller {
 
     public Result create(Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             if (body == null || body.isNull()) {
                 return errorResult(BAD_REQUEST, "INVALID_REQUEST", "Body JSON không hợp lệ");
             }
+            InventoryBranchSupport.verifyBodyBranch(body, branchId);
+            InventoryBranchSupport.verifyBodyActor(body, "createdBy", actorId);
             StockAdjustmentCreateRequest req = objectMapper.treeToValue(body, StockAdjustmentCreateRequest.class);
-            StockAdjustment created = adjustmentService.createAdjustment(req);
+            req.setBranchId(branchId);
+            req.setCreatedBy(actorId);
+            StockAdjustment created = adjustmentService.createAdjustment(req, branchId, actorId);
             return created(Json.toJson(created));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (Exception ex) {
@@ -49,31 +59,48 @@ public class StockAdjustmentController extends Controller {
 
     public Result list(Http.Request request) {
         try {
-            Long branchId = parseLongQuery(request, "branchId");
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Long requestedBranchId = parseLongQuery(request, "branchId");
+            Long branchId = InventoryBranchSupport.readScope(request, requestedBranchId);
             String status = request.queryString("status").orElse(null);
             List<StockAdjustment> list = adjustmentService.getAdjustments(branchId, status);
             return ok(Json.toJson(list));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "INVALID_QUERY", ex.getMessage());
         }
     }
 
-    public Result getById(Long id) {
-        Optional<StockAdjustment> found = adjustmentService.getAdjustmentById(id);
-        if (found.isEmpty()) {
-            return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu điều chỉnh #" + id);
+    public Result getById(Http.Request request, Long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Optional<StockAdjustment> found = adjustmentService.getAdjustmentById(
+                    id, InventoryBranchSupport.readScope(request));
+            if (found.isEmpty()) {
+                return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu điều chỉnh #" + id);
+            }
+            return ok(Json.toJson(found.get()));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         }
-        return ok(Json.toJson(found.get()));
     }
 
     public Result approve(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             StockAdjustmentActionRequest req = (body != null && !body.isNull())
                     ? objectMapper.treeToValue(body, StockAdjustmentActionRequest.class)
                     : new StockAdjustmentActionRequest();
-            StockAdjustment approved = adjustmentService.approveAdjustment(id, req);
+            InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
+            req.setActorId(actorId);
+            StockAdjustment approved = adjustmentService.approveAdjustment(id, branchId, req, actorId);
             return ok(Json.toJson(approved));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -85,12 +112,19 @@ public class StockAdjustmentController extends Controller {
 
     public Result cancel(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             StockAdjustmentActionRequest req = (body != null && !body.isNull())
                     ? objectMapper.treeToValue(body, StockAdjustmentActionRequest.class)
                     : new StockAdjustmentActionRequest();
-            StockAdjustment cancelled = adjustmentService.cancelAdjustment(id, req);
+            InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
+            req.setActorId(actorId);
+            StockAdjustment cancelled = adjustmentService.cancelAdjustment(id, branchId, req);
             return ok(Json.toJson(cancelled));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {

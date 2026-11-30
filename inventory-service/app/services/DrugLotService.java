@@ -50,7 +50,7 @@ public class DrugLotService {
                 (status != null && !status.isBlank()) ? status.trim().toUpperCase(Locale.ROOT) : null;
 
         // Lấy danh sách lô thuốc từ repository và lọc theo điều kiện.
-        List<StockLot> rawLots = inventoryRepository.findAllLots(null);
+        List<StockLot> rawLots = inventoryRepository.findAllLots(null, branchId);
         List<Object> filtered = new ArrayList<>();
         long index = 1L;
 
@@ -82,15 +82,17 @@ public class DrugLotService {
      * trong phạm vi chi nhánh hiện hành.
      */
     public Optional<DrugLotDto> getLotDetail(Long lotId, Long branchId) {
-        if (lotId == null || branchId == null || lotId <= 0) {
+        if (lotId == null || lotId <= 0) {
             return Optional.empty();
         }
 
         LocalDate today = LocalDate.now();
-        List<StockLot> rawLots = inventoryRepository.findAllLots(null);
+        List<StockLot> rawLots = inventoryRepository.findAllLots(null, branchId);
 
         for (int i = 0; i < rawLots.size(); i++) {
-            long currentId = i + 1L;
+            long currentId = rawLots.get(i).getLotId() == null
+                    ? i + 1L
+                    : rawLots.get(i).getLotId();
             if (currentId == lotId) {
                 return Optional.of(toDto(rawLots.get(i), branchId, currentId, today));
             }
@@ -136,7 +138,7 @@ public class DrugLotService {
                                     Comparator.nullsLast(String::compareToIgnoreCase));
                     case "quantityBase" ->
                             Comparator.comparing(
-                                    DrugLotDto::getQuantityBase, Comparator.nullsLast(Long::compareTo));
+                                    DrugLotDto::getQuantityBase, Comparator.nullsLast(BigDecimal::compareTo));
                     case "costBase" ->
                             Comparator.comparing(
                                     DrugLotDto::getCostBase,
@@ -184,16 +186,19 @@ public class DrugLotService {
         DrugLotDto dto = new DrugLotDto();
 
         // Gán thông tin định danh lô, mã/tên thuốc và số lô.
-        dto.setLotId(lotId);
+        dto.setLotId(lot.getLotId() == null ? lotId : lot.getLotId());
         dto.setDrugCode(lot.getMedicineId());
         dto.setDrugName(lot.getMedicineName());
         dto.setLotNumber(lot.getLotNumber());
         dto.setExpiryDate(lot.getExpiryDate());
 
         // Gán chi nhánh hiện hành, số lượng tồn cơ sở và giá vốn mặc định.
-        dto.setBranchId(branchId);
-        dto.setBranchName("Chi nhánh #" + branchId);
-        dto.setQuantityBase((long) lot.getQuantity());
+        Long actualBranchId = lot.getBranchId() == null ? branchId : lot.getBranchId();
+        dto.setBranchId(actualBranchId);
+        dto.setBranchName(lot.getBranchName() != null
+                ? lot.getBranchName()
+                : actualBranchId == null ? null : "Chi nhánh #" + actualBranchId);
+        dto.setQuantityBase(lot.getQuantity());
         dto.setCostBase(BigDecimal.ZERO);
 
         // Tính và gán trạng thái hạn sử dụng hiện tại.

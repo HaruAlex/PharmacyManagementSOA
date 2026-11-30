@@ -167,9 +167,9 @@ public class StockTransferServiceTest {
         StockTransferDto dto = new StockTransferDto();
         dto.id = 10L;
         dto.transferCode = "TF-20261126000001";
-        when(mockRepo.findById(10L)).thenReturn(Optional.of(dto));
+        when(mockRepo.findById(10L, 2)).thenReturn(Optional.of(dto));
 
-        Optional<StockTransferDto> result = service.getTransferById(10L).toCompletableFuture().get();
+        Optional<StockTransferDto> result = service.getTransferById(10L, 2).toCompletableFuture().get();
         assertTrue(result.isPresent());
         assertEquals("TF-20261126000001", result.get().transferCode);
     }

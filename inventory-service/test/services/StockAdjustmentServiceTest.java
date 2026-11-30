@@ -49,7 +49,7 @@ public class StockAdjustmentServiceTest {
         req.setReason("Kiểm tra đột xuất");
         req.setItems(List.of(itemReq));
 
-        StockAdjustment created = service.createAdjustment(req);
+        StockAdjustment created = service.createAdjustment(req, 1L, 10L);
 
         assertNotNull(created.getId());
         assertTrue(created.getAdjustmentCode().startsWith("DC-"));
@@ -75,12 +75,12 @@ public class StockAdjustmentServiceTest {
         req.setCreatedBy(10L);
         req.setItems(List.of(itemReq));
 
-        StockAdjustment created = service.createAdjustment(req);
+        StockAdjustment created = service.createAdjustment(req, 1L, 10L);
 
         StockAdjustmentActionRequest approveReq = new StockAdjustmentActionRequest();
         approveReq.setActorId(99L);
 
-        StockAdjustment approved = service.approveAdjustment(created.getId(), approveReq);
+        StockAdjustment approved = service.approveAdjustment(created.getId(), 1L, approveReq, 99L);
 
         assertEquals(StockAdjustment.STATUS_APPROVED, approved.getStatus());
         assertEquals(99L, approved.getApprovedBy());
@@ -103,7 +103,7 @@ public class StockAdjustmentServiceTest {
         req.setCreatedBy(10L);
         req.setItems(List.of(itemReq));
 
-        assertThrows(IllegalArgumentException.class, () -> service.createAdjustment(req));
+        assertThrows(IllegalArgumentException.class, () -> service.createAdjustment(req, 1L, 10L));
     }
 
     /**
@@ -121,13 +121,13 @@ public class StockAdjustmentServiceTest {
         req.setCreatedBy(10L);
         req.setItems(List.of(itemReq));
 
-        StockAdjustment created = service.createAdjustment(req);
+        StockAdjustment created = service.createAdjustment(req, 1L, 10L);
 
         StockAdjustmentActionRequest cancelReq = new StockAdjustmentActionRequest();
         cancelReq.setActorId(10L);
         cancelReq.setReason("Nhập nhầm lô");
 
-        StockAdjustment cancelled = service.cancelAdjustment(created.getId(), cancelReq);
+        StockAdjustment cancelled = service.cancelAdjustment(created.getId(), 1L, cancelReq);
 
         assertEquals(StockAdjustment.STATUS_CANCELLED, cancelled.getStatus());
         assertEquals("Nhập nhầm lô", cancelled.getNote());
@@ -149,10 +149,10 @@ public class StockAdjustmentServiceTest {
         req.setCreatedBy(10L);
         req.setItems(List.of(itemReq));
 
-        StockAdjustment created = service.createAdjustment(req);
-        service.cancelAdjustment(created.getId(), new StockAdjustmentActionRequest());
+        StockAdjustment created = service.createAdjustment(req, 1L, 10L);
+        service.cancelAdjustment(created.getId(), 1L, new StockAdjustmentActionRequest());
 
         assertThrows(IllegalStateException.class,
-                () -> service.approveAdjustment(created.getId(), new StockAdjustmentActionRequest()));
+                () -> service.approveAdjustment(created.getId(), 1L, new StockAdjustmentActionRequest(), 10L));
     }
 }

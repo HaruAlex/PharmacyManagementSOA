@@ -42,7 +42,7 @@ class StocktakeServiceTest {
         req.setCreatedBy(10L);
         req.setNote("Kiểm kê định kỳ cuối tháng");
 
-        Stocktake created = service.createStocktake(req);
+        Stocktake created = service.createStocktake(req, 1L, 10L);
 
         assertNotNull(created.getId());
         assertTrue(created.getStocktakeCode().startsWith("KK-"));
@@ -64,7 +64,7 @@ class StocktakeServiceTest {
         createReq.setCreatedBy(10L);
         createReq.setItems(List.of(initialItem));
 
-        Stocktake created = service.createStocktake(createReq);
+        Stocktake created = service.createStocktake(createReq, 1L, 10L);
 
         // Đếm thực tế 92 so với tồn hệ thống 100 -> chênh lệch -8
         StocktakeItemCountRequest countReq = new StocktakeItemCountRequest();
@@ -72,12 +72,12 @@ class StocktakeServiceTest {
         countReq.setCountedQuantity(92);
         countReq.setReason("Hao hụt vỡ vỉ");
 
-        service.updateCountedItems(created.getId(), List.of(countReq));
+        service.updateCountedItems(created.getId(), 1L, List.of(countReq));
 
         StocktakeCompleteRequest completeReq = new StocktakeCompleteRequest();
         completeReq.setCompletedBy(20L);
 
-        Stocktake completed = service.completeStocktake(created.getId(), completeReq);
+        Stocktake completed = service.completeStocktake(created.getId(), 1L, completeReq, 20L);
 
         assertEquals(Stocktake.STATUS_COMPLETED, completed.getStatus());
         assertEquals(-8, completed.getItems().get(0).getDiscrepancy());
@@ -98,9 +98,9 @@ class StocktakeServiceTest {
         createReq.setCreatedBy(10L);
         createReq.setItems(List.of(initialItem));
 
-        Stocktake created = service.createStocktake(createReq);
+        Stocktake created = service.createStocktake(createReq, 1L, 10L);
 
         assertThrows(IllegalStateException.class,
-                () -> service.completeStocktake(created.getId(), new StocktakeCompleteRequest()));
+                () -> service.completeStocktake(created.getId(), 1L, new StocktakeCompleteRequest(), 10L));
     }
 }

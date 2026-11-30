@@ -12,7 +12,10 @@ import play.mvc.Http;
 import play.mvc.Result;
 import play.test.Helpers;
 import repositories.InventoryRepository;
+import security.JwtIdentity;
 import services.DrugLotService;
+
+import java.util.List;
 
 /**
  * Bộ unit test kiểm thử tầng HTTP của DrugLotController cho tính năng BE-29:
@@ -41,13 +44,13 @@ public class DrugLotControllerTest {
      */
     @Test
     public void getLots_shouldReturn400WhenBranchHeaderMissing() {
-        Http.Request request = Helpers.fakeRequest("GET", "/api/drug-lots").build();
+        Http.Request request = authenticated(Helpers.fakeRequest("GET", "/api/drug-lots"), "WH", 5, List.of(1));
 
         Result result = controller.getLots(request, null, null, 0, 10, null);
 
-        assertEquals(BAD_REQUEST, result.status());
+        assertEquals(403, result.status());
         assertNotNull(result.header("X-Request-Id").orElse(null));
-        assertEquals(true, Helpers.contentAsString(result).contains("INVALID_BRANCH_HEADER"));
+        assertEquals(true, Helpers.contentAsString(result).contains("BRANCH_REQUIRED"));
     }
 
     /**
@@ -56,11 +59,11 @@ public class DrugLotControllerTest {
      */
     @Test
     public void getLots_shouldReturn400WhenBranchHeaderIsInvalid() {
-        Http.Request request =
+        Http.Request request = authenticated(
                 Helpers.fakeRequest("GET", "/api/drug-lots")
                         .header("X-Branch-Id", "-5")
-                        .header("X-Request-Id", "req-invalid-branch")
-                        .build();
+                        .header("X-Request-Id", "req-invalid-branch"),
+                "WH", 5, List.of(1));
 
         Result result = controller.getLots(request, null, null, 0, 10, null);
 
@@ -73,11 +76,11 @@ public class DrugLotControllerTest {
      */
     @Test
     public void getLots_shouldReturn200WithMatchingRequestId() {
-        Http.Request request =
+        Http.Request request = authenticated(
                 Helpers.fakeRequest("GET", "/api/drug-lots?page=0&size=10&sort=expiryDate")
                         .header("X-Branch-Id", "1")
-                        .header("X-Request-Id", "req-be29-ok")
-                        .build();
+                        .header("X-Request-Id", "req-be29-ok"),
+                "WH", 5, List.of(1));
 
         Result result = controller.getLots(request, null, null, 0, 10, "expiryDate");
 
@@ -92,10 +95,10 @@ public class DrugLotControllerTest {
      */
     @Test
     public void getLots_shouldReturn400WhenPaginationInvalid() {
-        Http.Request request =
+        Http.Request request = authenticated(
                 Helpers.fakeRequest("GET", "/api/drug-lots?page=0&size=-1")
-                        .header("X-Branch-Id", "1")
-                        .build();
+                        .header("X-Branch-Id", "1"),
+                "WH", 5, List.of(1));
 
         Result result = controller.getLots(request, null, null, 0, -1, null);
 
@@ -109,19 +112,26 @@ public class DrugLotControllerTest {
      */
     @Test
     public void getLotDetail_shouldReturn200WhenExistsAnd404WhenNotFound() {
-        Http.Request okRequest =
+        Http.Request okRequest = authenticated(
                 Helpers.fakeRequest("GET", "/api/drug-lots/1")
-                        .header("X-Branch-Id", "1")
-                        .build();
+                        .header("X-Branch-Id", "1"),
+                "WH", 5, List.of(1));
         Result okResult = controller.getLotDetail(okRequest, 1L);
         assertEquals(OK, okResult.status());
 
-        Http.Request notFoundRequest =
+        Http.Request notFoundRequest = authenticated(
                 Helpers.fakeRequest("GET", "/api/drug-lots/999")
-                        .header("X-Branch-Id", "1")
-                        .build();
+                        .header("X-Branch-Id", "1"),
+                "WH", 5, List.of(1));
         Result notFoundResult = controller.getLotDetail(notFoundRequest, 999L);
         assertEquals(NOT_FOUND, notFoundResult.status());
         assertEquals(true, Helpers.contentAsString(notFoundResult).contains("LOT_NOT_FOUND"));
+    }
+
+    private Http.Request authenticated(
+            Http.RequestBuilder request, String role, int userId, List<Integer> branchIds) {
+        return request.build().addAttr(
+                JwtIdentity.REQUEST_IDENTITY,
+                new JwtIdentity(userId, role, branchIds, null));
     }
 }

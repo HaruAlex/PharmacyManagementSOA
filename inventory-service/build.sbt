@@ -10,6 +10,7 @@ scalaVersion := "2.13.18"
 Compile / unmanagedSourceDirectories += baseDirectory.value.getParentFile / "shared" / "src" / "main" / "java"
 
 libraryDependencies += guice
+libraryDependencies += javaWs
 libraryDependencies += "com.auth0" % "java-jwt" % "4.4.0"
 
 // Consul Client - Service Discovery & Registration (Đợt 2)

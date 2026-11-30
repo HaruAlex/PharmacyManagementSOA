@@ -226,8 +226,8 @@ Giai đoạn 3.
   branch when one is present.
 - Added `GET /api/v1/catalog/branches/transfer-targets` for WH/AD. It exposes
   only `id`, `name`, and `status` for other active branches, excluding the
-  selected source branch. Inventory must still validate target existence,
-  active status, and source/target inequality before creating a transfer.
+  selected source branch. Inventory validates target existence, active status,
+  and source/target inequality before creating a transfer.
 - Catalog verification: `sbt -batch test` — 21 passed, 0 failed.
 - Known integration limitation: Auth's production `HttpBranchLookupClient`
   currently makes its Catalog request without a Bearer token. Catalog branch
@@ -252,4 +252,24 @@ Giai đoạn 3.
 - Verification: `purchase-service` `sbt -batch test` — 10 passed, 0 failed.
   Direct runtime checks with branch-specific tokens and the configured SQL
   Server have not yet been run.
+
+## Giai đoạn 2 — Bước 4c: Inventory branch scope
+
+- Inventory stock-lot, stocktake, stock-adjustment, low-stock, stock-ledger,
+  stock-transfer, transfer-receive, and sales-stock endpoints now require
+  their permitted WH/AD or SP/AD roles and apply the authenticated branch
+  scope to list and ID lookups. AD can make chain-wide reads when no branch is
+  selected; writes require a selected branch.
+- Write requests use the branch and actor from the verified JWT context.
+  Supplied `branchId`/`sourceBranchId` and actor IDs are rejected when they
+  conflict with the selected branch or authenticated user. Transfer creation
+  resolves Catalog through Consul, forwards the original Authorization,
+  `X-Branch-Id`, and `X-Request-Id`, and rejects inactive or same-branch
+  targets.
+- Inventory's SQL-backed lot lookup now filters by `BranchId` and preserves
+  `DECIMAL(18,2)` quantities/minimum-stock values instead of truncating
+  fractional values during conversion.
+- Verification: `inventory-service` `sbt -batch test` — 72 passed, 0 failed.
+  Runtime checks against SQL Server/Consul, including branch-specific JWTs and
+  transfer receive behavior, are still outstanding.
 

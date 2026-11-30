@@ -10,6 +10,7 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext.BranchContextException;
 import services.LowStockAlertService;
 
 import javax.inject.Inject;
@@ -33,29 +34,45 @@ public class LowStockAlertController extends Controller {
 
     public Result list(Http.Request request) {
         try {
-            Long branchId = parseLongQuery(request, "branchId");
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Long requestedBranchId = parseLongQuery(request, "branchId");
+            Long branchId = InventoryBranchSupport.readScope(request, requestedBranchId);
             String status = request.queryString("status").orElse(null);
             String severity = request.queryString("severity").orElse(null);
             List<LowStockAlert> result = alertService.getAlerts(branchId, status, severity);
             return ok(Json.toJson(result));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "INVALID_QUERY", ex.getMessage());
         }
     }
 
-    public Result getById(Long id) {
-        Optional<LowStockAlert> found = alertService.getAlertById(id);
-        if (found.isEmpty()) {
-            return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy cảnh báo #" + id);
+    public Result getById(Http.Request request, Long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Optional<LowStockAlert> found = alertService.getAlertById(id, InventoryBranchSupport.readScope(request));
+            if (found.isEmpty()) {
+                return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy cảnh báo #" + id);
+            }
+            return ok(Json.toJson(found.get()));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         }
-        return ok(Json.toJson(found.get()));
     }
 
     public Result scan(Http.Request request) {
         try {
-            Long branchId = parseLongQuery(request, "branchId");
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            Long requestedBranchId = parseLongQuery(request, "branchId");
+            if (requestedBranchId != null) {
+                InventoryBranchSupport.context(request).requirePathBranch(requestedBranchId);
+            }
             List<LowStockAlert> alerts = alertService.scanLowStock(branchId);
             return ok(Json.toJson(alerts));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "INVALID_QUERY", ex.getMessage());
         }
@@ -63,13 +80,22 @@ public class LowStockAlertController extends Controller {
 
     public Result updateThreshold(Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             if (body == null || body.isNull()) {
                 return errorResult(BAD_REQUEST, "INVALID_REQUEST", "Body JSON không hợp lệ");
             }
+            InventoryBranchSupport.verifyBodyBranch(body, branchId);
+            InventoryBranchSupport.verifyBodyActor(body, "updatedBy", actorId);
             LowStockThresholdRequest req = objectMapper.treeToValue(body, LowStockThresholdRequest.class);
-            List<LowStockAlert> updated = alertService.updateThreshold(req);
+            req.setBranchId(branchId);
+            req.setUpdatedBy(actorId);
+            List<LowStockAlert> updated = alertService.updateThreshold(req, branchId);
             return ok(Json.toJson(updated));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (Exception ex) {
@@ -79,12 +105,19 @@ public class LowStockAlertController extends Controller {
 
     public Result resolve(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             LowStockActionRequest req = (body != null && !body.isNull())
                     ? objectMapper.treeToValue(body, LowStockActionRequest.class)
                     : new LowStockActionRequest();
-            LowStockAlert resolved = alertService.resolveAlert(id, req);
+            InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
+            req.setActorId(actorId);
+            LowStockAlert resolved = alertService.resolveAlert(id, branchId, req, actorId);
             return ok(Json.toJson(resolved));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -96,12 +129,19 @@ public class LowStockAlertController extends Controller {
 
     public Result ignore(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             LowStockActionRequest req = (body != null && !body.isNull())
                     ? objectMapper.treeToValue(body, LowStockActionRequest.class)
                     : new LowStockActionRequest();
-            LowStockAlert ignored = alertService.ignoreAlert(id, req);
+            InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
+            req.setActorId(actorId);
+            LowStockAlert ignored = alertService.ignoreAlert(id, branchId, req, actorId);
             return ok(Json.toJson(ignored));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {

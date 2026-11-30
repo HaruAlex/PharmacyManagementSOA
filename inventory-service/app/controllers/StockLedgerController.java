@@ -5,6 +5,8 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 import services.StockLedgerService;
 
 import javax.inject.Inject;
@@ -45,57 +47,19 @@ public class StockLedgerController extends Controller {
             int size,
             String sort
     ) {
-        // 1. Kiểm tra phân quyền vai trò (RBAC: chỉ WH và AD)
-        Optional<String> roleOpt = request.header("X-User-Role");
-        if (roleOpt.isEmpty() || !ALLOWED_ROLES.contains(roleOpt.get().trim().toUpperCase())) {
-            return CompletableFuture.completedFuture(
-                    forbidden(Json.toJson(new ErrorResponse(
-                            "FORBIDDEN",
-                            "Chỉ Nhân viên kho (WH) hoặc Admin (AD) mới được xem thẻ kho",
-                            Collections.emptyMap()
-                    )))
-            );
-        }
-
-        // 2. Kiểm tra header bắt buộc X-Branch-Id (chi nhánh hiện hành)
-        Optional<String> branchHeader = request.header("X-Branch-Id");
-        if (branchHeader.isEmpty() || branchHeader.get().isBlank()) {
-            return CompletableFuture.completedFuture(
-                    badRequest(Json.toJson(new ErrorResponse(
-                            "MISSING_BRANCH_ID",
-                            "Thiếu header X-Branch-Id cho chi nhánh hiện hành",
-                            Collections.emptyMap()
-                    )))
-            );
-        }
-
-        // Chuyển đổi X-Branch-Id sang số nguyên
-        int branchId;
         try {
-            branchId = Integer.parseInt(branchHeader.get().trim());
-        } catch (NumberFormatException e) {
-            return CompletableFuture.completedFuture(
-                    badRequest(Json.toJson(new ErrorResponse(
-                            "INVALID_BRANCH_ID",
-                            "Header X-Branch-Id phải là số nguyên hợp lệ",
-                            Map.of("X-Branch-Id", branchHeader.get())
-                    )))
-            );
-        }
-
-        // 3. Kiểm tra giới hạn tham số phân trang
-        if (page < 1 || size < 1 || size > 100) {
-            return CompletableFuture.completedFuture(
-                    badRequest(Json.toJson(new ErrorResponse(
-                            "INVALID_PAGINATION",
-                            "Tham số page >= 1 và 1 <= size <= 100",
-                            Map.of("page", page, "size", size)
-                    )))
-            );
-        }
-
-        // 4. Gọi Service truy vấn thẻ kho và chuẩn hóa phản hồi lỗi
-        try {
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            Integer branchId = context.readScope();
+            if (page < 1 || size < 1 || size > 100) {
+                return CompletableFuture.completedFuture(
+                        badRequest(Json.toJson(new ErrorResponse(
+                                "INVALID_PAGINATION",
+                                "Tham số page >= 1 và 1 <= size <= 100",
+                                Map.of("page", page, "size", size)
+                        )))
+                );
+            }
             return ledgerService.getStockLedger(branchId, drugId, lotId, type, from, to, page, size, sort)
                     .thenApply(pagedResult -> ok(Json.toJson(pagedResult)))
                     .exceptionally(ex -> {
@@ -113,6 +77,8 @@ public class StockLedgerController extends Controller {
                                 Collections.emptyMap()
                         )));
                     });
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
         } catch (IllegalArgumentException e) {
             return CompletableFuture.completedFuture(
                     badRequest(Json.toJson(new ErrorResponse(

@@ -179,7 +179,7 @@ public class StockTransferService {
      * Tra cứu danh sách phiếu chuyển kho (Stock Transfers) có phân trang.
      */
     public CompletionStage<PagedResponse> listTransfers(
-            int branchId,
+            Integer branchId,
             Integer targetBranchId,
             String status,
             int page,
@@ -209,13 +209,13 @@ public class StockTransferService {
     /**
      * Lấy chi tiết một phiếu chuyển kho theo ID.
      */
-    public CompletionStage<Optional<StockTransferDto>> getTransferById(long transferId) {
+    public CompletionStage<Optional<StockTransferDto>> getTransferById(long transferId, Integer branchScope) {
         if (transferId <= 0) {
             throw new IllegalArgumentException("ID phiếu chuyển kho không hợp lệ");
         }
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return transferRepository.findById(transferId);
+                return transferRepository.findById(transferId, branchScope);
             } catch (SQLException e) {
                 throw new RuntimeException("Lỗi truy vấn chi tiết phiếu chuyển kho", e);
             }

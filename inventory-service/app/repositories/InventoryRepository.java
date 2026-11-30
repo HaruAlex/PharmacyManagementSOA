@@ -1,14 +1,20 @@
 package repositories;
 
 import models.stockByLot.StockLot;
+import play.db.Database;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.ArrayList;
 import java.util.stream.Collectors;
 
 /**
@@ -18,11 +24,17 @@ import java.util.stream.Collectors;
 @Singleton
 public class InventoryRepository {
 
-    // Danh sách các lô thuốc mẫu phục vụ chạy API và unit test
+    private final Database database;
     private final List<StockLot> sampleLots;
 
     @Inject
+    public InventoryRepository(Database database) {
+        this.database = database;
+        this.sampleLots = List.of();
+    }
+
     public InventoryRepository() {
+        this.database = null;
         this.sampleLots = List.of(
                 new StockLot(
                         "LOT-PARA-01",
@@ -82,6 +94,13 @@ public class InventoryRepository {
      * và sắp xếp ưu tiên hạn sử dụng gần nhất rồi tới tên thuốc.
      */
     public List<StockLot> findAllLots(String keyword) {
+        return findAllLots(keyword, null);
+    }
+
+    public List<StockLot> findAllLots(String keyword, Long branchId) {
+        if (database != null) {
+            return queryLots(branchId, keyword, null);
+        }
         String normalizedKeyword = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
 
         return sampleLots.stream()
@@ -106,8 +125,15 @@ public class InventoryRepository {
      * Lấy toàn bộ các lô tồn kho thuộc một mã thuốc cụ thể (không phân biệt chữ hoa/thường).
      */
     public List<StockLot> findLotsByMedicineId(String medicineId) {
+        return findLotsByMedicineId(medicineId, null);
+    }
+
+    public List<StockLot> findLotsByMedicineId(String medicineId, Long branchId) {
         if (medicineId == null || medicineId.trim().isEmpty()) {
             return List.of();
+        }
+        if (database != null) {
+            return queryLots(branchId, null, medicineId.trim());
         }
         String targetMedicineId = medicineId.trim();
 
@@ -119,5 +145,66 @@ public class InventoryRepository {
                         Comparator.nullsLast(Comparator.naturalOrder())
                 ))
                 .collect(Collectors.toList());
+    }
+
+    private List<StockLot> queryLots(Long branchId, String keyword, String medicineId) {
+        StringBuilder sql = new StringBuilder(
+                "SELECT l.LotId,l.BranchId,l.LotNumber,d.DrugCode,d.DrugName,u.UnitName," +
+                        "COALESCE(s.QuantityBase,0) AS QuantityBase,COALESCE(bs.MinimumStock,0) AS MinimumStock," +
+                        "l.ExpiryDate,COALESCE(s.UpdatedAt,l.ReceivedAt) AS UpdatedAt,b.BranchName " +
+                        "FROM inventory.DrugLots l " +
+                        "JOIN catalog.Drugs d ON d.DrugId=l.DrugId " +
+                        "JOIN catalog.Units u ON u.UnitId=d.BaseUnitId " +
+                        "JOIN catalog.Branches b ON b.BranchId=l.BranchId " +
+                        "LEFT JOIN inventory.StockByLot s ON s.LotId=l.LotId " +
+                        "LEFT JOIN catalog.BranchDrugSettings bs ON bs.BranchId=l.BranchId AND bs.DrugId=l.DrugId " +
+                        "WHERE l.IsBlocked=0");
+        if (branchId != null) sql.append(" AND l.BranchId=?");
+        if (keyword != null && !keyword.isBlank()) {
+            sql.append(" AND (l.LotNumber LIKE ? OR d.DrugCode LIKE ? OR d.DrugName LIKE ?)");
+        }
+        if (medicineId != null) {
+            sql.append(" AND (d.DrugCode=? OR CONVERT(varchar(20),d.DrugId)=?)");
+        }
+        sql.append(" ORDER BY l.ExpiryDate,l.LotId");
+
+        return database.withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+                int index = 1;
+                if (branchId != null) statement.setLong(index++, branchId);
+                if (keyword != null && !keyword.isBlank()) {
+                    String pattern = "%" + keyword.trim() + "%";
+                    statement.setString(index++, pattern);
+                    statement.setString(index++, pattern);
+                    statement.setString(index++, pattern);
+                }
+                if (medicineId != null) {
+                    statement.setString(index++, medicineId);
+                    statement.setString(index, medicineId);
+                }
+                try (ResultSet rows = statement.executeQuery()) {
+                    List<StockLot> lots = new ArrayList<>();
+                    while (rows.next()) {
+                        Timestamp updatedAt = rows.getTimestamp("UpdatedAt");
+                        StockLot lot = new StockLot(
+                                rows.getLong("LotId"),
+                                rows.getLong("BranchId"),
+                                rows.getString("LotNumber"),
+                                rows.getString("DrugCode"),
+                                rows.getString("DrugName"),
+                                rows.getString("UnitName"),
+                                rows.getBigDecimal("QuantityBase"),
+                                rows.getBigDecimal("MinimumStock"),
+                                rows.getDate("ExpiryDate").toLocalDate(),
+                                updatedAt == null ? null : updatedAt.toInstant());
+                        lot.setBranchName(rows.getString("BranchName"));
+                        lots.add(lot);
+                    }
+                    return lots;
+                }
+            } catch (SQLException e) {
+                throw new IllegalStateException("Could not read branch inventory lots", e);
+            }
+        });
     }
 }

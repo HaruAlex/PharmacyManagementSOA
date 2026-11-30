@@ -95,10 +95,12 @@ public class StockLedgerRepository {
             String sortOrder
     ) throws SQLException {
 
-        // Luôn lọc theo chi nhánh hiện hành (X-Branch-Id) để đảm bảo cô lập dữ liệu theo chi nhánh
-        StringBuilder whereClause = new StringBuilder(" WHERE b.branch_id = ? ");
+        StringBuilder whereClause = new StringBuilder(" WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
-        params.add(branchId);
+        if (branchId != null) {
+            whereClause.append(" AND b.branch_id = ? ");
+            params.add(branchId);
+        }
 
         if (drugId != null) {
             whereClause.append(" AND b.drug_id = ? ");

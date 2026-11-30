@@ -11,6 +11,7 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext.BranchContextException;
 import services.StocktakeService;
 
 import javax.inject.Inject;
@@ -38,13 +39,22 @@ public class StocktakeController extends Controller {
      */
     public Result create(Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             if (body == null || body.isNull()) {
                 return errorResult(BAD_REQUEST, "INVALID_REQUEST", "Body JSON không hợp lệ");
             }
+            InventoryBranchSupport.verifyBodyBranch(body, branchId);
+            InventoryBranchSupport.verifyBodyActor(body, "createdBy", actorId);
             StocktakeCreateRequest req = objectMapper.treeToValue(body, StocktakeCreateRequest.class);
-            Stocktake created = stocktakeService.createStocktake(req);
+            req.setBranchId(branchId);
+            req.setCreatedBy(actorId);
+            Stocktake created = stocktakeService.createStocktake(req, branchId, actorId);
             return created(Json.toJson(created));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (Exception ex) {
@@ -57,10 +67,14 @@ public class StocktakeController extends Controller {
      */
     public Result list(Http.Request request) {
         try {
-            Long branchId = parseLongQuery(request, "branchId");
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Long requestedBranchId = parseLongQuery(request, "branchId");
+            Long branchId = InventoryBranchSupport.readScope(request, requestedBranchId);
             String status = request.queryString("status").orElse(null);
             List<Stocktake> list = stocktakeService.getStocktakes(branchId, status);
             return ok(Json.toJson(list));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "INVALID_QUERY", ex.getMessage());
         }
@@ -69,12 +83,18 @@ public class StocktakeController extends Controller {
     /**
      * GET /api/v1/inventory/stocktakes/:id — Chi tiết phiếu kiểm kê.
      */
-    public Result getById(Long id) {
-        Optional<Stocktake> found = stocktakeService.getStocktakeById(id);
-        if (found.isEmpty()) {
-            return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu kiểm kê #" + id);
+    public Result getById(Http.Request request, Long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Optional<Stocktake> found = stocktakeService.getStocktakeById(
+                    id, InventoryBranchSupport.readScope(request));
+            if (found.isEmpty()) {
+                return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu kiểm kê #" + id);
+            }
+            return ok(Json.toJson(found.get()));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         }
-        return ok(Json.toJson(found.get()));
     }
 
     /**
@@ -82,13 +102,17 @@ public class StocktakeController extends Controller {
      */
     public Result updateItems(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
             JsonNode body = request.body().asJson();
             if (body == null || !body.isArray()) {
                 return errorResult(BAD_REQUEST, "INVALID_REQUEST", "Body phải là mảng JSON các dòng kiểm kê");
             }
             StocktakeItemCountRequest[] itemsArray = objectMapper.treeToValue(body, StocktakeItemCountRequest[].class);
-            Stocktake updated = stocktakeService.updateCountedItems(id, Arrays.asList(itemsArray));
+            Stocktake updated = stocktakeService.updateCountedItems(id, branchId, Arrays.asList(itemsArray));
             return ok(Json.toJson(updated));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {
@@ -103,12 +127,19 @@ public class StocktakeController extends Controller {
      */
     public Result complete(Long id, Http.Request request) {
         try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
             JsonNode body = request.body().asJson();
             StocktakeCompleteRequest req = (body != null && !body.isNull())
                     ? objectMapper.treeToValue(body, StocktakeCompleteRequest.class)
                     : new StocktakeCompleteRequest();
-            Stocktake completed = stocktakeService.completeStocktake(id, req);
+            InventoryBranchSupport.verifyBodyActor(body, "completedBy", actorId);
+            req.setCompletedBy(actorId);
+            Stocktake completed = stocktakeService.completeStocktake(id, branchId, req, actorId);
             return ok(Json.toJson(completed));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
         } catch (IllegalStateException ex) {

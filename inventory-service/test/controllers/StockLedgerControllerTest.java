@@ -6,9 +6,11 @@ import org.junit.Test;
 import play.mvc.Http;
 import play.mvc.Result;
 import play.test.Helpers;
+import security.JwtIdentity;
 import services.StockLedgerService;
 
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 
 import static org.junit.Assert.*;
@@ -48,7 +50,7 @@ public class StockLedgerControllerTest {
                 .header("Authorization", "Bearer dummy-token");
 
         Result result = controller.getLedger(
-                requestBuilder.build(), 1, null, null, null, null, 1, 20, "createdAt,desc"
+                authenticated(requestBuilder, "WH", 5, List.of(2)), 1, null, null, null, null, 1, 20, "createdAt,desc"
         ).toCompletableFuture().join();
 
         assertEquals(Http.Status.OK, result.status());
@@ -67,7 +69,7 @@ public class StockLedgerControllerTest {
                 .header("X-Branch-Id", "2");
 
         Result result = controller.getLedger(
-                requestBuilder.build(), null, null, null, null, null, 1, 20, "createdAt,desc"
+                authenticated(requestBuilder, "SP", 5, List.of(2)), null, null, null, null, null, 1, 20, "createdAt,desc"
         ).toCompletableFuture().join();
 
         assertEquals(Http.Status.FORBIDDEN, result.status());
@@ -78,18 +80,35 @@ public class StockLedgerControllerTest {
      * Thiếu header X-Branch-Id -> trả về HTTP 400 Bad Request.
      */
     @Test
-    public void getLedger_shouldReturn400_whenBranchHeaderMissing() {
+    public void getLedger_shouldReturn403_whenWarehouseBranchMissing() {
         Http.RequestBuilder requestBuilder = Helpers.fakeRequest()
                 .method("GET")
                 .uri("/api/v1/inventory/ledger")
-                .header("X-User-Role", "AD");
+                .header("X-User-Role", "WH");
 
         Result result = controller.getLedger(
-                requestBuilder.build(), null, null, null, null, null, 1, 20, "createdAt,desc"
+                authenticated(requestBuilder, "WH", 5, List.of(2)), null, null, null, null, null, 1, 20, "createdAt,desc"
         ).toCompletableFuture().join();
 
-        assertEquals(Http.Status.BAD_REQUEST, result.status());
+        assertEquals(Http.Status.FORBIDDEN, result.status());
         verifyNoInteractions(mockService);
+    }
+
+    @Test
+    public void getLedger_shouldAllowAdminChainWideReadWithoutBranch() {
+        when(mockService.getStockLedger(
+                isNull(), isNull(), isNull(), isNull(), isNull(), isNull(), eq(1), eq(20), eq("createdAt,desc")
+        )).thenReturn(CompletableFuture.completedFuture(
+                new PagedResponse(Collections.emptyList(), 1, 20, 0L)));
+        Http.RequestBuilder requestBuilder = Helpers.fakeRequest()
+                .method("GET")
+                .uri("/api/v1/inventory/ledger");
+
+        Result result = controller.getLedger(
+                authenticated(requestBuilder, "AD", 5, List.of(1, 2)), null, null, null, null, null, 1, 20,
+                "createdAt,desc").toCompletableFuture().join();
+
+        assertEquals(Http.Status.OK, result.status());
     }
 
     /**
@@ -104,10 +123,17 @@ public class StockLedgerControllerTest {
                 .header("X-Branch-Id", "2");
 
         Result result = controller.getLedger(
-                requestBuilder.build(), null, null, null, null, null, 1, 500, "createdAt,desc"
+                authenticated(requestBuilder, "WH", 5, List.of(2)), null, null, null, null, null, 1, 500, "createdAt,desc"
         ).toCompletableFuture().join();
 
         assertEquals(Http.Status.BAD_REQUEST, result.status());
         verifyNoInteractions(mockService);
+    }
+
+    private Http.Request authenticated(
+            Http.RequestBuilder request, String role, int userId, List<Integer> branchIds) {
+        return request.build().addAttr(
+                JwtIdentity.REQUEST_IDENTITY,
+                new JwtIdentity(userId, role, branchIds, null));
     }
 }
