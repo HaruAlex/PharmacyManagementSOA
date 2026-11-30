@@ -70,7 +70,9 @@
   error 5); tách build directory đã giúp `9002/9012` cùng lên ở heap 512 MB,
   nhưng chưa đủ bằng chứng khẳng định chính lỗi native lịch sử cũng do đó.
 
-**Trạng thái cổng:** chưa được người dùng duyệt; Giai đoạn 2 chưa bắt đầu.
+**Trạng thái cổng:** người dùng đã duyệt Giai đoạn 1 kèm hai ghi chú về mã
+thoát Catalog `9012` và kiểm tra runtime 502/504. Các bằng chứng và giới hạn
+được ghi trong `docs/INTEGRATION_REPORT.md`.
 
 Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn được giữ nguyên trong Giai đoạn 1; việc sửa business routes/payloads thuộc các giai đoạn tích hợp sau.
 
@@ -107,6 +109,6 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 ## Điều kiện bắt đầu
 
 - Giai đoạn 0 đã hoàn tất; người dùng đã xác nhận kế hoạch và prefix public.
-- Giai đoạn 1 đã qua các kiểm tra runtime nêu trên, ngoại trừ việc chưa xác định
-  chắc chắn mã thoát native lịch sử của Catalog.
-- Chưa bắt đầu Giai đoạn 2; chờ người dùng duyệt Giai đoạn 1.
+- Giai đoạn 1 đã được người dùng duyệt; hai vấn đề tồn đọng tiếp tục được theo
+  dõi trong `docs/INTEGRATION_REPORT.md`.
+- Giai đoạn 2 đang được triển khai theo thứ tự đã yêu cầu.

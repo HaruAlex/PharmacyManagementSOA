@@ -4,6 +4,9 @@ The public routes and authorization rules are configured in
 [`api-gateway/conf/application.conf`](../api-gateway/conf/application.conf).
 The Play routes only dispatch supported HTTP methods to the generic proxy;
 service names and path rewrites are not selected in controller code.
+The canonical public Catalog prefix is `/api/catalog`, as confirmed by the
+user. `/catalog` is a deprecated compatibility alias and must remain configured
+until the user confirms that no callers depend on it.
 
 ## Public route mapping
 
@@ -11,8 +14,8 @@ service names and path rewrites are not selected in controller code.
 |---|---|---|---|
 | `/api/auth` | `auth-service` | unchanged suffix | Includes public login/refresh and protected Auth endpoints. |
 | `/api/users`, `/api/roles`, `/api/permissions`, `/api/audit-logs` | `auth-service` | unchanged suffix | Existing Auth API paths. |
-| `/api/catalog` | `catalog-service` | unchanged suffix | Current public prefix. For example, `/api/catalog/api/v1/catalog/drugs` forwards to `/api/v1/catalog/drugs`. |
-| `/catalog` | `catalog-service` | unchanged suffix | Legacy alias retained for compatibility. |
+| `/api/catalog` | `catalog-service` | unchanged suffix | Canonical public prefix. For example, `/api/catalog/api/v1/catalog/drugs` forwards to `/api/v1/catalog/drugs`. |
+| `/catalog` | `catalog-service` | unchanged suffix | Deprecated alias; retained until the user confirms no callers depend on it. |
 | `/api/purchase` | `purchase-service` | unchanged suffix | For example, `/api/purchase/purchase-orders` forwards to `/purchase-orders`. |
 | `/api/inventory` | `inventory-service` | `/api/inventory` | Covers the existing lots API. |
 | `/api/inventory/ledger` | `inventory-service` | `/api/v1/inventory/ledger` | Specific route takes precedence over `/api/inventory`. |

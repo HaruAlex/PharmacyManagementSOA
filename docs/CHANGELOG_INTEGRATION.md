@@ -66,6 +66,9 @@ business API contracts were not changed in this phase.
   `conf/application.conf`, `conf/application.dev.conf`,
   `conf/application.prod.conf`, `conf/application.stub.conf`, các controller,
   filter, service và test trong `app/` và `test/`.
+- Prefix Catalog công khai chuẩn là `/api/catalog`; `/catalog` được giữ làm
+  alias deprecated tới khi người dùng xác nhận không còn caller. Không đổi
+  code route theo quyết định này.
 - Các file bên ngoài project có liên quan trực tiếp: `scripts/run-local.ps1`,
   `scripts/test-phase1-gateway.ps1`, `scripts/smoke-gateway.ps1`,
   `scripts/test-load-balancing.ps1`, `scripts/check-health.ps1`,
