@@ -1,6 +1,8 @@
 # Integration Plan
 
-**Trạng thái:** Giai đoạn 0 đã hoàn tất khảo sát runtime; chờ xác nhận kế hoạch Giai đoạn 1. Chưa sửa code Giai đoạn 1 và chưa bắt đầu Giai đoạn 2.
+**Trạng thái:** Giai đoạn 0/1 đã hoàn tất; người dùng đã duyệt Giai đoạn 1.
+Giai đoạn 2 đang triển khai; cổng runtime Giai đoạn 2 chưa chạy vì môi trường
+hiện thiếu cấu hình DB/JWT/seeder. Chưa bắt đầu Giai đoạn 3.
 
 ## Giai đoạn 0 — Khảo sát
 
@@ -78,12 +80,24 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 
 ## Giai đoạn 2 — JWT và phân quyền đồng bộ
 
-- [ ] Chốt và cấu hình chung `issuer`, `audience`, key/secret; Auth là nơi duy nhất phát hành JWT với claims chuẩn.
-- [ ] Validate JWT ở từng service nghiệp vụ (trừ health/Swagger); middleware chuẩn hóa user/role/branch; kiểm soát dữ liệu theo branch.
+- [x] Chốt và cấu hình chung `issuer`, `audience`, key/secret; Auth là nơi duy nhất phát hành JWT với claims chuẩn.
+- [x] Validate JWT ở từng service nghiệp vụ (trừ health/Swagger); middleware chuẩn hóa user/role/branch và kiểm soát dữ liệu theo branch.
 - [ ] Áp role policy theo endpoint đã nêu; xác nhận mọi route không thể truy cập khi thiếu token hợp lệ.
-- [ ] Service-to-service chuyển tiếp JWT gốc, `X-Branch-Id`, `X-Request-Id`; target qua resolver.
-- [ ] Ghi audit cho thao tác nhạy cảm theo FR-AU-09.
+- [x] Các lời gọi service-to-service hiện có chuyển tiếp JWT gốc, `X-Branch-Id`, `X-Request-Id`; target qua resolver Consul. Runtime xác nhận còn chờ.
+- [x] Thêm internal audit write API và shared client qua resolver; đã nối log giá Catalog, điều chỉnh kho Inventory, hủy hóa đơn Sales; Auth tiếp tục log đổi quyền qua AuditService.
 - [ ] Test Auth login/refresh/logout, invalid/expired token, role, branch và request ID.
+
+### Cổng runtime Giai đoạn 2 — đang chờ chạy thủ công
+
+- [ ] Đặt các biến môi trường và chạy stack theo `docs/RUN_LOCAL.md`.
+- [ ] Login qua Gateway; gọi trực tiếp cả năm service: thiếu token → 401, sai role → 403, đúng role → 200.
+- [ ] Xác minh branch isolation cho WH/SP và chain-wide read cho AD; kiểm tra body không thể ghi đè branch/actor.
+- [ ] Audit: JWT + secret hợp lệ ghi được; thiếu/sai secret bị 401/403; `/internal/audit` qua Gateway trả 404.
+
+Trong phiên kiểm tra hiện tại, `Test-NetConnection 127.0.0.1 -Port 1433` trả
+`True`, nhưng biến môi trường DB, JWT, application secret và seed passwords
+đều thiếu ở process/User/Machine scope; vì vậy chưa khởi chạy stack hay xác
+nhận runtime. Lệnh kiểm tra và output mong đợi nằm trong `docs/RUN_LOCAL.md`.
 
 ## Giai đoạn 3 — Tích hợp nghiệp vụ
 

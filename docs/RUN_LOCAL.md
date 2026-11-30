@@ -56,6 +56,7 @@ $env:APPLICATION_SECRET = "<secret-ung-dung-local>"
 $env:SEED_ADMIN_PASSWORD = "<mat-khau-admin-demo-local>"
 $env:SEED_WAREHOUSE_PASSWORD = "<mat-khau-warehouse-demo-local>"
 $env:SEED_PHARMACIST_PASSWORD = "<mat-khau-pharmacist-demo-local>"
+$env:AUDIT_SERVICE_TOKEN = "<secret-rieng-it-nhat-32-byte>"
 ```
 
 `scripts/run-local.ps1` từ chối khởi động nếu thiếu JWT secret (tối thiểu 32
@@ -65,6 +66,22 @@ nhau. Mọi ứng dụng nhận cùng `JWT_SECRET`, `JWT_ISSUER` và
 `JWT_AUDIENCE`; chỉ Auth phát token. Tạo secret ngẫu nhiên cục bộ, không dùng
 giá trị minh họa trong `.env.example`, không ghi secret thật vào repo hoặc log.
 Profile `prod` còn yêu cầu `SERVICE_ADDRESS` và cấu hình database production.
+
+`AUDIT_SERVICE_TOKEN` là secret riêng cho luồng ghi audit nội bộ, tối thiểu 32
+byte UTF-8 và không được dùng lại JWT/application secret. Launcher không bắt
+buộc biến này để vẫn cho phép kiểm thử request thiếu secret; Auth từ chối ghi
+audit nếu secret server chưa cấu hình. Client nghiệp vụ gửi secret này cùng
+JWT gốc. Không ghi giá trị thật vào repo hoặc log.
+
+Có thể tạo secret ngẫu nhiên ngay trong PowerShell mà không in nó ra:
+
+```powershell
+$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$secretBytes = New-Object byte[] 48
+$random.GetBytes($secretBytes)
+$env:AUDIT_SERVICE_TOKEN = [Convert]::ToBase64String($secretBytes)
+$random.Dispose()
+```
 
 ## 2. Host whitelist và Consul address
 
@@ -177,7 +194,82 @@ Request được gửi tới `http://127.0.0.1:9000/api/stub/probe` qua Gateway 
 Profile route nằm tại `api-gateway\conf\application.stub.conf`; không có code
 Gateway riêng cho stub.
 
-## 6. Dừng
+## 6. Kiểm tra audit nội bộ
+
+Giữ stack chạy và trong cùng PowerShell process đã đặt các biến môi trường ở
+trên, đăng nhập qua Gateway, không in access token ra console, rồi gọi endpoint
+trực tiếp tới Auth (cổng `9001`). Endpoint `/internal/audit` không có route
+trong Gateway:
+
+```powershell
+$loginBody = @{
+  usernameOrEmail = "admin.demo"
+  password = $env:SEED_ADMIN_PASSWORD
+} | ConvertTo-Json -Compress
+$login = Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:9000/api/auth/login" `
+  -ContentType "application/json" -Body $loginBody
+$jwt = $login.accessToken
+if ([string]::IsNullOrWhiteSpace($jwt)) { throw "Login response did not contain accessToken." }
+Write-Output "LOGIN=200 accessToken received (value not printed)"
+
+$event = @{
+  actionCode = "AUDIT_RUNTIME_PROBE"
+  entityName = "AuditProbe"
+  entityId = 1
+  details = "manual runtime verification"
+} | ConvertTo-Json -Compress
+$headers = @{
+  Authorization = "Bearer $jwt"
+  "X-Audit-Service-Token" = $env:AUDIT_SERVICE_TOKEN
+  "X-Request-Id" = "audit-runtime-probe"
+}
+$written = Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:9001/internal/audit" `
+  -ContentType "application/json" -Headers $headers -Body $event
+Write-Output ("AUDIT_WRITE=200 auditLogId=" + $written.auditLogId)
+```
+
+The successful request writes one harmless `AUDIT_RUNTIME_PROBE` row to the
+local audit table. To confirm the server rejects a request without the service
+secret, omit only `X-Audit-Service-Token`; expect HTTP 401. With a wrong secret,
+expect 403. Both return `{ success, code, message, requestId }`:
+
+```powershell
+$missingSecretHeaders = @{ Authorization = "Bearer $jwt"; "X-Request-Id" = "audit-no-secret" }
+try {
+  Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:9001/internal/audit" `
+    -ContentType "application/json" -Headers $missingSecretHeaders -Body $event -UseBasicParsing
+  throw "Expected the request without service secret to be rejected."
+} catch {
+  $response = $_.Exception.Response
+  if (-not $response) { throw }
+  $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+  Write-Output ("MISSING_SECRET_HTTP=" + [int]$response.StatusCode)
+  Write-Output $reader.ReadToEnd()
+}
+```
+
+To confirm the endpoint cannot be reached through Gateway, send the same valid
+headers to `http://127.0.0.1:9000/internal/audit`; expect standard HTTP 404
+`ROUTE_NOT_FOUND`. The only configured path is direct service-to-service
+resolution through Consul.
+
+```powershell
+try {
+  Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:9000/internal/audit" `
+    -ContentType "application/json" -Headers $headers -Body $event -UseBasicParsing
+  throw "Expected Gateway to reject the unconfigured route."
+} catch {
+  $response = $_.Exception.Response
+  if (-not $response) { throw }
+  $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+  Write-Output ("GATEWAY_INTERNAL_AUDIT_HTTP=" + [int]$response.StatusCode)
+  Write-Output $reader.ReadToEnd()
+}
+```
+
+## 7. Dừng
 
 Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi động:
 

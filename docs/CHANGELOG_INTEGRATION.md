@@ -306,10 +306,11 @@ Giai đoạn 3.
   disabled when unset; it must be configured with a distinct value of at least
   32 bytes to enable internal writes. The example file contains only a
   placeholder, not a usable credential.
-- Verification: `auth-service` `sbt -batch test` — 74 JUnit 5 tests found,
-  74 successful. Unit coverage includes successful writes, missing/wrong
-  service credentials, missing JWT, body override rejection, and unauthorized
-  branches. Runtime calls with real local JWT/configuration remain outstanding.
+- Verification: `auth-service` `sbt -batch test` — 76 JUnit 5 tests found,
+  76 successful after adding the shared-client transport tests. Unit coverage
+  includes successful writes, missing/wrong service credentials, missing JWT,
+  body override rejection, and unauthorized branches. Runtime calls with real
+  local JWT/configuration remain outstanding.
 
 ## Giai đoạn 2 — Bước 5b: Catalog price audit
 
