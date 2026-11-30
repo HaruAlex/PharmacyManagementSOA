@@ -10,6 +10,7 @@ import repositories.InvoiceRepository;
 import clients.InventoryClient;
 import clients.InventoryClientException;
 import com.fasterxml.jackson.databind.JsonNode;
+import play.mvc.Http;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -59,6 +60,10 @@ public class InvoiceService {
     public Optional<Invoice> getInvoiceById(Long invoiceId) {
         return invoiceRepository.findById(invoiceId);
     }
+
+    public Optional<Invoice> getInvoiceById(Long invoiceId, Long branchScope) {
+        return invoiceRepository.findById(invoiceId, branchScope);
+    }
     
     /**
      * USE CASE 2: Lấy thông tin hóa đơn theo code
@@ -66,23 +71,36 @@ public class InvoiceService {
     public Optional<Invoice> getInvoiceByCode(String invoiceCode) {
         return invoiceRepository.findByCode(invoiceCode);
     }
+
+    public Optional<Invoice> getInvoiceByCode(String invoiceCode, Long branchScope) {
+        return invoiceRepository.findByCode(invoiceCode, branchScope);
+    }
     
     /**
      * USE CASE 3: Lấy lịch sử hóa đơn của customer
      */
     public List<Invoice> getInvoicesByCustomerId(Long customerId, int page, int pageSize) {
+        return getInvoicesByCustomerId(customerId, page, pageSize, null);
+    }
+
+    public List<Invoice> getInvoicesByCustomerId(Long customerId, int page, int pageSize, Long branchScope) {
         if (page < 1) page = 1;
         if (pageSize < 1 || pageSize > 100) pageSize = 20;
-        return invoiceRepository.findByCustomerId(customerId, page, pageSize);
+        return invoiceRepository.findByCustomerId(customerId, page, pageSize, branchScope);
     }
     
     /**
      * USE CASE 4: Lấy invoices theo status
      */
     public List<Invoice> getInvoicesByStatus(InvoiceStatus status, int page, int pageSize) {
+        return getInvoicesByStatus(status, page, pageSize, null);
+    }
+
+    public List<Invoice> getInvoicesByStatus(
+            InvoiceStatus status, int page, int pageSize, Long branchScope) {
         if (page < 1) page = 1;
         if (pageSize < 1 || pageSize > 100) pageSize = 20;
-        return invoiceRepository.findByStatus(status, page, pageSize);
+        return invoiceRepository.findByStatus(status, page, pageSize, branchScope);
     }
     
     /**
@@ -105,8 +123,8 @@ public class InvoiceService {
      * @param invoiceId: ID hóa đơn cần hủy
      * @return true nếu hủy thành công
      */
-    public boolean cancelInvoice(Long invoiceId) {
-        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId);
+    public boolean cancelInvoice(Long invoiceId, Long branchScope, Http.RequestHeader originalRequest) {
+        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId, branchScope);
         if (invoice.isEmpty()) {
             throw new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId);
         }
@@ -120,7 +138,8 @@ public class InvoiceService {
 
         if (inv.getStatus() == InvoiceStatus.COMPLETED) {
             try {
-                if (!inventoryClient.restoreStockByInvoiceId(inv.getBranchId(), invoiceId)) {
+                if (!inventoryClient.restoreStockByInvoiceId(
+                        inv.getBranchId(), invoiceId, originalRequest)) {
                     throw new RuntimeException("Inventory Service did not confirm stock restoration");
                 }
             } catch (Exception e) {
@@ -128,11 +147,12 @@ public class InvoiceService {
             }
         }
 
-        return invoiceRepository.cancel(invoiceId, inv.getStatus());
+        return invoiceRepository.cancel(invoiceId, inv.getStatus(), branchScope);
     }
 
-    public JsonNode deductInvoiceStock(Long invoiceId) {
-        Invoice invoice = invoiceRepository.findById(invoiceId)
+    public JsonNode deductInvoiceStock(
+            Long invoiceId, Long branchScope, Http.RequestHeader originalRequest) {
+        Invoice invoice = invoiceRepository.findById(invoiceId, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId));
         if (invoice.getStatus() == InvoiceStatus.CANCELLED
                 || invoice.getStatus() == InvoiceStatus.COMPLETED) {
@@ -146,8 +166,8 @@ public class InvoiceService {
         validateInvoiceDetails(invoiceId, details);
 
         if (invoice.getStatus() == InvoiceStatus.DRAFT
-                && !invoiceRepository.beginProcessing(invoiceId)) {
-            Invoice current = invoiceRepository.findById(invoiceId)
+                && !invoiceRepository.beginProcessing(invoiceId, branchScope)) {
+            Invoice current = invoiceRepository.findById(invoiceId, branchScope)
                     .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId));
             if (current.getStatus() != InvoiceStatus.PROCESSING) {
                 throw new IllegalArgumentException("Hóa đơn không thể bắt đầu xử lý tồn kho");
@@ -156,7 +176,7 @@ public class InvoiceService {
 
         try {
             JsonNode response = inventoryClient.deductInvoiceStock(
-                    invoiceId, invoice.getBranchId(), details);
+                    invoiceId, invoice.getBranchId(), details, originalRequest);
             JsonNode success = response.get("success");
             if (success == null || !success.isBoolean() || !success.booleanValue()) {
                 throw new IllegalStateException("Inventory Service returned an invalid deduction response");
@@ -164,8 +184,8 @@ public class InvoiceService {
 
             List<InvoiceDetailLot> allocations = parseAllocations(response, invoiceId, details);
             invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, allocations);
-            if (!invoiceRepository.completeProcessing(invoiceId)) {
-                Invoice current = invoiceRepository.findById(invoiceId)
+            if (!invoiceRepository.completeProcessing(invoiceId, branchScope)) {
+                Invoice current = invoiceRepository.findById(invoiceId, branchScope)
                         .orElseThrow(() -> new IllegalStateException("Invoice disappeared during processing"));
                 if (current.getStatus() != InvoiceStatus.COMPLETED) {
                     throw new IllegalStateException("Could not mark invoice as completed after stock deduction");
@@ -174,7 +194,7 @@ public class InvoiceService {
             return response;
         } catch (InventoryClientException e) {
             if (e.getStatusCode() == 409 && isInsufficientStock(e.getResponseBody())) {
-                invoiceRepository.returnToDraft(invoiceId);
+                invoiceRepository.returnToDraft(invoiceId, branchScope);
             }
             throw e;
         } catch (Exception e) {
@@ -279,8 +299,8 @@ public class InvoiceService {
      * USE CASE 8: Kiểm tra invoice có thể hủy không
      * - Chỉ hủy được nếu Status != CANCELLED
      */
-    public boolean canCancelInvoice(Long invoiceId) {
-        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId);
+    public boolean canCancelInvoice(Long invoiceId, Long branchScope) {
+        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId, branchScope);
         if (invoice.isEmpty()) {
             return false;
         }
@@ -292,8 +312,8 @@ public class InvoiceService {
      * USE CASE 9: Kiểm tra invoice có thể trả hàng không
      * - Chỉ trả được nếu Status = COMPLETED (hóa đơn hoàn tất)
      */
-    public boolean canReturnInvoice(Long invoiceId) {
-        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId);
+    public boolean canReturnInvoice(Long invoiceId, Long branchScope) {
+        Optional<Invoice> invoice = invoiceRepository.findById(invoiceId, branchScope);
         if (invoice.isEmpty()) {
             return false;
         }

@@ -11,6 +11,9 @@ import play.libs.Json;
 import models.Shift;
 import models.Shift.ShiftStatus;
 import services.ShiftService;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
@@ -59,20 +62,22 @@ public class SalesShiftController extends Controller {
      */
     public Result openShift(Http.Request request) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            long userId = context.userId();
             JsonNode body = request.body().asJson();
             
             if (body == null) {
                 return badRequest(errorJson("INVALID_REQUEST", "Request body không được null"));
             }
-            
-            Long userId = body.has("userId") ? body.get("userId").asLong() : null;
-            Long branchId = body.has("branchId") ? body.get("branchId").asLong() : null;
+            SalesBranchSupport.verifyBodyBranch(body, branchId);
+            SalesBranchSupport.verifyBodyActor(body, "userId", userId);
             BigDecimal openingCash = body.has("openingCash") ? 
                 new BigDecimal(body.get("openingCash").asText()) : null;
             
-            if (userId == null || branchId == null || openingCash == null) {
-                return badRequest(errorJson("MISSING_FIELD", 
-                    "Missing userId, branchId, hoặc openingCash"));
+            if (openingCash == null) {
+                return badRequest(errorJson("MISSING_FIELD", "Missing openingCash"));
             }
             
             // Mở ca
@@ -83,6 +88,8 @@ public class SalesShiftController extends Controller {
             
             return created(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorJson("INVALID_INPUT", e.getMessage()));
         } catch (IllegalStateException e) {
@@ -101,11 +108,15 @@ public class SalesShiftController extends Controller {
      */
     public Result closeShift(Http.Request request, Long shiftId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode body = request.body().asJson();
             
             if (body == null) {
                 return badRequest(errorJson("INVALID_REQUEST", "Request body không được null"));
             }
+            SalesBranchSupport.verifyBodyBranch(body, branchId);
             
             BigDecimal actualClosingCash = body.has("actualClosingCash") ? 
                 new BigDecimal(body.get("actualClosingCash").asText()) : null;
@@ -113,9 +124,17 @@ public class SalesShiftController extends Controller {
             if (actualClosingCash == null) {
                 return badRequest(errorJson("MISSING_FIELD", "Missing actualClosingCash"));
             }
+            if ("SP".equals(context.role())) {
+                Shift existing = shiftService.getShiftById(shiftId, branchId)
+                        .orElseThrow(() -> new IllegalArgumentException("Shift not found"));
+                if (existing.getUserId() != context.userId()) {
+                    throw new BranchContextException(
+                            Http.Status.FORBIDDEN, "FORBIDDEN", "A salesperson can only close their own shift");
+                }
+            }
             
             // Chốt ca
-            Shift shift = shiftService.closeShift(shiftId, actualClosingCash);
+            Shift shift = shiftService.closeShift(shiftId, actualClosingCash, branchId);
             
             // Tính chênh lệch
             BigDecimal cashDifference = shift.calculateCashDifference();
@@ -125,6 +144,8 @@ public class SalesShiftController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorJson("INVALID_INPUT", e.getMessage()));
         } catch (IllegalStateException e) {
@@ -141,16 +162,10 @@ public class SalesShiftController extends Controller {
      */
     public Result getCurrentShift(Http.Request request) {
         try {
-            String userIdStr = request.header("X-User-Id").orElse(null);
-            String branchIdStr = request.header("X-Branch-Id").orElse(null);
-            
-            if (userIdStr == null || branchIdStr == null) {
-                return badRequest(errorJson("MISSING_HEADER", 
-                    "Missing X-User-Id hoặc X-Branch-Id header"));
-            }
-            
-            Long userId = Long.parseLong(userIdStr);
-            Long branchId = Long.parseLong(branchIdStr);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long userId = context.userId();
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             
             Optional<Shift> shiftOpt = shiftService.getCurrentShift(userId, branchId);
             
@@ -163,9 +178,8 @@ public class SalesShiftController extends Controller {
             
             return ok(response);
             
-        } catch (NumberFormatException e) {
-            return badRequest(errorJson("INVALID_HEADER", 
-                "X-User-Id hoặc X-Branch-Id không phải số"));
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", 
                 "Lỗi lấy ca hiện tại: " + e.getMessage()));
@@ -179,7 +193,10 @@ public class SalesShiftController extends Controller {
      */
     public Result getShift(Http.Request request, Long shiftId) {
         try {
-            Optional<Shift> shiftOpt = shiftService.getShiftById(shiftId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<Shift> shiftOpt = shiftService.getShiftById(
+                    shiftId, SalesBranchSupport.readScope(request));
             
             if (!shiftOpt.isPresent()) {
                 return notFound(errorJson("NOT_FOUND", 
@@ -187,10 +204,15 @@ public class SalesShiftController extends Controller {
             }
             
             Shift shift = shiftOpt.get();
+            if ("SP".equals(context.role()) && shift.getUserId() != context.userId()) {
+                return notFound(errorJson("NOT_FOUND", "Shift ID " + shiftId + " không tìm thấy"));
+            }
             ObjectNode response = buildShiftJson(shift);
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", 
                 "Lỗi lấy shift: " + e.getMessage()));
@@ -204,7 +226,10 @@ public class SalesShiftController extends Controller {
      */
     public Result getCashDifference(Http.Request request, Long shiftId) {
         try {
-            Optional<Shift> shiftOpt = shiftService.getShiftById(shiftId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<Shift> shiftOpt = shiftService.getShiftById(
+                    shiftId, SalesBranchSupport.readScope(request));
             
             if (!shiftOpt.isPresent()) {
                 return notFound(errorJson("NOT_FOUND", 
@@ -212,6 +237,9 @@ public class SalesShiftController extends Controller {
             }
             
             Shift shift = shiftOpt.get();
+            if ("SP".equals(context.role()) && shift.getUserId() != context.userId()) {
+                return notFound(errorJson("NOT_FOUND", "Shift ID " + shiftId + " không tìm thấy"));
+            }
             
             if (shift.getStatus() != ShiftStatus.CLOSED) {
                 return status(422, errorJson("NOT_CLOSED", 
@@ -228,6 +256,8 @@ public class SalesShiftController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", 
                 "Lỗi tính chênh lệch: " + e.getMessage()));
@@ -241,6 +271,13 @@ public class SalesShiftController extends Controller {
      */
     public Result getUserShiftHistory(Http.Request request, Long userId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            if ("SP".equals(context.role()) && context.userId() != userId) {
+                throw new BranchContextException(
+                        Http.Status.FORBIDDEN, "USER_FORBIDDEN", "A salesperson can only view their own shifts");
+            }
+            Long branchScope = SalesBranchSupport.readScope(request);
             String pageStr = request.queryString().getOrDefault("page", new String[]{"1"})[0];
             String sizeStr = request.queryString().getOrDefault("size", new String[]{"20"})[0];
             
@@ -252,7 +289,7 @@ public class SalesShiftController extends Controller {
                     "page và size phải >= 1"));
             }
             
-            List<Shift> shifts = shiftService.getUserShiftHistory(userId, page, pageSize);
+            List<Shift> shifts = shiftService.getUserShiftHistory(userId, page, pageSize, branchScope);
             
             ArrayNode itemsArray = Json.mapper().createArrayNode();
             for (Shift shift : shifts) {
@@ -267,6 +304,8 @@ public class SalesShiftController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (NumberFormatException e) {
             return badRequest(errorJson("INVALID_PARAM", 
                 "page hoặc size không phải số"));
@@ -283,6 +322,9 @@ public class SalesShiftController extends Controller {
      */
     public Result getOpenShiftsByBranch(Http.Request request, Long branchId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             List<Shift> shifts = shiftService.getOpenShiftsByBranch(branchId);
             
             ArrayNode itemsArray = Json.mapper().createArrayNode();
@@ -292,6 +334,8 @@ public class SalesShiftController extends Controller {
             
             return ok(itemsArray);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", 
                 "Lỗi lấy shifts mở: " + e.getMessage()));
@@ -305,6 +349,9 @@ public class SalesShiftController extends Controller {
      */
     public Result getShiftsByBranchAndDate(Http.Request request, Long branchId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             String dateStr = request.queryString().getOrDefault("date", new String[]{null})[0];
             
             if (dateStr == null) {
@@ -322,6 +369,8 @@ public class SalesShiftController extends Controller {
             
             return ok(itemsArray);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorJson("INVALID_DATE", 
                 "Date format không hợp lệ (YYYY-MM-DD)"));

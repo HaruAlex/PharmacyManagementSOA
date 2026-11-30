@@ -6,6 +6,9 @@ import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
 import services.SalesReturnService;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.util.*;
@@ -58,16 +61,21 @@ public class SalesReturnController extends Controller {
      */
     public Result createSalesReturn(Http.Request request) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
             
             if (json == null) {
                 return badRequest("{\"error\": \"Invalid JSON\"}");
             }
+            SalesBranchSupport.verifyBodyBranch(json, branchId);
             
             // Parse request
             String returnCode = json.has("returnCode") ? json.get("returnCode").asText() : null;
             Long invoiceId = json.has("invoiceId") ? json.get("invoiceId").asLong() : null;
-            Long createdBy = json.has("createdBy") ? json.get("createdBy").asLong() : null;
+            long createdBy = context.userId();
+            SalesBranchSupport.verifyBodyActor(json, "createdBy", createdBy);
             String returnReasonCode = json.has("returnReasonCode") ? json.get("returnReasonCode").asText() : null;
             String note = json.has("note") ? json.get("note").asText() : null;
             
@@ -80,10 +88,12 @@ public class SalesReturnController extends Controller {
             salesReturn.setNote(note);
             
             // Create via service
-            SalesReturn created = salesReturnService.createSalesReturn(salesReturn);
+            SalesReturn created = salesReturnService.createSalesReturn(salesReturn, branchId);
             
             return created(toJson(created)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -98,7 +108,10 @@ public class SalesReturnController extends Controller {
      */
     public Result getSalesReturn(Http.Request request, Long id) {
         try {
-            Optional<SalesReturn> salesReturn = salesReturnService.getSalesReturnById(id);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<SalesReturn> salesReturn = salesReturnService.getSalesReturnById(
+                    id, SalesBranchSupport.readScope(request));
             
             if (!salesReturn.isPresent()) {
                 return notFound("{\"error\": \"SalesReturn not found\"}");
@@ -106,6 +119,8 @@ public class SalesReturnController extends Controller {
             
             return ok(toJson(salesReturn.get())).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -118,7 +133,10 @@ public class SalesReturnController extends Controller {
      */
     public Result getSalesReturnByCode(Http.Request request, String code) {
         try {
-            Optional<SalesReturn> salesReturn = salesReturnService.getSalesReturnByCode(code);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<SalesReturn> salesReturn = salesReturnService.getSalesReturnByCode(
+                    code, SalesBranchSupport.readScope(request));
             
             if (!salesReturn.isPresent()) {
                 return notFound("{\"error\": \"SalesReturn not found with code: " + code + "\"}");
@@ -126,6 +144,8 @@ public class SalesReturnController extends Controller {
             
             return ok(toJson(salesReturn.get())).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -138,10 +158,15 @@ public class SalesReturnController extends Controller {
      */
     public Result approveSalesReturn(Http.Request request, Long id) {
         try {
-            SalesReturn approved = salesReturnService.approveSalesReturn(id);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            SalesReturn approved = salesReturnService.approveSalesReturn(
+                    id, SalesBranchSupport.requireWriteBranch(request));
             
             return ok(toJson(approved)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (IllegalStateException e) {
@@ -158,15 +183,21 @@ public class SalesReturnController extends Controller {
      */
     public Result cancelSalesReturn(Http.Request request, Long id) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
+            SalesBranchSupport.verifyBodyBranch(json, branchId);
             String cancelReason = (json != null && json.has("cancelReason")) 
                 ? json.get("cancelReason").asText() 
                 : "Hủy theo yêu cầu";
             
-            SalesReturn cancelled = salesReturnService.cancelSalesReturn(id, cancelReason);
+            SalesReturn cancelled = salesReturnService.cancelSalesReturn(id, cancelReason, branchId);
             
             return ok(toJson(cancelled)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (IllegalStateException e) {
@@ -183,7 +214,10 @@ public class SalesReturnController extends Controller {
      */
     public Result deleteSalesReturn(Http.Request request, Long id) {
         try {
-            boolean deleted = salesReturnService.deleteSalesReturn(id);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            boolean deleted = salesReturnService.deleteSalesReturn(
+                    id, SalesBranchSupport.requireWriteBranch(request));
             
             if (!deleted) {
                 return notFound("{\"error\": \"SalesReturn not found\"}");
@@ -191,6 +225,8 @@ public class SalesReturnController extends Controller {
             
             return noContent();
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (IllegalStateException e) {
@@ -207,10 +243,15 @@ public class SalesReturnController extends Controller {
      */
     public Result getSalesReturnsByInvoiceId(Http.Request request, Long invoiceId) {
         try {
-            List<SalesReturn> salesReturns = salesReturnService.getSalesReturnsByInvoiceId(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            List<SalesReturn> salesReturns = salesReturnService.getSalesReturnsByInvoiceId(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             return ok(toJsonArray(salesReturns)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -223,10 +264,19 @@ public class SalesReturnController extends Controller {
      */
     public Result getSalesReturnsByUserId(Http.Request request, Long userId) {
         try {
-            List<SalesReturn> salesReturns = salesReturnService.getSalesReturnsByUserId(userId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            if ("SP".equals(context.role()) && context.userId() != userId) {
+                throw new BranchContextException(
+                        Http.Status.FORBIDDEN, "USER_FORBIDDEN", "A salesperson can only view their own returns");
+            }
+            List<SalesReturn> salesReturns = salesReturnService.getSalesReturnsByUserId(
+                    userId, SalesBranchSupport.readScope(request));
             
             return ok(toJsonArray(salesReturns)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -239,10 +289,15 @@ public class SalesReturnController extends Controller {
      */
     public Result getDraftSalesReturns(Http.Request request) {
         try {
-            List<SalesReturn> draftReturns = salesReturnService.getDraftSalesReturns();
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            List<SalesReturn> draftReturns = salesReturnService.getDraftSalesReturns(
+                    SalesBranchSupport.readScope(request));
             
             return ok(toJsonArray(draftReturns)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -255,11 +310,16 @@ public class SalesReturnController extends Controller {
      */
     public Result getSalesReturnCount(Http.Request request, Long invoiceId) {
         try {
-            int count = salesReturnService.getSalesReturnCountByInvoiceId(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            int count = salesReturnService.getSalesReturnCountByInvoiceId(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             String json = "{\"invoiceId\": " + invoiceId + ", \"count\": " + count + "}";
             return ok(json).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {

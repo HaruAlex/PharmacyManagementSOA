@@ -42,12 +42,20 @@ public class ShiftRepository {
      * Lấy shift theo ID
      */
     public Optional<Shift> findById(Long shiftId) {
+        return findById(shiftId, null);
+    }
+
+    public Optional<Shift> findById(Long shiftId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "SELECT ShiftId, BranchId, UserId, OpenedAt, ClosedAt, " +
-                         "OpeningCash, ActualClosingCash, Status FROM sales.Shifts WHERE ShiftId = ?";
+                         "OpeningCash, ActualClosingCash, Status FROM sales.Shifts WHERE ShiftId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?");
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, shiftId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 try (var rs = stmt.executeQuery()) {
                     if (rs.next()) {
                         return Optional.of(mapRowToShift(rs));
@@ -86,18 +94,28 @@ public class ShiftRepository {
      * Sắp xếp theo OpenedAt DESC (mới nhất trước)
      */
     public List<Shift> findByUserId(Long userId, int page, int pageSize) {
+        return findByUserId(userId, page, pageSize, null);
+    }
+
+    public List<Shift> findByUserId(Long userId, int page, int pageSize, Long branchScope) {
         return db.withConnection(conn -> {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT ShiftId, BranchId, UserId, OpenedAt, ClosedAt, " +
                          "OpeningCash, ActualClosingCash, Status FROM sales.Shifts " +
-                         "WHERE UserId = ? ORDER BY OpenedAt DESC " +
+                         "WHERE UserId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?") +
+                         " ORDER BY OpenedAt DESC " +
                          "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
             
             List<Shift> shifts = new java.util.ArrayList<>();
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, userId);
-                stmt.setInt(2, offset);
-                stmt.setInt(3, pageSize);
+                int index = 2;
+                if (branchScope != null) {
+                    stmt.setLong(index++, branchScope);
+                }
+                stmt.setInt(index++, offset);
+                stmt.setInt(index, pageSize);
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         shifts.add(mapRowToShift(rs));
@@ -167,15 +185,23 @@ public class ShiftRepository {
      * UPDATE: ClosedAt, ActualClosingCash, Status
      */
     public boolean update(Shift shift) {
+        return update(shift, null);
+    }
+
+    public boolean update(Shift shift, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Shifts SET ClosedAt = ?, " +
-                         "ActualClosingCash = ?, Status = ? WHERE ShiftId = ?";
+                         "ActualClosingCash = ?, Status = ? WHERE ShiftId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?");
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setObject(1, shift.getClosedAt());
                 stmt.setBigDecimal(2, shift.getActualClosingCash());
                 stmt.setString(3, shift.getStatus().name());
                 stmt.setLong(4, shift.getShiftId());
+                if (branchScope != null) {
+                    stmt.setLong(5, branchScope);
+                }
                 
                 int rowsAffected = stmt.executeUpdate();
                 return rowsAffected > 0;

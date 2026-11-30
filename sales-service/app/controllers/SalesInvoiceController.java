@@ -10,6 +10,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import play.libs.Json;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.time.LocalDate;
@@ -52,7 +55,10 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoiceById(Http.Request request, Long invoiceId) {
         try {
-            Optional<Invoice> invoice = invoiceService.getInvoiceById(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<Invoice> invoice = invoiceService.getInvoiceById(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             if (invoice.isEmpty()) {
                 return notFound(errorResponse("Hóa đơn không tồn tại"));
@@ -60,6 +66,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(invoiceToJson(invoice.get()));
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -71,7 +79,10 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoiceByCode(Http.Request request, String code) {
         try {
-            Optional<Invoice> invoice = invoiceService.getInvoiceByCode(code);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<Invoice> invoice = invoiceService.getInvoiceByCode(
+                    code, SalesBranchSupport.readScope(request));
             
             if (invoice.isEmpty()) {
                 return notFound(errorResponse("Hóa đơn không tồn tại"));
@@ -79,6 +90,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(invoiceToJson(invoice.get()));
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -90,6 +103,9 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoicesByCustomerId(Http.Request request, Long customerId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
             int page = 1;
             int pageSize = 20;
             
@@ -103,7 +119,8 @@ public class SalesInvoiceController extends Controller {
                 pageSize = Integer.parseInt(pageSizeStr);
             }
             
-            List<Invoice> invoices = invoiceService.getInvoicesByCustomerId(customerId, page, pageSize);
+            List<Invoice> invoices = invoiceService.getInvoicesByCustomerId(
+                    customerId, page, pageSize, branchScope);
             
             ArrayNode invoiceArray = Json.newArray();
             for (Invoice inv : invoices) {
@@ -120,6 +137,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -131,6 +150,9 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoicesByStatus(Http.Request request, String status) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
             int page = 1;
             int pageSize = 20;
             
@@ -145,7 +167,8 @@ public class SalesInvoiceController extends Controller {
             }
             
             InvoiceStatus invoiceStatus = InvoiceStatus.valueOf(status.toUpperCase());
-            List<Invoice> invoices = invoiceService.getInvoicesByStatus(invoiceStatus, page, pageSize);
+            List<Invoice> invoices = invoiceService.getInvoicesByStatus(
+                    invoiceStatus, page, pageSize, branchScope);
             
             ArrayNode invoiceArray = Json.newArray();
             for (Invoice inv : invoices) {
@@ -162,6 +185,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorResponse("Status không hợp lệ: " + status));
         } catch (Exception e) {
@@ -176,6 +201,9 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoicesByBranchAndDate(Http.Request request, Long branchId, String date) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate localDate = LocalDate.parse(date);
             List<Invoice> invoices = invoiceService.getInvoicesByBranchAndDate(branchId, localDate);
             
@@ -193,6 +221,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -214,13 +244,17 @@ public class SalesInvoiceController extends Controller {
      */
     public Result cancelInvoice(Http.Request request, Long invoiceId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            SalesBranchSupport.verifyBodyBranch(request.body().asJson(), branchId);
             // Kiểm tra xem có thể hủy không
-            if (!invoiceService.canCancelInvoice(invoiceId)) {
+            if (!invoiceService.canCancelInvoice(invoiceId, branchId)) {
                 return badRequest(errorResponse("Hóa đơn không thể hủy (đã hủy rồi)"));
             }
             
             // Hủy hóa đơn (gọi Inventory API hoàn trả tồn kho)
-            boolean cancelled = invoiceService.cancelInvoice(invoiceId);
+            boolean cancelled = invoiceService.cancelInvoice(invoiceId, branchId, request);
             
             if (cancelled) {
                 ObjectNode response = Json.newObject();
@@ -233,6 +267,8 @@ public class SalesInvoiceController extends Controller {
                 return internalServerError(errorResponse("Hủy hóa đơn thất bại"));
             }
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorResponse(e.getMessage()));
         } catch (RuntimeException e) {
@@ -248,7 +284,10 @@ public class SalesInvoiceController extends Controller {
      */
     public Result canCancelInvoice(Http.Request request, Long invoiceId) {
         try {
-            boolean canCancel = invoiceService.canCancelInvoice(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            boolean canCancel = invoiceService.canCancelInvoice(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             ObjectNode response = Json.newObject();
             response.put("success", true);
@@ -257,6 +296,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -268,7 +309,10 @@ public class SalesInvoiceController extends Controller {
      */
     public Result canReturnInvoice(Http.Request request, Long invoiceId) {
         try {
-            boolean canReturn = invoiceService.canReturnInvoice(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            boolean canReturn = invoiceService.canReturnInvoice(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             ObjectNode response = Json.newObject();
             response.put("success", true);
@@ -277,6 +321,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -289,6 +335,9 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getTotalRevenueByDate(Http.Request request, Long branchId, String date) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate localDate = LocalDate.parse(date);
             BigDecimal revenue = invoiceService.getTotalRevenueByDate(branchId, localDate);
             
@@ -300,6 +349,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -311,6 +362,9 @@ public class SalesInvoiceController extends Controller {
      */
     public Result getInvoicesByStatusPaginated(Http.Request request, String status) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
             int page = 1;
             int pageSize = 20;
             
@@ -325,7 +379,8 @@ public class SalesInvoiceController extends Controller {
             }
             
             InvoiceStatus invoiceStatus = InvoiceStatus.valueOf(status.toUpperCase());
-            List<Invoice> invoices = invoiceService.getInvoicesByStatus(invoiceStatus, page, pageSize);
+            List<Invoice> invoices = invoiceService.getInvoicesByStatus(
+                    invoiceStatus, page, pageSize, branchScope);
             
             ArrayNode invoiceArray = Json.newArray();
             for (Invoice inv : invoices) {
@@ -342,6 +397,8 @@ public class SalesInvoiceController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
@@ -371,21 +428,21 @@ public class SalesInvoiceController extends Controller {
      */
     public Result createInvoice(Http.Request request) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
             JsonNode body = request.body().asJson();
             
             if (body == null) {
                 return badRequest(errorResponse("Request body không được null"));
             }
             
-            Long branchId = body.has("branchId") ? body.get("branchId").asLong() : null;
-            Long userId = body.has("userId") ? body.get("userId").asLong() : null;
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            SalesBranchSupport.verifyBodyBranch(body, branchId);
+            long userId = context.userId();
+            SalesBranchSupport.verifyBodyActor(body, "userId", userId);
             Long shiftId = body.has("shiftId") && !body.get("shiftId").isNull() ? body.get("shiftId").asLong() : null;
             Long customerId = body.has("customerId") && !body.get("customerId").isNull() ? body.get("customerId").asLong() : null;
             Long prescriptionId = body.has("prescriptionId") && !body.get("prescriptionId").isNull() ? body.get("prescriptionId").asLong() : null;
-            
-            if (branchId == null || userId == null) {
-                return badRequest(errorResponse("BranchId và UserId là bắt buộc"));
-            }
             
             // Tạo hóa đơn
             Invoice invoice = invoiceService.createInvoice(branchId, userId, shiftId, customerId, prescriptionId);
@@ -401,6 +458,8 @@ public class SalesInvoiceController extends Controller {
             
             return created(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorResponse(e.getMessage()));
         } catch (Exception e) {

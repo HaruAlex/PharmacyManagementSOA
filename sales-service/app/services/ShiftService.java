@@ -98,6 +98,10 @@ public class ShiftService {
      * @throws IllegalStateException nếu shift không ở trạng thái OPEN
      */
     public Shift closeShift(Long shiftId, BigDecimal actualClosingCash) {
+        return closeShift(shiftId, actualClosingCash, null);
+    }
+
+    public Shift closeShift(Long shiftId, BigDecimal actualClosingCash, Long branchScope) {
         if (shiftId == null) {
             throw new IllegalArgumentException("ShiftId không được null");
         }
@@ -106,7 +110,7 @@ public class ShiftService {
         }
         
         // Lấy shift hiện tại
-        Shift shift = shiftRepository.findById(shiftId)
+        Shift shift = shiftRepository.findById(shiftId, branchScope)
             .orElseThrow(() -> new IllegalArgumentException("Shift ID " + shiftId + " không tìm thấy"));
         
         // Kiểm tra trạng thái
@@ -120,7 +124,7 @@ public class ShiftService {
         shift.setStatus(ShiftStatus.CLOSED);
         
         // Lưu vào database
-        boolean updated = shiftRepository.update(shift);
+        boolean updated = shiftRepository.update(shift, branchScope);
         if (!updated) {
             throw new RuntimeException("Cập nhật shift ID " + shiftId + " thất bại");
         }
@@ -132,10 +136,14 @@ public class ShiftService {
      * Lấy shift theo ID
      */
     public Optional<Shift> getShiftById(Long shiftId) {
+        return getShiftById(shiftId, null);
+    }
+
+    public Optional<Shift> getShiftById(Long shiftId, Long branchScope) {
         if (shiftId == null) {
             throw new IllegalArgumentException("ShiftId không được null");
         }
-        return shiftRepository.findById(shiftId);
+        return shiftRepository.findById(shiftId, branchScope);
     }
     
     /**
@@ -153,6 +161,10 @@ public class ShiftService {
      * Lấy lịch sử shifts của user (phân trang)
      */
     public List<Shift> getUserShiftHistory(Long userId, int page, int pageSize) {
+        return getUserShiftHistory(userId, page, pageSize, null);
+    }
+
+    public List<Shift> getUserShiftHistory(Long userId, int page, int pageSize, Long branchScope) {
         if (userId == null) {
             throw new IllegalArgumentException("UserId không được null");
         }
@@ -160,7 +172,7 @@ public class ShiftService {
             throw new IllegalArgumentException("Page và pageSize phải >= 1");
         }
         
-        return shiftRepository.findByUserId(userId, page, pageSize);
+        return shiftRepository.findByUserId(userId, page, pageSize, branchScope);
     }
     
     /**

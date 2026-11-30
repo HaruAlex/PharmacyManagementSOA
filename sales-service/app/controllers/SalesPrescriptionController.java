@@ -7,6 +7,9 @@ import play.mvc.Http;
 import play.mvc.Result;
 import services.PrescriptionService;
 import clients.InventoryClient;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.time.LocalDate;
@@ -55,6 +58,8 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result createPrescription(Http.Request request) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
             JsonNode json = request.body().asJson();
             
             if (json == null) {
@@ -68,7 +73,8 @@ public class SalesPrescriptionController extends Controller {
             String facilityName = json.has("facilityName") ? json.get("facilityName").asText() : null;
             String prescriptionDateStr = json.has("prescriptionDate") ? json.get("prescriptionDate").asText() : null;
             String notes = json.has("notes") ? json.get("notes").asText() : null;
-            Long createdBy = json.has("createdBy") ? json.get("createdBy").asLong() : null;
+            long createdBy = context.userId();
+            SalesBranchSupport.verifyBodyActor(json, "createdBy", createdBy);
             
             // Create Prescription
             Prescription prescription = new Prescription();
@@ -89,6 +95,8 @@ public class SalesPrescriptionController extends Controller {
             
             return created(toJson(created)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -103,6 +111,7 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result getPrescription(Http.Request request, Long id) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             Optional<Prescription> prescription = prescriptionService.getPrescriptionById(id);
             
             if (!prescription.isPresent()) {
@@ -111,6 +120,8 @@ public class SalesPrescriptionController extends Controller {
             
             return ok(toJson(prescription.get())).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -123,6 +134,7 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result getPrescriptionByCode(Http.Request request, String code) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             Optional<Prescription> prescription = prescriptionService.getPrescriptionByCode(code);
             
             if (!prescription.isPresent()) {
@@ -131,6 +143,8 @@ public class SalesPrescriptionController extends Controller {
             
             return ok(toJson(prescription.get())).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -143,10 +157,13 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result getPrescriptionsByCustomerId(Http.Request request, Long customerId) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             List<Prescription> prescriptions = prescriptionService.getPrescriptionsByCustomerId(customerId);
             
             return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -159,11 +176,14 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result getPrescriptionsByDate(Http.Request request, String date) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             LocalDate prescriptionDate = LocalDate.parse(date);
             List<Prescription> prescriptions = prescriptionService.getPrescriptionsByDate(prescriptionDate);
             
             return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -176,6 +196,7 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result deletePrescription(Http.Request request, Long id) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             boolean deleted = prescriptionService.deletePrescription(id);
             
             if (!deleted) {
@@ -184,6 +205,8 @@ public class SalesPrescriptionController extends Controller {
             
             return noContent();
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -198,11 +221,14 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result getPrescriptionCount(Http.Request request, Long customerId) {
         try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
             int count = prescriptionService.getPrescriptionCountByCustomerId(customerId);
             
             String json = "{\"customerId\": " + customerId + ", \"count\": " + count + "}";
             return ok(json).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -218,6 +244,9 @@ public class SalesPrescriptionController extends Controller {
      */
     public Result deductStockByFefo(Http.Request request, Long prescriptionId) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long selectedBranchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
             
             if (json == null) {
@@ -228,7 +257,8 @@ public class SalesPrescriptionController extends Controller {
             java.math.BigDecimal quantity = json.has("quantity") 
                 ? java.math.BigDecimal.valueOf(json.get("quantity").asDouble()) 
                 : null;
-            Long branchId = json.has("branchId") ? json.get("branchId").asLong() : null;
+            SalesBranchSupport.verifyBodyBranch(json, selectedBranchId);
+            Long branchId = selectedBranchId;
             
             if (drugId == null || quantity == null || branchId == null) {
                 return badRequest("{\"error\": \"Missing required fields: drugId, quantity, branchId\"}");
@@ -256,6 +286,8 @@ public class SalesPrescriptionController extends Controller {
                 return badRequest("{\"error\": \"Failed to deduct stock\"}");
             }
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {

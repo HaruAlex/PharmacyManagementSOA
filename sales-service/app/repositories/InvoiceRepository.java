@@ -41,14 +41,22 @@ public class InvoiceRepository {
      * Lấy invoice theo ID
      */
     public Optional<Invoice> findById(Long invoiceId) {
+        return findById(invoiceId, null);
+    }
+
+    public Optional<Invoice> findById(Long invoiceId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE InvoiceId = ?";
+                         "FROM sales.Invoices WHERE InvoiceId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?");
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 try (var rs = stmt.executeQuery()) {
                     if (rs.next()) {
                         return Optional.of(mapRowToInvoice(rs));
@@ -63,14 +71,22 @@ public class InvoiceRepository {
      * Lấy invoice theo code (unique)
      */
     public Optional<Invoice> findByCode(String invoiceCode) {
+        return findByCode(invoiceCode, null);
+    }
+
+    public Optional<Invoice> findByCode(String invoiceCode, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE InvoiceCode = ?";
+                         "FROM sales.Invoices WHERE InvoiceCode = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?");
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, invoiceCode);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 try (var rs = stmt.executeQuery()) {
                     if (rs.next()) {
                         return Optional.of(mapRowToInvoice(rs));
@@ -85,20 +101,29 @@ public class InvoiceRepository {
      * Lấy invoices của customer
      */
     public List<Invoice> findByCustomerId(Long customerId, int page, int pageSize) {
+        return findByCustomerId(customerId, page, pageSize, null);
+    }
+
+    public List<Invoice> findByCustomerId(Long customerId, int page, int pageSize, Long branchScope) {
         return db.withConnection(conn -> {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE CustomerId = ? " +
-                         "ORDER BY InvoiceDate DESC " +
+                         "FROM sales.Invoices WHERE CustomerId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?") +
+                         " ORDER BY InvoiceDate DESC " +
                          "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
             
             List<Invoice> invoices = new java.util.ArrayList<>();
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, customerId);
-                stmt.setInt(2, offset);
-                stmt.setInt(3, pageSize);
+                int index = 2;
+                if (branchScope != null) {
+                    stmt.setLong(index++, branchScope);
+                }
+                stmt.setInt(index++, offset);
+                stmt.setInt(index, pageSize);
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         invoices.add(mapRowToInvoice(rs));
@@ -113,20 +138,29 @@ public class InvoiceRepository {
      * Lấy invoices theo status
      */
     public List<Invoice> findByStatus(InvoiceStatus status, int page, int pageSize) {
+        return findByStatus(status, page, pageSize, null);
+    }
+
+    public List<Invoice> findByStatus(InvoiceStatus status, int page, int pageSize, Long branchScope) {
         return db.withConnection(conn -> {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE Status = ? " +
-                         "ORDER BY InvoiceDate DESC " +
+                         "FROM sales.Invoices WHERE Status = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?") +
+                         " ORDER BY InvoiceDate DESC " +
                          "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
             
             List<Invoice> invoices = new java.util.ArrayList<>();
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, status.name());
-                stmt.setInt(2, offset);
-                stmt.setInt(3, pageSize);
+                int index = 2;
+                if (branchScope != null) {
+                    stmt.setLong(index++, branchScope);
+                }
+                stmt.setInt(index++, offset);
+                stmt.setInt(index, pageSize);
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         invoices.add(mapRowToInvoice(rs));
@@ -166,17 +200,25 @@ public class InvoiceRepository {
      * Lấy invoices theo user và ngày
      */
     public List<Invoice> findByUserAndDate(Long userId, LocalDate date) {
+        return findByUserAndDate(userId, date, null);
+    }
+
+    public List<Invoice> findByUserAndDate(Long userId, LocalDate date, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE UserId = ? AND CAST(InvoiceDate AS DATE) = ? " +
-                         "ORDER BY InvoiceDate DESC";
+                         "FROM sales.Invoices WHERE UserId = ? AND CAST(InvoiceDate AS DATE) = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?") +
+                         " ORDER BY InvoiceDate DESC";
             
             List<Invoice> invoices = new java.util.ArrayList<>();
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, userId);
                 stmt.setDate(2, java.sql.Date.valueOf(date));
+                if (branchScope != null) {
+                    stmt.setLong(3, branchScope);
+                }
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         invoices.add(mapRowToInvoice(rs));
@@ -191,16 +233,24 @@ public class InvoiceRepository {
      * Lấy invoices theo shift
      */
     public List<Invoice> findByShiftId(Long shiftId) {
+        return findByShiftId(shiftId, null);
+    }
+
+    public List<Invoice> findByShiftId(Long shiftId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PaymentMethod, Note " +
-                         "FROM sales.Invoices WHERE ShiftId = ? " +
-                         "ORDER BY InvoiceDate DESC";
+                         "FROM sales.Invoices WHERE ShiftId = ?" +
+                         (branchScope == null ? "" : " AND BranchId = ?") +
+                         " ORDER BY InvoiceDate DESC";
             
             List<Invoice> invoices = new java.util.ArrayList<>();
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, shiftId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         invoices.add(mapRowToInvoice(rs));
@@ -353,13 +403,21 @@ public class InvoiceRepository {
     }
 
     public boolean cancel(Long invoiceId, InvoiceStatus expectedStatus) {
+        return cancel(invoiceId, expectedStatus, null);
+    }
+
+    public boolean cancel(Long invoiceId, InvoiceStatus expectedStatus, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET Status = 'CANCELLED' " +
-                    "WHERE InvoiceId = ? AND Status = ?";
+                    "WHERE InvoiceId = ? AND Status = ?" +
+                    (branchScope == null ? "" : " AND BranchId = ?");
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
                 stmt.setString(2, expectedStatus.name());
+                if (branchScope != null) {
+                    stmt.setLong(3, branchScope);
+                }
                 
                 int rowsAffected = stmt.executeUpdate();
                 return rowsAffected > 0;
@@ -368,33 +426,57 @@ public class InvoiceRepository {
     }
 
     public boolean beginProcessing(Long invoiceId) {
+        return beginProcessing(invoiceId, null);
+    }
+
+    public boolean beginProcessing(Long invoiceId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET Status = 'PROCESSING' " +
-                    "WHERE InvoiceId = ? AND Status = 'DRAFT'";
+                    "WHERE InvoiceId = ? AND Status = 'DRAFT'" +
+                    (branchScope == null ? "" : " AND BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 return stmt.executeUpdate() > 0;
             }
         });
     }
 
     public boolean completeProcessing(Long invoiceId) {
+        return completeProcessing(invoiceId, null);
+    }
+
+    public boolean completeProcessing(Long invoiceId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET Status = 'COMPLETED' " +
-                    "WHERE InvoiceId = ? AND Status = 'PROCESSING'";
+                    "WHERE InvoiceId = ? AND Status = 'PROCESSING'" +
+                    (branchScope == null ? "" : " AND BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 return stmt.executeUpdate() > 0;
             }
         });
     }
 
     public boolean returnToDraft(Long invoiceId) {
+        return returnToDraft(invoiceId, null);
+    }
+
+    public boolean returnToDraft(Long invoiceId, Long branchScope) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET Status = 'DRAFT' " +
-                    "WHERE InvoiceId = ? AND Status = 'PROCESSING'";
+                    "WHERE InvoiceId = ? AND Status = 'PROCESSING'" +
+                    (branchScope == null ? "" : " AND BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
                 return stmt.executeUpdate() > 0;
             }
         });

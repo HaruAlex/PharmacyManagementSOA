@@ -7,6 +7,8 @@ import integration.consul.ConsulServiceResolver;
 import integration.consul.ServiceResolver;
 import models.InvoiceDetail;
 import play.libs.Json;
+import play.mvc.Http;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -42,7 +44,8 @@ public class InventoryClient {
         this.apiPrefix = config.getString("inventory.service.api-prefix");
     }
     
-    public JsonNode deductInvoiceStock(Long invoiceId, Long branchId, List<InvoiceDetail> details)
+    public JsonNode deductInvoiceStock(
+            Long invoiceId, Long branchId, List<InvoiceDetail> details, Http.RequestHeader originalRequest)
             throws Exception {
         com.fasterxml.jackson.databind.node.ObjectNode request = Json.newObject();
         request.put("invoiceId", invoiceId);
@@ -55,7 +58,7 @@ public class InventoryClient {
             item.put("quantityBase", detail.getQuantityBase());
         }
         String url = inventoryServiceUrl() + "/sales/deduct";
-        return Json.parse(makeHttpPost(url, Json.stringify(request)));
+        return Json.parse(makeHttpPost(url, Json.stringify(request), originalRequest, branchId));
     }
     
     /**
@@ -67,11 +70,12 @@ public class InventoryClient {
      * @param invoiceId: ID hóa đơn cần hoàn trả tồn
      * @return true nếu thành công
      */
-    public boolean restoreStockByInvoiceId(Long branchId, Long invoiceId) throws Exception {
+    public boolean restoreStockByInvoiceId(
+            Long branchId, Long invoiceId, Http.RequestHeader originalRequest) throws Exception {
         String url = inventoryServiceUrl() + "/sales/restore/" + invoiceId;
         com.fasterxml.jackson.databind.node.ObjectNode request = Json.newObject();
         request.put("branchId", branchId);
-        JsonNode response = Json.parse(makeHttpPost(url, Json.stringify(request)));
+        JsonNode response = Json.parse(makeHttpPost(url, Json.stringify(request), originalRequest, branchId));
         JsonNode success = response.get("success");
         return success != null && success.isBoolean() && success.booleanValue();
     }
@@ -99,11 +103,19 @@ public class InventoryClient {
         return ConsulServiceResolver.baseUrl(instance) + prefix;
     }
     
-    private String makeHttpPost(String urlString, String requestBody) throws Exception {
+    private String makeHttpPost(
+            String urlString,
+            String requestBody,
+            Http.RequestHeader originalRequest,
+            Long branchId) throws Exception {
         URL url = new URL(urlString);
         HttpURLConnection connection = (HttpURLConnection) url.openConnection();
         connection.setRequestMethod("POST");
         connection.setRequestProperty("Content-Type", "application/json");
+        originalRequest.header("Authorization").ifPresent(
+                value -> connection.setRequestProperty("Authorization", value));
+        connection.setRequestProperty("X-Branch-Id", String.valueOf(branchId));
+        connection.setRequestProperty("X-Request-Id", SalesBranchSupport.requestId(originalRequest));
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);
         connection.setDoOutput(true);

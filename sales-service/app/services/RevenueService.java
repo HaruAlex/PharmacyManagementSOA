@@ -248,11 +248,15 @@ public class RevenueService {
      * @return Revenue của user trong ngày
      */
     public BigDecimal getRevenueByUserAndDate(Long userId, LocalDate date) {
+        return getRevenueByUserAndDate(userId, date, null);
+    }
+
+    public BigDecimal getRevenueByUserAndDate(Long userId, LocalDate date, Long branchScope) {
         if (userId == null || date == null) {
             throw new IllegalArgumentException("UserId và date không được null");
         }
         
-        List<Invoice> invoices = invoiceRepository.findByUserAndDate(userId, date);
+        List<Invoice> invoices = invoiceRepository.findByUserAndDate(userId, date, branchScope);
         return invoices.stream()
             .filter(inv -> inv.getStatus() == InvoiceStatus.COMPLETED)
             .map(Invoice::getTotalAmount)
@@ -267,15 +271,19 @@ public class RevenueService {
      * @return Profit của user trong ngày
      */
     public BigDecimal getProfitByUserAndDate(Long userId, LocalDate date) {
+        return getProfitByUserAndDate(userId, date, null);
+    }
+
+    public BigDecimal getProfitByUserAndDate(Long userId, LocalDate date, Long branchScope) {
         if (userId == null || date == null) {
             throw new IllegalArgumentException("UserId và date không được null");
         }
         
         // Lấy revenue
-        BigDecimal revenue = getRevenueByUserAndDate(userId, date);
+        BigDecimal revenue = getRevenueByUserAndDate(userId, date, branchScope);
         
         // Lấy cost từ invoices của user
-        List<Invoice> invoices = invoiceRepository.findByUserAndDate(userId, date);
+        List<Invoice> invoices = invoiceRepository.findByUserAndDate(userId, date, branchScope);
         List<Long> completedInvoiceIds = invoices.stream()
             .filter(inv -> inv.getStatus() == InvoiceStatus.COMPLETED)
             .map(Invoice::getInvoiceId)
@@ -297,11 +305,15 @@ public class RevenueService {
      * @return Revenue của shift
      */
     public BigDecimal getRevenueByShift(Long shiftId) {
+        return getRevenueByShift(shiftId, null);
+    }
+
+    public BigDecimal getRevenueByShift(Long shiftId, Long branchScope) {
         if (shiftId == null) {
             throw new IllegalArgumentException("ShiftId không được null");
         }
         
-        List<Invoice> invoices = invoiceRepository.findByShiftId(shiftId);
+        List<Invoice> invoices = invoiceRepository.findByShiftId(shiftId, branchScope);
         return invoices.stream()
             .filter(inv -> inv.getStatus() == InvoiceStatus.COMPLETED)
             .map(Invoice::getTotalAmount)
@@ -315,15 +327,19 @@ public class RevenueService {
      * @return Profit của shift
      */
     public BigDecimal getProfitByShift(Long shiftId) {
+        return getProfitByShift(shiftId, null);
+    }
+
+    public BigDecimal getProfitByShift(Long shiftId, Long branchScope) {
         if (shiftId == null) {
             throw new IllegalArgumentException("ShiftId không được null");
         }
         
         // Lấy revenue
-        BigDecimal revenue = getRevenueByShift(shiftId);
+        BigDecimal revenue = getRevenueByShift(shiftId, branchScope);
         
         // Lấy cost
-        List<Invoice> invoices = invoiceRepository.findByShiftId(shiftId);
+        List<Invoice> invoices = invoiceRepository.findByShiftId(shiftId, branchScope);
         List<Long> completedInvoiceIds = invoices.stream()
             .filter(inv -> inv.getStatus() == InvoiceStatus.COMPLETED)
             .map(Invoice::getInvoiceId)

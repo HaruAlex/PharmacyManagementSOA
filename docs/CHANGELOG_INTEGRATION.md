@@ -273,3 +273,21 @@ Giai đoạn 3.
   Runtime checks against SQL Server/Consul, including branch-specific JWTs and
   transfer receive behavior, are still outstanding.
 
+## Giai đoạn 2 — Bước 4d: Sales branch scope
+
+- Sales invoice, invoice-detail, sales-return, shift, and revenue endpoints now
+  enforce the approved AD/SP role matrix. WH is denied Sales operations.
+- List and ID reads, updates, and deletes constrain rows to the branch resolved
+  from the verified JWT and `X-Branch-Id`. Invoice details and returns inherit
+  scope through their parent invoice. AD requests without a selected branch
+  retain chain-wide reads; writes require a selected branch.
+- Creation/update requests cannot override the authenticated branch or actor
+  through `branchId`, `createdBy`, or `userId`. Sales-to-Inventory forwards the
+  original Authorization token, the authenticated branch, and `X-Request-Id`.
+- Tests cover branch-bound invoice ID lookup, chain-wide AD lookup, body branch
+  override rejection, role/branch context, and forwarded HTTP headers.
+- Verification: `sales-service` `sbt -batch test` — 34 passed, 0 failed;
+  embedded JUnit 5 suite reports 7 found, 7 successful. SQL Server query
+  execution and branch-specific runtime requests remain unverified because
+  local runtime credentials are not configured in this environment.
+

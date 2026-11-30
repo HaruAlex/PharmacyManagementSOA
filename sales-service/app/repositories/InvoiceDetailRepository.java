@@ -37,12 +37,22 @@ public class InvoiceDetailRepository {
      * Lấy chi tiết hóa đơn theo ID
      */
     public Optional<InvoiceDetail> findById(Long invoiceDetailId) {
-        String sql = "SELECT * FROM sales.InvoiceDetails WHERE InvoiceDetailId = ?";
+        return findById(invoiceDetailId, null);
+    }
+
+    public Optional<InvoiceDetail> findById(Long invoiceDetailId, Long branchScope) {
+        String sql = "SELECT d.* FROM sales.InvoiceDetails d " +
+                "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                "WHERE d.InvoiceDetailId = ?" +
+                (branchScope == null ? "" : " AND i.BranchId = ?");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceDetailId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return Optional.of(mapRowToInvoiceDetail(rs));
@@ -58,13 +68,24 @@ public class InvoiceDetailRepository {
      * Lấy tất cả chi tiết của một hóa đơn
      */
     public List<InvoiceDetail> findByInvoiceId(Long invoiceId) {
-        String sql = "SELECT * FROM sales.InvoiceDetails WHERE InvoiceId = ? ORDER BY InvoiceDetailId";
+        return findByInvoiceId(invoiceId, null);
+    }
+
+    public List<InvoiceDetail> findByInvoiceId(Long invoiceId, Long branchScope) {
+        String sql = "SELECT d.* FROM sales.InvoiceDetails d " +
+                "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                "WHERE d.InvoiceId = ?" +
+                (branchScope == null ? "" : " AND i.BranchId = ?") +
+                " ORDER BY d.InvoiceDetailId";
         List<InvoiceDetail> details = new ArrayList<>();
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     details.add(mapRowToInvoiceDetail(rs));
@@ -80,6 +101,13 @@ public class InvoiceDetailRepository {
      * Thêm chi tiết hóa đơn mới
      */
     public Long create(InvoiceDetail detail) {
+        return create(detail, null);
+    }
+
+    public Long create(InvoiceDetail detail, Long branchScope) {
+        if (branchScope != null && !invoiceBelongsToBranch(detail.getInvoiceId(), branchScope)) {
+            return null;
+        }
         String sql = "INSERT INTO sales.InvoiceDetails " +
                 "(InvoiceId, DrugId, UnitId, Quantity, QuantityBase, UnitPrice, DiscountAmount, LineTotal) " +
                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
@@ -113,9 +141,15 @@ public class InvoiceDetailRepository {
      * Cập nhật chi tiết hóa đơn
      */
     public boolean update(InvoiceDetail detail) {
-        String sql = "UPDATE sales.InvoiceDetails SET " +
+        return update(detail, null);
+    }
+
+    public boolean update(InvoiceDetail detail, Long branchScope) {
+        String sql = "UPDATE d SET " +
                 "Quantity = ?, QuantityBase = ?, UnitPrice = ?, DiscountAmount = ?, LineTotal = ? " +
-                "WHERE InvoiceDetailId = ?";
+                "FROM sales.InvoiceDetails d WHERE d.InvoiceDetailId = ?" +
+                (branchScope == null ? "" : " AND EXISTS (SELECT 1 FROM sales.Invoices i " +
+                        "WHERE i.InvoiceId = d.InvoiceId AND i.BranchId = ?)");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -126,6 +160,9 @@ public class InvoiceDetailRepository {
             stmt.setBigDecimal(4, detail.getDiscountAmount() != null ? detail.getDiscountAmount() : BigDecimal.ZERO);
             stmt.setBigDecimal(5, detail.getLineTotal());
             stmt.setLong(6, detail.getInvoiceDetailId());
+            if (branchScope != null) {
+                stmt.setLong(7, branchScope);
+            }
             
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
@@ -139,12 +176,21 @@ public class InvoiceDetailRepository {
      * Xóa chi tiết hóa đơn
      */
     public boolean delete(Long invoiceDetailId) {
-        String sql = "DELETE FROM sales.InvoiceDetails WHERE InvoiceDetailId = ?";
+        return delete(invoiceDetailId, null);
+    }
+
+    public boolean delete(Long invoiceDetailId, Long branchScope) {
+        String sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceDetailId = ?" +
+                (branchScope == null ? "" : " AND EXISTS (SELECT 1 FROM sales.Invoices i " +
+                        "WHERE i.InvoiceId = d.InvoiceId AND i.BranchId = ?)");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceDetailId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
@@ -157,12 +203,24 @@ public class InvoiceDetailRepository {
      * Lấy tổng số tiền của các chi tiết trong một hóa đơn
      */
     public BigDecimal getTotalByInvoiceId(Long invoiceId) {
+        return getTotalByInvoiceId(invoiceId, null);
+    }
+
+    public BigDecimal getTotalByInvoiceId(Long invoiceId, Long branchScope) {
         String sql = "SELECT COALESCE(SUM(LineTotal), 0) as total FROM sales.InvoiceDetails WHERE InvoiceId = ?";
+        if (branchScope != null) {
+            sql = "SELECT COALESCE(SUM(d.LineTotal), 0) as total FROM sales.InvoiceDetails d " +
+                    "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                    "WHERE d.InvoiceId = ? AND i.BranchId = ?";
+        }
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return rs.getBigDecimal("total");
@@ -178,12 +236,24 @@ public class InvoiceDetailRepository {
      * Lấy số lượng chi tiết trong một hóa đơn
      */
     public int getCountByInvoiceId(Long invoiceId) {
+        return getCountByInvoiceId(invoiceId, null);
+    }
+
+    public int getCountByInvoiceId(Long invoiceId, Long branchScope) {
         String sql = "SELECT COUNT(*) as count FROM sales.InvoiceDetails WHERE InvoiceId = ?";
+        if (branchScope != null) {
+            sql = "SELECT COUNT(*) as count FROM sales.InvoiceDetails d " +
+                    "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                    "WHERE d.InvoiceId = ? AND i.BranchId = ?";
+        }
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt("count");
@@ -199,17 +269,46 @@ public class InvoiceDetailRepository {
      * Xóa tất cả chi tiết của một hóa đơn
      */
     public int deleteByInvoiceId(Long invoiceId) {
-        String sql = "DELETE FROM sales.InvoiceDetails WHERE InvoiceId = ?";
+        return deleteByInvoiceId(invoiceId, null);
+    }
+
+    public int deleteByInvoiceId(Long invoiceId, Long branchScope) {
+        String sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceId = ?";
+        if (branchScope != null) {
+            sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceId = ? AND EXISTS " +
+                    "(SELECT 1 FROM sales.Invoices i WHERE i.InvoiceId = d.InvoiceId " +
+                    "AND i.BranchId = ?)";
+        }
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, invoiceId);
+            if (branchScope != null) {
+                stmt.setLong(2, branchScope);
+            }
             return stmt.executeUpdate();
         } catch (SQLException e) {
             e.printStackTrace();
         }
         return 0;
+    }
+
+    public boolean invoiceBelongsToBranch(Long invoiceId, Long branchId) {
+        if (invoiceId == null || branchId == null) {
+            return false;
+        }
+        String sql = "SELECT 1 FROM sales.Invoices WHERE InvoiceId = ? AND BranchId = ?";
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setLong(1, invoiceId);
+            stmt.setLong(2, branchId);
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to verify invoice branch for invoice " + invoiceId, e);
+        }
     }
     
     /**

@@ -10,6 +10,9 @@ import play.libs.Json;
 import models.Invoice;
 import services.RevenueService;
 import services.RevenueService.RevenueSnapshot;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -53,6 +56,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getDailyRevenue(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
             BigDecimal revenue = revenueService.getRevenueByDate(branchId, date);
             
@@ -65,6 +71,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu: " + e.getMessage()));
         }
@@ -76,6 +84,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getDailyProfit(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
             BigDecimal profit = revenueService.getProfitByDate(branchId, date);
             
@@ -88,6 +99,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy lợi nhuận: " + e.getMessage()));
         }
@@ -99,6 +112,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getWeeklyRevenue(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate startDate = LocalDate.parse(dateStr, DATE_FORMATTER);
             BigDecimal revenue = revenueService.getRevenueByWeek(branchId, startDate);
             
@@ -113,6 +129,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu tuần: " + e.getMessage()));
         }
@@ -124,6 +142,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getMonthlyRevenue(Http.Request request, Long branchId, int year, int month) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             BigDecimal revenue = revenueService.getRevenueByMonth(branchId, year, month);
             
             ObjectNode response = Json.newObject();
@@ -136,6 +157,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu tháng: " + e.getMessage()));
         }
@@ -147,6 +170,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getRevenueByDateRange(Http.Request request, Long branchId, String startDateStr, String endDateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate startDate = LocalDate.parse(startDateStr, DATE_FORMATTER);
             LocalDate endDate = LocalDate.parse(endDateStr, DATE_FORMATTER);
             
@@ -162,6 +188,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu khoảng ngày: " + e.getMessage()));
         }
@@ -173,8 +201,15 @@ public class SalesRevenueController extends Controller {
      */
     public Result getUserRevenue(Http.Request request, Long userId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            if ("SP".equals(context.role()) && context.userId() != userId) {
+                throw new BranchContextException(
+                        Http.Status.FORBIDDEN, "USER_FORBIDDEN", "A salesperson can only view their own revenue");
+            }
+            Long branchScope = SalesBranchSupport.readScope(request);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
-            BigDecimal revenue = revenueService.getRevenueByUserAndDate(userId, date);
+            BigDecimal revenue = revenueService.getRevenueByUserAndDate(userId, date, branchScope);
             
             ObjectNode response = Json.newObject();
             response.put("success", true);
@@ -185,6 +220,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu user: " + e.getMessage()));
         }
@@ -196,7 +233,10 @@ public class SalesRevenueController extends Controller {
      */
     public Result getShiftRevenue(Http.Request request, Long shiftId) {
         try {
-            BigDecimal revenue = revenueService.getRevenueByShift(shiftId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            BigDecimal revenue = revenueService.getRevenueByShift(
+                    shiftId, SalesBranchSupport.readScope(request));
             
             ObjectNode response = Json.newObject();
             response.put("success", true);
@@ -206,6 +246,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy doanh thu shift: " + e.getMessage()));
         }
@@ -217,6 +259,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getRevenueMargin(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
             BigDecimal margin = revenueService.getRevenueMarginByDate(branchId, date);
             
@@ -229,6 +274,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi tính margin: " + e.getMessage()));
         }
@@ -240,6 +287,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getTopUsersByRevenue(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
             int limit = 10;
             if (request.queryString().containsKey("limit")) {
@@ -268,6 +318,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy top users: " + e.getMessage()));
         }
@@ -279,6 +331,9 @@ public class SalesRevenueController extends Controller {
      */
     public Result getDailySnapshot(Http.Request request, Long branchId, String dateStr) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("AD");
+            branchId = SalesBranchSupport.requirePathBranch(request, branchId);
             LocalDate date = LocalDate.parse(dateStr, DATE_FORMATTER);
             RevenueSnapshot snapshot = revenueService.getDailySnapshot(branchId, date);
             
@@ -294,6 +349,8 @@ public class SalesRevenueController extends Controller {
             
             return ok(response);
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", "Lỗi lấy snapshot: " + e.getMessage()));
         }

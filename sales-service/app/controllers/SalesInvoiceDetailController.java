@@ -6,6 +6,9 @@ import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
 import services.InvoiceDetailService;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.math.BigDecimal;
@@ -59,11 +62,15 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result createInvoiceDetail(Http.Request request) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
             
             if (json == null) {
                 return badRequest("{\"error\": \"Invalid JSON\"}");
             }
+            SalesBranchSupport.verifyBodyBranch(json, branchId);
             
             // Parse request
             Long invoiceId = json.has("invoiceId") ? json.get("invoiceId").asLong() : null;
@@ -85,10 +92,12 @@ public class SalesInvoiceDetailController extends Controller {
             detail.setDiscountAmount(discountAmount);
             
             // Add to service
-            InvoiceDetail created = invoiceDetailService.addInvoiceDetail(detail);
+            InvoiceDetail created = invoiceDetailService.addInvoiceDetail(detail, branchId);
             
             return created(toJson(created)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -113,14 +122,18 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result updateInvoiceDetail(Http.Request request, Long id) {
         try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
             
             if (json == null) {
                 return badRequest("{\"error\": \"Invalid JSON\"}");
             }
+            SalesBranchSupport.verifyBodyBranch(json, branchId);
             
             // Get existing detail
-            Optional<InvoiceDetail> existing = invoiceDetailService.getInvoiceDetailById(id);
+            Optional<InvoiceDetail> existing = invoiceDetailService.getInvoiceDetailById(id, branchId);
             if (!existing.isPresent()) {
                 return notFound("{\"error\": \"InvoiceDetail not found\"}");
             }
@@ -142,10 +155,12 @@ public class SalesInvoiceDetailController extends Controller {
             }
             
             // Update in service
-            InvoiceDetail updated = invoiceDetailService.updateInvoiceDetail(detail);
+            InvoiceDetail updated = invoiceDetailService.updateInvoiceDetail(detail, branchId);
             
             return ok(toJson(updated)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -162,7 +177,10 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result getInvoiceDetail(Http.Request request, Long id) {
         try {
-            Optional<InvoiceDetail> detail = invoiceDetailService.getInvoiceDetailById(id);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<InvoiceDetail> detail = invoiceDetailService.getInvoiceDetailById(
+                    id, SalesBranchSupport.readScope(request));
             
             if (!detail.isPresent()) {
                 return notFound("{\"error\": \"InvoiceDetail not found\"}");
@@ -170,6 +188,8 @@ public class SalesInvoiceDetailController extends Controller {
             
             return ok(toJson(detail.get())).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -184,7 +204,10 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result deleteInvoiceDetail(Http.Request request, Long id) {
         try {
-            boolean deleted = invoiceDetailService.deleteInvoiceDetail(id);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            boolean deleted = invoiceDetailService.deleteInvoiceDetail(
+                    id, SalesBranchSupport.requireWriteBranch(request));
             
             if (!deleted) {
                 return notFound("{\"error\": \"InvoiceDetail not found\"}");
@@ -192,6 +215,8 @@ public class SalesInvoiceDetailController extends Controller {
             
             return noContent();
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -208,10 +233,15 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result getInvoiceDetailsByInvoiceId(Http.Request request, Long invoiceId) {
         try {
-            List<InvoiceDetail> details = invoiceDetailService.getInvoiceDetailsByInvoiceId(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            List<InvoiceDetail> details = invoiceDetailService.getInvoiceDetailsByInvoiceId(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             return ok(toJsonArray(details)).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -230,11 +260,16 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result getInvoiceTotalAmount(Http.Request request, Long invoiceId) {
         try {
-            BigDecimal total = invoiceDetailService.getInvoiceTotalAmount(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            BigDecimal total = invoiceDetailService.getInvoiceTotalAmount(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             String json = "{\"invoiceId\": " + invoiceId + ", \"total\": " + total + "}";
             return ok(json).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -255,11 +290,16 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result getInvoiceDetailCount(Http.Request request, Long invoiceId) {
         try {
-            int count = invoiceDetailService.getInvoiceDetailCount(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            int count = invoiceDetailService.getInvoiceDetailCount(
+                    invoiceId, SalesBranchSupport.readScope(request));
             
             String json = "{\"invoiceId\": " + invoiceId + ", \"count\": " + count + "}";
             return ok(json).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -280,11 +320,16 @@ public class SalesInvoiceDetailController extends Controller {
      */
     public Result deleteAllInvoiceDetails(Http.Request request, Long invoiceId) {
         try {
-            int deletedCount = invoiceDetailService.deleteAllInvoiceDetails(invoiceId);
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            int deletedCount = invoiceDetailService.deleteAllInvoiceDetails(
+                    invoiceId, SalesBranchSupport.requireWriteBranch(request));
             
             String json = "{\"invoiceId\": " + invoiceId + ", \"deletedCount\": " + deletedCount + "}";
             return ok(json).withHeader("Content-Type", "application/json");
             
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
