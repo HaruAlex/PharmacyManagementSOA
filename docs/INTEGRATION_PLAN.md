@@ -107,12 +107,28 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - [ ] Login qua Gateway; gọi trực tiếp cả năm service: thiếu token → 401, sai role → 403, đúng role → 200.
 - [ ] Xác minh branch isolation cho WH/SP và chain-wide read cho AD; kiểm tra body không thể ghi đè branch/actor.
 - [ ] Audit: JWT + secret hợp lệ ghi được; thiếu/sai secret bị 401/403; `/internal/audit` qua Gateway trả 404.
-- [ ] Audit rows sau thay đổi giá, điều chỉnh kho và hủy hóa đơn; script cần fixture IDs và cờ cho phép mutation.
+- [ ] Audit rows sau thay đổi giá và điều chỉnh kho; invoice-cancel audit là
+  `SKIP` theo chỉ thị không hủy hóa đơn.
+
+### Kết quả preflight runtime Giai đoạn 2 — 2026-11-30
+
+- [x] Đọc branch assignment bằng truy vấn chỉ đọc: WH có branch 1/2, SP có
+  branch 2; dùng A=2, B=3 thì B không được gán cho WH/SP. Không sửa assignment.
+- [x] Fixture tồn kho đọc được: lot 3 thuộc branch 2, drug 2, quantityBase
+  `800.00`; chưa có thao tác ghi tồn.
+- [ ] Chưa khởi chạy service hay runtime script: các biến môi trường bắt buộc
+  không có trong process/User/Machine scope của tiến trình hiện tại.
+- [ ] Fixture giá chưa dùng được: truy vấn chỉ đọc `catalog.DrugUnitConversions`
+  lỗi SQL Server 207 (`Invalid column name 'SalePrice'`). Không sửa schema/DB
+  khi chưa được duyệt; vì vậy chưa chạy price mutation.
+- [ ] Không hủy hóa đơn theo chỉ thị người dùng; invoice-cancel audit probe sẽ
+  là `SKIP`, không được tính là `PASS`.
 
 Trong phiên kiểm tra hiện tại, `Test-NetConnection 127.0.0.1 -Port 1433` trả
 `True`, nhưng biến môi trường DB, JWT, application secret và seed passwords
 đều thiếu ở process/User/Machine scope; vì vậy chưa khởi chạy stack hay xác
-nhận runtime. Lệnh kiểm tra và output mong đợi nằm trong `docs/RUN_LOCAL.md`.
+nhận runtime. Ngoài ra, schema DB hiện tại không có cột `SalePrice` mà Catalog
+cần để đọc/đổi giá. Lệnh kiểm tra và output mong đợi nằm trong `docs/RUN_LOCAL.md`.
 
 ## Giai đoạn 3 — Tích hợp nghiệp vụ
 
