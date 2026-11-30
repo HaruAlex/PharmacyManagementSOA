@@ -1,32 +1,24 @@
-# Config-only Gateway stub check
+# Gateway stub fixture
 
-This local test service demonstrates that a new backend can be exposed without
-changing Gateway Java code. It uses `HttpListener` and registers itself with a
-local Consul agent; it is a test fixture, not a production service.
+This optional test service demonstrates that a backend can be exposed without
+changing Gateway Java code. It implements only `/health` and `/probe`, uses
+`HttpListener`, and registers itself with local Consul. It is not a production
+service and is not started by default.
 
-1. Start Consul on `localhost:8500` (or set `CONSUL_ADDRESS`).
-2. In one PowerShell window, run:
+Start the local stack with the Gateway-only stub route profile:
 
-   ```powershell
-   .\tests\gateway-stub\StubService.ps1
-   ```
+```powershell
+.\scripts\run-local.ps1 -Stop
+.\scripts\run-local.ps1 -StartStub
+```
 
-3. In another window, start the Gateway with the extra configuration profile:
+Verify it through the sole Gateway instance:
 
-   ```powershell
-   Set-Location .\api-gateway
-   sbt -Dconfig.resource=application.stub.conf -Dservice.port=9000 "run 9000"
-   ```
+```powershell
+.\scripts\test-phase1-gateway.ps1 -CheckStub
+```
 
-4. Log in through the Gateway to obtain a token, then call:
-
-   ```powershell
-   Invoke-RestMethod -Uri "http://localhost:9000/api/stub/echo?probe=1" `
-     -Headers @{ Authorization = "Bearer <access-token>" } `
-     -Method Post -ContentType "application/json" -Body '{"probe":true}'
-   ```
-
-The route and role entries are in `api-gateway/conf/application.stub.conf`;
-`GatewayController` is unchanged for the stub. Stop the stub with Ctrl+C so it
-deregisters from Consul. This fixture is local-only and does not prove
-container-network reachability.
+The only stub-specific Gateway changes are the route and role entries in
+`api-gateway/conf/application.stub.conf`. Requests use Gateway port `9000` and
+Consul service `gateway-stub` at port `9100`. The fixture has no route matching
+or authentication code. Stop the stack with `.\scripts\run-local.ps1 -Stop`.

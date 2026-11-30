@@ -45,25 +45,11 @@ try {
                 $statusCode = 200
                 $payload = @{ status = "UP"; service = "gateway-stub" }
             }
-            elseif ($request.Url.AbsolutePath -eq "/echo") {
-                $reader = New-Object System.IO.StreamReader($request.InputStream, $request.ContentEncoding)
-                try {
-                    $body = $reader.ReadToEnd()
-                }
-                finally {
-                    $reader.Dispose()
-                }
-                $headers = @{}
-                foreach ($name in $request.Headers.AllKeys) {
-                    $headers[$name] = $request.Headers[$name]
-                }
+            elseif ($request.Url.AbsolutePath -eq "/probe") {
                 $statusCode = 200
                 $payload = @{
-                    method = $request.HttpMethod
-                    path = $request.Url.AbsolutePath
-                    query = $request.Url.Query
-                    body = $body
-                    headers = $headers
+                    status = "UP"
+                    service = "gateway-stub"
                 }
             }
             else {
