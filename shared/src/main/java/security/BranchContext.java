@@ -25,7 +25,9 @@ public final class BranchContext {
 
     public static BranchContext resolve(JwtIdentity identity, Http.RequestHeader request) {
         String header = request.header("X-Branch-Id").orElse(null);
-        Integer branchId = identity.getCurrentBranchId();
+        Integer branchId = "AD".equals(identity.getRole())
+                ? null
+                : identity.getCurrentBranchId();
         if (header != null) {
             try {
                 branchId = Integer.parseInt(header.trim());

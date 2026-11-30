@@ -378,9 +378,12 @@ public class AuthController extends Controller {
                     .orElseThrow(() -> ApiException.unauthorized(
                             "AUTH_TOKEN_REVOKED", "Role not found"));
 
-            return new BranchSelection(user, role, branchIds, branchRequest.getBranchId());
+            return new BranchSelection(user, role, branchIds, branchRequest.getBranchId(), token);
         }, dbContext.current()).thenCompose(selection ->
-                branchLookupClient.isBranchActive(selection.branchId)
+                branchLookupClient.isBranchActive(
+                        selection.branchId,
+                        selection.accessToken,
+                        request.header("X-Request-Id").orElse(null))
                         .thenApplyAsync(isActive -> {
                             if (!Boolean.TRUE.equals(isActive)) {
                                 throw ApiException.badRequest(
@@ -433,16 +436,19 @@ public class AuthController extends Controller {
         private final domain.Role role;
         private final java.util.List<Integer> branchIds;
         private final Integer branchId;
+        private final String accessToken;
 
         private BranchSelection(
                 domain.User user,
                 domain.Role role,
                 java.util.List<Integer> branchIds,
-                Integer branchId) {
+                Integer branchId,
+                String accessToken) {
             this.user = user;
             this.role = role;
             this.branchIds = branchIds;
             this.branchId = branchId;
+            this.accessToken = accessToken;
         }
     }
 }

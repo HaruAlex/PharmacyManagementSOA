@@ -34,7 +34,7 @@ class UserServiceBranchValidationTest {
         userRepository = mock(UserRepository.class);
         roleRepository = mock(RoleRepository.class);
         branchLookupClient = mock(BranchLookupClient.class);
-        when(branchLookupClient.getAllActiveBranchIds())
+        when(branchLookupClient.getAllActiveBranchIds(anyString(), isNull(), any()))
                 .thenReturn(CompletableFuture.completedFuture(List.of(1, 2, 3)));
 
         userService = new UserService(
@@ -59,7 +59,7 @@ class UserServiceBranchValidationTest {
         when(roleRepository.getById(2)).thenReturn(Optional.of(new Role(2, "PH", "Pharmacist", true)));
 
         assertThatThrownBy(() -> userService.createUser(
-                createRequest("PH", List.of(1, 999)), 1, "127.0.0.1"))
+                createRequest("PH", List.of(1, 999)), 1, "127.0.0.1", "test-jwt", "test-request"))
                 .isInstanceOfSatisfying(ApiException.class, error ->
                         org.assertj.core.api.Assertions.assertThat(error.getCode())
                                 .isEqualTo(domain.ErrorCodes.BRANCH_INACTIVE));
@@ -72,7 +72,7 @@ class UserServiceBranchValidationTest {
         when(roleRepository.getById(1)).thenReturn(Optional.of(new Role(1, "AD", "Admin", true)));
 
         assertThatThrownBy(() -> userService.createUser(
-                createRequest("AD", List.of(1, 2)), 1, "127.0.0.1"))
+                createRequest("AD", List.of(1, 2)), 1, "127.0.0.1", "test-jwt", "test-request"))
                 .isInstanceOf(ApiException.class)
                 .extracting(error -> ((ApiException) error).getCode())
                 .isEqualTo(domain.ErrorCodes.BRANCH_NOT_ACCESSIBLE);
@@ -90,11 +90,12 @@ class UserServiceBranchValidationTest {
         request.setRoleId(2);
         request.setBranchIds(List.of());
 
-        assertThatThrownBy(() -> userService.updateRoleAndBranches(7, request, 1, "127.0.0.1"))
+        assertThatThrownBy(() -> userService.updateRoleAndBranches(
+                7, request, 1, "127.0.0.1", "test-jwt", "test-request"))
                 .isInstanceOf(ApiException.class)
                 .extracting(error -> ((ApiException) error).getCode())
                 .isEqualTo(domain.ErrorCodes.VALIDATION_FAILED);
-        verify(branchLookupClient, never()).getAllActiveBranchIds();
+        verify(branchLookupClient, never()).getAllActiveBranchIds(anyString(), any(), any());
     }
 
     private CreateUserRequest createRequest(String roleCode, List<Integer> branchIds) {

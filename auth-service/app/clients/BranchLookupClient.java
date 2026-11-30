@@ -11,11 +11,25 @@ public interface BranchLookupClient {
      * Lấy tất cả BranchId đang hoạt động
      */
     CompletionStage<List<Integer>> getAllActiveBranchIds();
+
+    default CompletionStage<List<Integer>> getAllActiveBranchIds(
+            String accessToken,
+            Integer branchId,
+            String requestId) {
+        return getAllActiveBranchIds();
+    }
     
     /**
      * Kiểm tra chi nhánh có tồn tại và đang hoạt động không
      */
     CompletionStage<Boolean> isBranchActive(Integer branchId);
+
+    default CompletionStage<Boolean> isBranchActive(
+            Integer branchId,
+            String accessToken,
+            String requestId) {
+        return isBranchActive(branchId);
+    }
     
     /**
      * Kiểm tra danh sách branchId có hợp lệ không

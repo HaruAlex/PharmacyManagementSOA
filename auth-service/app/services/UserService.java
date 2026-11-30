@@ -82,7 +82,12 @@ public class UserService {
     /**
      * Tạo user mới (chỉ Admin)
      */
-    public UserResponse createUser(CreateUserRequest request, Integer adminUserId, String ipAddress) {
+    public UserResponse createUser(
+            CreateUserRequest request,
+            Integer adminUserId,
+            String ipAddress,
+            String accessToken,
+            String requestId) {
         // Kiểm tra chính sách mật khẩu
         validatePassword(request.getPassword());
         
@@ -112,7 +117,7 @@ public class UserService {
                 "Role is inactive");
         }
         
-        List<Integer> branchIds = validateBranchIds(role, request.getBranchIds());
+        List<Integer> branchIds = validateBranchIds(role, request.getBranchIds(), accessToken, requestId);
         
         Instant now = clock.instant();
         
@@ -260,7 +265,13 @@ public class UserService {
     /**
      * Cập nhật user (không được đổi username)
      */
-    public UserResponse updateUser(Integer userId, UpdateUserRequest request, Integer adminUserId, String ipAddress) {
+    public UserResponse updateUser(
+            Integer userId,
+            UpdateUserRequest request,
+            Integer adminUserId,
+            String ipAddress,
+            String accessToken,
+            String requestId) {
         User user = userRepository.getById(userId)
             .orElseThrow(() -> ApiException.notFound(ErrorCodes.USER_NOT_FOUND, "User not found"));
         
@@ -284,7 +295,7 @@ public class UserService {
 
         List<Integer> branchIds = userBranchRepository.getBranchIdsByUserId(userId);
         if (!Objects.equals(user.getRoleId(), request.getRoleId())) {
-            branchIds = validateBranchIds(role, branchIds);
+            branchIds = validateBranchIds(role, branchIds, accessToken, requestId);
         }
         
         // Cập nhật user
@@ -306,8 +317,13 @@ public class UserService {
     /**
      * Gán role và chi nhánh cho người dùng, đồng thời thu hồi token và xóa cache
      */
-    public UserResponse updateRoleAndBranches(Integer userId, UpdateRoleBranchesRequest request, 
-                                              Integer adminUserId, String ipAddress) {
+    public UserResponse updateRoleAndBranches(
+            Integer userId,
+            UpdateRoleBranchesRequest request,
+            Integer adminUserId,
+            String ipAddress,
+            String accessToken,
+            String requestId) {
         User user = userRepository.getById(userId)
             .orElseThrow(() -> ApiException.notFound(ErrorCodes.USER_NOT_FOUND, "User not found"));
         
@@ -319,7 +335,7 @@ public class UserService {
             throw ApiException.badRequest(ErrorCodes.ROLE_INACTIVE, "Role is inactive");
         }
         
-        List<Integer> branchIds = validateBranchIds(role, request.getBranchIds());
+        List<Integer> branchIds = validateBranchIds(role, request.getBranchIds(), accessToken, requestId);
         
         // Cập nhật trong transaction
         return database.withTransaction(conn -> {
@@ -348,7 +364,11 @@ public class UserService {
         });
     }
 
-    private List<Integer> validateBranchIds(Role role, List<Integer> branchIds) {
+    private List<Integer> validateBranchIds(
+            Role role,
+            List<Integer> branchIds,
+            String accessToken,
+            String requestId) {
         if (branchIds == null || branchIds.isEmpty()
                 || branchIds.stream().anyMatch(java.util.Objects::isNull)) {
             throw ApiException.badRequest(ErrorCodes.VALIDATION_FAILED,
@@ -360,7 +380,10 @@ public class UserService {
                     "Branch IDs must not contain duplicates");
         }
 
-        List<Integer> activeBranchIds = branchLookupClient.getAllActiveBranchIds()
+        List<Integer> activeBranchIds = branchLookupClient.getAllActiveBranchIds(
+                        accessToken,
+                        null,
+                        requestId)
                 .toCompletableFuture()
                 .join();
         if (activeBranchIds == null) {

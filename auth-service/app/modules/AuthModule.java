@@ -8,7 +8,6 @@ import com.google.inject.Provides;
 import com.typesafe.config.Config;
 import integration.consul.ServiceResolver;
 import play.Environment;
-import play.libs.ws.WSClient;
 import repositories.*;
 import repositories.jdbc.*;
 import security.BCryptPasswordHasher;
@@ -49,12 +48,11 @@ public class AuthModule extends AbstractModule {
     @Provides
     @javax.inject.Singleton
     BranchLookupClient provideBranchLookupClient(
-            WSClient wsClient,
             Config config,
             ServiceResolver resolver,
             Environment environment) {
         if (environment.isProd()) {
-            return new HttpBranchLookupClient(wsClient, config, resolver);
+            return new HttpBranchLookupClient(config, resolver);
         }
         return new FakeBranchLookupClient();
     }

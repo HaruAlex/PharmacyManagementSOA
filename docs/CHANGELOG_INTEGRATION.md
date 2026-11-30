@@ -153,15 +153,30 @@ integration item.
   nhánh; JWT lấy `branch_ids` từ các chi nhánh đã gán cho tài khoản. Không cần
   đổi route hoặc response Catalog, nên các prefix công khai `/api/catalog` và
   alias `/catalog` được giữ nguyên.
+- Sửa luồng Auth → Catalog: `HttpBranchLookupClient` dùng Java `HttpClient`
+  thật, gửi Bearer JWT gốc và `X-Request-Id`; khi chọn chi nhánh gửi thêm
+  `X-Branch-Id` đúng bằng chi nhánh đang chọn. Gán/đổi quyền chi nhánh chỉ
+  cho AD và cần danh sách toàn chuỗi nên không gửi branch header.
+- Login và refresh không gọi Catalog: chúng lấy `branch_ids` từ Auth database;
+  logout cũng không có branch lookup. Các thao tác gán quyền, đổi role có thể
+  làm thay đổi branch và chọn chi nhánh mới là các đường gọi Catalog.
+- `BranchContext` nay để AD không có `X-Branch-Id` đọc toàn chuỗi kể cả token
+  còn `current_branch_id`; có header thì giới hạn đúng chi nhánh đó. WH/SP
+  không có chi nhánh hiện hành/header vẫn nhận `403 BRANCH_REQUIRED` khi đọc
+  dữ liệu theo chi nhánh. Chọn chi nhánh gửi target branch làm context để
+  Catalog xác minh target đó đang hoạt động.
 - Bằng chứng kiểm thử: `auth-service` `sbt test` — 69 JUnit 5 tests found,
   69 successful. Kiểm thử riêng `testOnly clients.HttpBranchLookupClientTest`
   không phát hiện test do bộ test JUnit 5 được chạy qua `JupiterTestsTest`;
   vì vậy kết quả suite là bằng chứng dùng ở trên.
+- Bổ sung kiểm thử HTTP thật với local HTTP server, không dùng
+  `FakeBranchLookupClient`: kiểm tra Bearer JWT, branch header, request ID,
+  parsing danh sách, HTTP 503 và dữ liệu sai định dạng. Sau thay đổi Auth có
+  80 JUnit 5 tests pass.
 - Giới hạn cần giữ rõ: Auth chọn `FakeBranchLookupClient` ở Dev/Test và chỉ
   dùng HTTP/Consul ở Production. Vì vậy kiểm thử này xác nhận hợp đồng client
-  và mã nguồn Catalog, chưa phải bằng chứng runtime Dev gọi Catalog. Bước
-  runtime cuối Giai đoạn 2 phải dùng cấu hình có HTTP lookup khi cần xác minh
-  branch IDs thật.
+  qua HTTP thật nhưng chưa phải bằng chứng runtime giữa hai process đang chạy.
+  Runtime cổng Giai đoạn 2 vẫn cần được chạy và ghi nhận riêng.
 
 Giai đoạn 1 đã được người dùng duyệt. Giai đoạn 2 đang triển khai; chưa bắt đầu
 Giai đoạn 3.
@@ -230,9 +245,11 @@ Giai đoạn 3.
   and source/target inequality before creating a transfer.
 - Catalog verification: `sbt -batch test` — 21 passed, 0 failed.
 - Known integration limitation: Auth's production `HttpBranchLookupClient`
-  currently makes its Catalog request without a Bearer token. Catalog branch
-  routes remain protected; correcting Auth's service-to-service identity
-  propagation is not part of this Catalog commit.
+  did not forward a Bearer token at this checkpoint. The later Auth-Catalog
+  integration change now forwards the caller JWT; see
+  `docs/INTEGRATION_REPORT.md` under "Giai đoạn 2 — Bước 1". That fix has an
+  HTTP-client unit test using a local HTTP server, not a two-process runtime
+  verification.
 
 ## Giai đoạn 2 — Bước 4b: Purchase branch scope
 

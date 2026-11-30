@@ -76,7 +76,12 @@ public class UserController extends Controller {
                 }
                 
                 String ipAddress = request.remoteAddress();
-                UserResponse response = userService.createUser(createReq, payload.getUserId(), ipAddress);
+                UserResponse response = userService.createUser(
+                        createReq,
+                        payload.getUserId(),
+                        ipAddress,
+                        extractToken(request),
+                        request.header("X-Request-Id").orElse(null));
                 
                 return created(Json.toJson(response));
             } catch (ApiException e) {
@@ -206,7 +211,13 @@ public class UserController extends Controller {
                 }
                 
                 String ipAddress = request.remoteAddress();
-                UserResponse response = userService.updateUser(id, updateReq, payload.getUserId(), ipAddress);
+                UserResponse response = userService.updateUser(
+                        id,
+                        updateReq,
+                        payload.getUserId(),
+                        ipAddress,
+                        extractToken(request),
+                        request.header("X-Request-Id").orElse(null));
                 
                 return ok(Json.toJson(response));
             } catch (ApiException e) {
@@ -244,7 +255,13 @@ public class UserController extends Controller {
                 }
                 
                 String ipAddress = request.remoteAddress();
-                UserResponse response = userService.updateRoleAndBranches(id, updateReq, payload.getUserId(), ipAddress);
+                UserResponse response = userService.updateRoleAndBranches(
+                        id,
+                        updateReq,
+                        payload.getUserId(),
+                        ipAddress,
+                        extractToken(request),
+                        request.header("X-Request-Id").orElse(null));
                 
                 return ok(Json.toJson(response));
             } catch (ApiException e) {
@@ -387,18 +404,22 @@ public class UserController extends Controller {
      * Trích xuất token và xác thực vai trò AD (admin)
      */
     private TokenService.TokenPayload requireAdmin(Http.Request request) {
-        String token = request.header("Authorization")
-            .filter(h -> h.startsWith("Bearer "))
-            .map(h -> h.substring(7))
-            .orElseThrow(() -> ApiException.unauthorized("AUTH_TOKEN_INVALID", "Missing or invalid authorization header"));
-        
+        String token = extractToken(request);
         TokenService.TokenPayload payload = authService.verifyAndCheckStatus(token);
-        
+
         // Kiểm tra role AD
         if (!"AD".equals(payload.getRoleCode())) {
             throw ApiException.forbidden("FORBIDDEN", "Admin role required");
         }
-        
+
         return payload;
+    }
+
+    private String extractToken(Http.Request request) {
+        String token = request.header("Authorization")
+            .filter(h -> h.startsWith("Bearer "))
+            .map(h -> h.substring(7))
+            .orElseThrow(() -> ApiException.unauthorized("AUTH_TOKEN_INVALID", "Missing or invalid authorization header"));
+        return token;
     }
 }

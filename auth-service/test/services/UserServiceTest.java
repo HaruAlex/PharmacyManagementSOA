@@ -34,6 +34,7 @@ import java.util.concurrent.CompletableFuture;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -63,7 +64,7 @@ class UserServiceTest {
             }
             return org.mockito.Answers.RETURNS_DEFAULTS.answer(invocation);
         });
-        when(branchLookupClient.getAllActiveBranchIds())
+        when(branchLookupClient.getAllActiveBranchIds(anyString(), any(), any()))
                 .thenReturn(CompletableFuture.completedFuture(List.of(1, 2)));
         service = new UserService(
                 userRepository,
@@ -93,11 +94,13 @@ class UserServiceTest {
             return 22;
         });
 
-        UserResponse response = service.createUser(createRequest(), 1, "127.0.0.1");
+        UserResponse response = service.createUser(
+                createRequest(), 1, "127.0.0.1", "test-jwt", "test-request");
 
         assertThat(response.getUserId()).isEqualTo(22);
         assertThat(response.getRoleCode()).isEqualTo("SP");
         assertThat(response.getBranchIds()).containsExactly(2);
+        verify(branchLookupClient).getAllActiveBranchIds("test-jwt", null, "test-request");
         verify(userBranchRepository).replaceBranches(22, List.of(2));
         verify(auditService).write(any(), any(), any(), any(), any(), any());
     }
@@ -106,7 +109,8 @@ class UserServiceTest {
     void createUser_duplicateUsername_returnsConflict() {
         when(userRepository.existsUsername("new.user")).thenReturn(true);
 
-        assertThatThrownBy(() -> service.createUser(createRequest(), 1, "127.0.0.1"))
+        assertThatThrownBy(() -> service.createUser(
+                createRequest(), 1, "127.0.0.1", "test-jwt", "test-request"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus()).isEqualTo(409));
         verify(userRepository, never()).create(any(User.class));
@@ -117,7 +121,8 @@ class UserServiceTest {
         CreateUserRequest request = createRequest();
         request.setPassword("weak");
 
-        assertThatThrownBy(() -> service.createUser(request, 1, "127.0.0.1"))
+        assertThatThrownBy(() -> service.createUser(
+                request, 1, "127.0.0.1", "test-jwt", "test-request"))
                 .isInstanceOf(ApiException.class)
                 .satisfies(error -> assertThat(((ApiException) error).getStatus()).isEqualTo(400));
     }
@@ -160,7 +165,8 @@ class UserServiceTest {
         when(userBranchRepository.getBranchIdsByUserId(8)).thenReturn(List.of(2));
         UpdateUserRequest request = updateRequest(3);
 
-        UserResponse response = service.updateUser(8, request, 1, "127.0.0.1");
+        UserResponse response = service.updateUser(
+                8, request, 1, "127.0.0.1", "test-jwt", "test-request");
 
         assertThat(response.getFullName()).isEqualTo("Updated User");
         verify(userRepository).update(user);
@@ -176,7 +182,8 @@ class UserServiceTest {
         request.setRoleId(2);
         request.setBranchIds(List.of(1, 2));
 
-        UserResponse response = service.updateRoleAndBranches(8, request, 1, "127.0.0.1");
+        UserResponse response = service.updateRoleAndBranches(
+                8, request, 1, "127.0.0.1", "test-jwt", "test-request");
 
         assertThat(response.getRoleCode()).isEqualTo("WH");
         assertThat(response.getBranchIds()).containsExactly(1, 2);
