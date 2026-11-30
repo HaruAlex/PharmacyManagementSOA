@@ -269,7 +269,45 @@ try {
 }
 ```
 
-## 7. Dừng
+## 7. Cổng runtime Giai đoạn 2
+
+Sau khi chạy đủ service, thiết lập các biến môi trường ở phần 1 và chạy:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1
+```
+
+Script không ghi token, mật khẩu hay secret ra output; mỗi kiểm tra in `PASS`
+hoặc `FAIL` cùng HTTP status. Mặc định nó dùng các tài khoản demo ở phần 1,
+cổng trực tiếp `9001`–`9005`, chọn branch A thuộc WH và branch B đang hoạt động
+nhưng không được WH/SP gán. Nếu không có branch phù hợp hoặc SP không được gán
+ít nhất một branch thì probe tương ứng sẽ báo `FAIL`. Có thể truyền
+`-BranchAId` và `-BranchBId` nếu dữ liệu local cần chỉ định tường minh.
+
+Để kiểm tra prescriptions, giá, điều chỉnh kho và hủy hóa đơn, chọn fixture
+local phù hợp. Hủy hóa đơn là thao tác không thể tự khôi phục; chỉ định đúng
+hóa đơn kiểm thử riêng. Script khôi phục giá thuốc và bù lại số lượng điều
+chỉnh nếu các bước thành công. Ví dụ:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1 `
+  -BranchAId 1 -BranchBId 3 `
+  -PrescriptionBranchBId 123 `
+  -DrugId 10 -SaleUnitId 2 `
+  -AdjustmentDrugId 10 -AdjustmentLotId 45 `
+  -InvoiceIdToCancel 987 `
+  -AllowMutatingAuditProbes
+```
+
+Thay các ID bằng dữ liệu đã kiểm tra trong database local trước khi chạy.
+`-AllowMutatingAuditProbes` bắt buộc cho ba kiểm tra tạo sự kiện audit; nếu
+thiếu ID hoặc switch, script báo `FAIL HTTP 0` thay vì âm thầm bỏ qua.
+`PrescriptionBranchBId` phải là hồ sơ thuộc chi nhánh B khác với branch trong
+token SP. HTTP 200 sẽ in `PASS` kèm "known cross-branch read gap reproduced";
+HTTP 403 cũng in `PASS` nếu scope đã được siết chặt. Kết quả kiểm tra không
+thay thế việc xem log service khi một request có HTTP 0.
+
+## 8. Dừng
 
 Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi động:
 
