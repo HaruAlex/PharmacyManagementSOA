@@ -21,6 +21,7 @@ param(
     [int[]]$PurchasePorts = @(9004),
     [int[]]$SalesPorts = @(9005),
     [switch]$Stop,
+    [int]$StopPort = 0,
     [switch]$SkipConsul,
     [switch]$StartStub
 )
@@ -165,10 +166,22 @@ function Wait-Http {
 }
 
 if ($Stop) {
-    Get-ChildItem $PidDir -Filter "*.pid" -ErrorAction SilentlyContinue | ForEach-Object {
-        Stop-PidFile $_.FullName
+    if ($StopPort -gt 0) {
+        $pidFile = Get-ChildItem $PidDir -Filter "*.pid" -ErrorAction SilentlyContinue |
+            Where-Object { $_.BaseName -match "-$StopPort$" } |
+            Select-Object -First 1
+        if ($pidFile) {
+            Stop-PidFile $pidFile.FullName
+            Write-Host "Stopped local instance on port $StopPort."
+        } else {
+            Write-Host "No PID file found for port $StopPort."
+        }
+    } else {
+        Get-ChildItem $PidDir -Filter "*.pid" -ErrorAction SilentlyContinue | ForEach-Object {
+            Stop-PidFile $_.FullName
+        }
+        Write-Host "Stopped local SOA processes."
     }
-    Write-Host "Stopped local SOA processes."
     exit 0
 }
 

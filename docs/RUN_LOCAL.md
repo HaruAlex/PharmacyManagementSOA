@@ -48,6 +48,12 @@ ports. Use one call:
 .\scripts\run-local.ps1 -CatalogPorts @(9002,9012)
 ```
 
+Stop only the instance on port `9012`:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9012
+```
+
 Set `-ServiceAddress` to a reachable IPv4 address if `127.0.0.1` is not the
 address Consul uses in your network:
 
