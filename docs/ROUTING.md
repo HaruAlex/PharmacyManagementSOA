@@ -60,6 +60,12 @@ provided, must be a positive integer present in the token's `branch_ids`.
 The Gateway forwards the original `Authorization` header and trusted
 `X-User-Id`, `X-User-Role`, `X-Branch-Id`, and `X-Request-Id` values.
 
+Catalog, Purchase, Inventory, and Sales also validate the shared JWT directly,
+so calling a service without going through Gateway does not bypass token
+validation. `/health`, `/swagger` and `OPTIONS` remain public. Auth keeps using
+its own token validation and remains the only token issuer. Service-level
+endpoint role checks and branch scoping are still pending in Phase 2.
+
 ## Response behavior
 
 Successful upstream status/body/content type and end-to-end headers are

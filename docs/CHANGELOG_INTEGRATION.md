@@ -188,3 +188,28 @@ Giai đoạn 3.
   thành công; PowerShell parser xác nhận `run-local.ps1` và
   `test-phase1-gateway.ps1` hợp lệ. Chưa chạy runtime vì bước này đang thiết
   lập hợp đồng/configuration; xác minh runtime thuộc cổng cuối Giai đoạn 2.
+
+## Giai đoạn 2 — Bước 3: xác thực JWT tại service
+
+- Thêm `JwtAuthenticationFilter` và `JwtIdentity` vào mã nguồn chia sẻ; bật
+  filter ở Catalog, Purchase, Inventory và Sales. Mọi route ngoài `/health`,
+  `/swagger` và `OPTIONS` đòi Bearer JWT hợp lệ theo cùng secret, issuer,
+  audience và clock-skew config. Token được kiểm tra cả identity claims và
+  `branch_ids`; identity cùng request ID được đưa vào request attributes/
+  response header để middleware các bước sau sử dụng.
+- Auth không dùng filter chia sẻ này: Auth giữ `JwtTokenService` làm nơi phát
+  token và tiếp tục xác thực token tại các endpoint Auth hiện có. Gateway
+  tiếp tục xác minh JWT ở biên. Kiểm tra role theo từng endpoint và branch
+  scoping chưa thuộc bước này.
+- Điều chỉnh Play CSRF protected-header patterns ở Auth, Gateway và các
+  business service: Cookie và Basic Authorization vẫn cần CSRF, Bearer
+  Authorization không bị nhầm là browser credential tự động gửi. Điều này
+  cho phép client API dùng JWT thực hiện request ghi dữ liệu mà không cần
+  cookie CSRF; JWT filter vẫn bắt buộc token trên route bảo vệ.
+- Bằng chứng kiểm thử: Catalog `sbt test`; Auth `sbt test` — 69/69; Purchase,
+  Inventory và Sales `sbt "testOnly controllers.HomeControllerTest"` — mỗi
+  service kiểm tra request có JWT hợp lệ được phép và request thiếu token bị
+  từ chối; Gateway `sbt test` — 3/3. Đây là test, chưa phải bằng chứng runtime
+  trực tiếp.
+- Runtime Giai đoạn 2, role matrix, branch scoping, chuyển tiếp token/header
+  và audit log vẫn chưa hoàn thành; chưa bắt đầu Giai đoạn 3.

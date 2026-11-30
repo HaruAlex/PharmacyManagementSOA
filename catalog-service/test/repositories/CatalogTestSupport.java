@@ -23,10 +23,16 @@ public abstract class CatalogTestSupport extends WithApplication {
     protected Application provideApplication() {
         String databaseName = "catalog_test_" + DATABASE_SEQUENCE.incrementAndGet();
         return new GuiceApplicationBuilder()
+                .configure("play.http.secret.key", "auth-test-application-secret-key-32-bytes")
+                .configure("jwt.secret", "test-jwt-secret-at-least-32-bytes-long")
+                .configure("jwt.issuer", "test-issuer")
+                .configure("jwt.audience", "test-audience")
+                .configure("jwt.clock-skew-seconds", 0)
                 .configure("db.default.driver", "org.h2.Driver")
                 .configure("db.default.url", "jdbc:h2:mem:" + databaseName + ";MODE=MSSQLServer;DB_CLOSE_DELAY=-1")
                 .configure("db.default.username", "sa")
                 .configure("db.default.password", "")
+                .configure("db.default.hikaricp.initializationFailTimeout", -1)
                 .build();
     }
 
