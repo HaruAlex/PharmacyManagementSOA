@@ -69,6 +69,21 @@ public class AdminDevSeederTest {
     }
 
     @Test
+    void seeder_shouldRespectExplicitOptOutInDevMode() {
+        Config config = ConfigFactory.parseString("seed.enableDevAdmin=false");
+        when(environment.isProd()).thenReturn(false);
+        when(environment.mode()).thenReturn(Mode.DEV);
+
+        new AdminDevSeeder(userRepository, roleRepository, userBranchRepository,
+                branchLookupClient, passwordHasher, config, environment);
+
+        verify(branchLookupClient, never()).getAllActiveBranchIds();
+        verify(userRepository, never()).getByUsername(anyString());
+        verify(userRepository, never()).create(any());
+        verify(userBranchRepository, never()).replaceBranches(anyInt(), anyList());
+    }
+
+    @Test
     void seeder_shouldRunInDevMode() {
         // Arrange
         Config config = ConfigFactory.parseString(

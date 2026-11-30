@@ -51,7 +51,9 @@ public class AuthModule extends AbstractModule {
             Config config,
             ServiceResolver resolver,
             Environment environment) {
-        if (environment.isProd()) {
+        boolean httpLookupEnabled = config.hasPath("catalog.service.http-lookup-enabled")
+                && config.getBoolean("catalog.service.http-lookup-enabled");
+        if (environment.isProd() || httpLookupEnabled) {
             return new HttpBranchLookupClient(config, resolver);
         }
         return new FakeBranchLookupClient();

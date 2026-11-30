@@ -24,6 +24,7 @@ public class JupiterTestsTest {
                         selectClass("clients.FakeBranchLookupClientTest"),
                         selectPackage("controllers"),
                         selectPackage("errors"),
+                        selectPackage("modules"),
                         selectPackage("security"),
                         selectPackage("seed"),
                         selectPackage("services")

@@ -20,8 +20,8 @@ import java.util.concurrent.CompletableFuture;
 
 /**
  * Seeder tạo tài khoản admin/warehouse/pharmacist cho môi trường dev/test
- * Chỉ chạy khi Play mode là Dev/Test hoặc seed.enableDevAdmin=true
- * Production KHÔNG BAO GIỜ chạy seeder này
+ * Chạy trong Dev/Test theo mặc định, trừ khi seed.enableDevAdmin=false.
+ * Production không chạy seeder này.
  */
 @Singleton
 public class AdminDevSeeder {
@@ -65,9 +65,9 @@ public class AdminDevSeeder {
             return;
         }
 
-        boolean shouldSeed = environment.mode() == Mode.DEV
-                || environment.mode() == Mode.TEST
-                || (config.hasPath("seed.enableDevAdmin") && config.getBoolean("seed.enableDevAdmin"));
+        boolean shouldSeed = config.hasPath("seed.enableDevAdmin")
+                ? config.getBoolean("seed.enableDevAdmin")
+                : environment.mode() == Mode.DEV || environment.mode() == Mode.TEST;
         if (!shouldSeed) {
             System.out.println("[AdminDevSeeder] Dev seeding is disabled");
             return;
