@@ -309,6 +309,25 @@ hoặc invoice in `SKIP`, không bị tính là `PASS`. `run-local.ps1` không k
 được nếu thiếu biến cấu hình. Khi một kiểm tra thất bại, script in tối đa 25
 dòng log liên quan và che Bearer token, mật khẩu, JWT secret cùng audit secret.
 
+Sau khi cập nhật schema, chỉ chạy lại nhóm kiểm tra Catalog đã lỗi và các
+probe có fixture bằng chế độ sau:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1 `
+  -SchemaRecheckOnly `
+  -BranchAId 2 -BranchBId 3 `
+  -DrugId 1 -SaleUnitId 2 `
+  -AdjustmentDrugId 2 -AdjustmentLotId 3 `
+  -RunPriceAuditProbe -RunAdjustmentAuditProbe
+```
+
+Chế độ này vẫn đăng nhập AD/WH/SP để lấy token; chỉ kiểm tra branch context,
+AD chain-wide, cô lập branch Catalog cho WH/SP, giá và adjustment. Hai audit
+probe thay đổi giá/stock rồi gửi thao tác khôi phục để xác minh audit. Không
+chạy probe hủy hóa đơn; prescription cross-branch và invoice tiếp tục `SKIP`
+nếu không có fixture. Không dùng chế độ này nếu chưa xác nhận fixture và chưa
+chấp thuận các probe có mutation.
+
 ## 8. Dừng
 
 Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi động:
