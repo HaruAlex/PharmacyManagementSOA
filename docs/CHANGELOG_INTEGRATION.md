@@ -9,8 +9,9 @@
   configurable health checks, and Play shutdown deregistration.
 - Routed Gateway service discovery through the shared resolver and moved
   public service mapping and role policy to `api-gateway/conf/application.conf`.
-- Preserved the approved public prefixes: `/api/auth`, `/catalog`,
-  `/api/purchase`, `/api/inventory`, and `/api/sales`.
+- Preserved the approved public prefixes: `/api/auth`, `/api/catalog`,
+  `/api/purchase`, `/api/inventory`, and `/api/sales`; `/catalog` remains a
+  deprecated compatibility alias.
 - Added Gateway JWT/role/branch validation, trusted identity forwarding,
   stable request IDs, upstream method/path/query/body/status handling, retry
   exclusion, standard error envelopes, and CORS for the public prefixes.
@@ -52,12 +53,10 @@ Trạng thái kiểm tra Cổng Giai đoạn 1: người dùng quyết định k
   reachable và thêm address đó vào cấu hình host của từng service nếu nó khác
   `127.0.0.1`; không thêm wildcard cho production.
 
-The business endpoint mismatches documented in
-[`INTEGRATION_AUDIT.md`](./INTEGRATION_AUDIT.md) remain for later integration
-work. In particular, the Auth Catalog branch lookup path/response contract and
-Sales Inventory operations still do not match the currently exposed service
-routes; the clients now discover their destination through Consul, but their
-business API contracts were not changed in this phase.
+The historical findings in [`INTEGRATION_AUDIT.md`](./INTEGRATION_AUDIT.md)
+are a snapshot from Phase 0. The Auth-Catalog branch lookup path and response
+were rechecked for Phase 2 below; Sales-Inventory operations remain a separate
+integration item.
 
 ## Kiểm kê Gateway và stub — 2026-11-30
 
@@ -143,4 +142,27 @@ business API contracts were not changed in this phase.
   `localhost:1433/PharmacyManagementSOA`; Inventory còn đọc URL/user/password
   từ biến môi trường thay vì URL/credential cố định trong repository code.
 
-Giai đoạn 1 vẫn chờ người dùng duyệt; Giai đoạn 2 chưa bắt đầu.
+## Giai đoạn 2 — Bước 1: hợp đồng Auth-Catalog
+
+- Đã đối chiếu cấu hình Auth `catalog.service.activeBranchesPath` với route
+  Catalog: cả hai dùng `GET /api/v1/catalog/branches`.
+- `BranchRepository.findAll()` chỉ trả các chi nhánh `IsActive = 1`;
+  `BranchController.list()` trả `{ "items": [...], "total": n }`, mỗi phần tử
+  có `id` dạng số nguyên. `HttpBranchLookupClient` đọc `items[].id`, loại ID
+  trùng và từ chối response hoặc ID sai định dạng.
+- Auth dùng danh sách này để kiểm tra chi nhánh khi gán quyền và chọn chi
+  nhánh; JWT lấy `branch_ids` từ các chi nhánh đã gán cho tài khoản. Không cần
+  đổi route hoặc response Catalog, nên các prefix công khai `/api/catalog` và
+  alias `/catalog` được giữ nguyên.
+- Bằng chứng kiểm thử: `auth-service` `sbt test` — 69 JUnit 5 tests found,
+  69 successful. Kiểm thử riêng `testOnly clients.HttpBranchLookupClientTest`
+  không phát hiện test do bộ test JUnit 5 được chạy qua `JupiterTestsTest`;
+  vì vậy kết quả suite là bằng chứng dùng ở trên.
+- Giới hạn cần giữ rõ: Auth chọn `FakeBranchLookupClient` ở Dev/Test và chỉ
+  dùng HTTP/Consul ở Production. Vì vậy kiểm thử này xác nhận hợp đồng client
+  và mã nguồn Catalog, chưa phải bằng chứng runtime Dev gọi Catalog. Bước
+  runtime cuối Giai đoạn 2 phải dùng cấu hình có HTTP lookup khi cần xác minh
+  branch IDs thật.
+
+Giai đoạn 1 đã được người dùng duyệt. Giai đoạn 2 đang triển khai; chưa bắt đầu
+Giai đoạn 3.
