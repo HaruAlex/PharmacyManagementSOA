@@ -58,6 +58,10 @@ PUT     /api/permissions/:id                controllers.PermissionController.upd
 # Audit Logs
 GET     /api/audit-logs                     controllers.AuditLogController.search(request: Request)
 
+# Internal service-to-service endpoint; intentionally not routed by API Gateway.
++nocsrf
+POST    /internal/audit                     controllers.InternalAuditController.write(request: Request)
+
 # ============================================================================
 # USER MANAGEMENT ENDPOINTS (Phase 4 - Admin only)
 # ============================================================================

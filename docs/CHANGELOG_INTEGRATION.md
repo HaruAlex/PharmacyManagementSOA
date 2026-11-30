@@ -291,3 +291,23 @@ Giai đoạn 3.
   execution and branch-specific runtime requests remain unverified because
   local runtime credentials are not configured in this environment.
 
+## Giai đoạn 2 — Bước 5a: Internal audit write endpoint
+
+- Auth already had an `AuditService` and an AD-only search API, but no
+  service-to-service write endpoint. Added `POST /internal/audit`, intentionally
+  outside the Gateway route table. It requires both the original user JWT and
+  `X-Audit-Service-Token`; service-token comparison uses
+  `MessageDigest.isEqual`.
+- Actor ID comes only from the verified JWT. Branch comes from the JWT's
+  `current_branch_id` or an assigned `X-Branch-Id`; the endpoint rejects
+  `userId`/`branchId` in the request body. Responses use the standard
+  `{ success, code, message, requestId }` error envelope.
+- `AUDIT_SERVICE_TOKEN` is optional at service startup so the endpoint remains
+  disabled when unset; it must be configured with a distinct value of at least
+  32 bytes to enable internal writes. The example file contains only a
+  placeholder, not a usable credential.
+- Verification: `auth-service` `sbt -batch test` — 74 JUnit 5 tests found,
+  74 successful. Unit coverage includes successful writes, missing/wrong
+  service credentials, missing JWT, body override rejection, and unauthorized
+  branches. Runtime calls with real local JWT/configuration remain outstanding.
+

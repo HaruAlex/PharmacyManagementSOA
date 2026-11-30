@@ -35,6 +35,28 @@ public class AuditService {
 
     public void write(Integer userId, Integer branchId, String actionCode,
                       String entityName, Long entityId, String details) {
+        try {
+            auditLogRepository.write(createAuditLog(userId, branchId, actionCode, entityName, entityId, details));
+        } catch (Exception e) {
+            System.err.println("Failed to write audit log: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    public Long writeFromService(
+            Integer userId, Integer branchId, String actionCode,
+            String entityName, Long entityId, String details) {
+        Long auditLogId = auditLogRepository.write(
+                createAuditLog(userId, branchId, actionCode, entityName, entityId, details));
+        if (auditLogId == null) {
+            throw new IllegalStateException("Audit repository did not return an audit log ID");
+        }
+        return auditLogId;
+    }
+
+    private AuditLog createAuditLog(
+            Integer userId, Integer branchId, String actionCode,
+            String entityName, Long entityId, String details) {
         AuditLog auditLog = new AuditLog();
         auditLog.setUserId(userId);
         auditLog.setBranchId(branchId);
@@ -44,13 +66,7 @@ public class AuditService {
         auditLog.setDetails(details != null && details.length() > 1000
                 ? details.substring(0, 1000) : details);
         auditLog.setCreatedAt(clock.instant());
-
-        try {
-            auditLogRepository.write(auditLog);
-        } catch (Exception e) {
-            System.err.println("Failed to write audit log: " + e.getMessage());
-            e.printStackTrace();
-        }
+        return auditLog;
     }
 
     /**
