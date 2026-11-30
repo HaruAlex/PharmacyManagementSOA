@@ -25,7 +25,7 @@ import java.util.function.Function;
 
 public final class JwtAuthenticationFilter extends Filter {
     private static final Set<String> ALLOWED_ROLES = Set.of("AD", "WH", "SP");
-    private static final TypedKey<String> REQUEST_ID = TypedKey.create("service-request-id");
+    private static final TypedKey<String> REQUEST_ID = BranchContext.REQUEST_ID;
 
     private final JWTVerifier verifier;
     private final List<String> publicPathPrefixes;
@@ -71,10 +71,15 @@ public final class JwtAuthenticationFilter extends Filter {
 
         try {
             JwtIdentity identity = readIdentity(verifier.verify(token));
+            BranchContext branchContext = BranchContext.resolve(identity, requestWithId);
             Http.RequestHeader authenticated = requestWithId.addAttr(
                     JwtIdentity.REQUEST_IDENTITY,
-                    identity);
+                    identity).addAttr(
+                    BranchContext.REQUEST_CONTEXT,
+                    branchContext);
             return withRequestId(next.apply(authenticated), requestId);
+        } catch (BranchContext.BranchContextException exception) {
+            return branchError(requestId, exception);
         } catch (JWTVerificationException | IllegalArgumentException exception) {
             return unauthorized(requestId);
         }
@@ -134,6 +139,20 @@ public final class JwtAuthenticationFilter extends Filter {
         body.put("requestId", requestId);
         return java.util.concurrent.CompletableFuture.completedFuture(
                 play.mvc.Results.status(Http.Status.UNAUTHORIZED, body)
+                        .as("application/json")
+                        .withHeader("X-Request-Id", requestId));
+    }
+
+    private CompletionStage<Result> branchError(
+            String requestId,
+            BranchContext.BranchContextException exception) {
+        ObjectNode body = Json.newObject();
+        body.put("success", false);
+        body.put("code", exception.code());
+        body.put("message", exception.getMessage());
+        body.put("requestId", requestId);
+        return java.util.concurrent.CompletableFuture.completedFuture(
+                play.mvc.Results.status(exception.status(), body)
                         .as("application/json")
                         .withHeader("X-Request-Id", requestId));
     }

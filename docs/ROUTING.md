@@ -64,7 +64,23 @@ Catalog, Purchase, Inventory, and Sales also validate the shared JWT directly,
 so calling a service without going through Gateway does not bypass token
 validation. `/health`, `/swagger` and `OPTIONS` remain public. Auth keeps using
 its own token validation and remains the only token issuer. Service-level
-endpoint role checks and branch scoping are still pending in Phase 2.
+endpoint role checks and branch scoping are being implemented in Phase 2.
+
+## Branch context
+
+Business services derive the selected branch from `X-Branch-Id`, falling back
+to the JWT `current_branch_id` when the header is absent. A supplied branch
+must be in the JWT `branch_ids`; invalid IDs return 400 and unassigned IDs
+return 403. WH/SP reads are scoped to the selected branch. AD reads are scoped
+when a branch is selected and can span all branches when none is selected.
+Writes that require a branch must use the authenticated context; a body
+`branchId` cannot select or override it.
+
+Catalog's internal route
+`GET /api/v1/catalog/branches/transfer-targets` returns only `id`, `name`, and
+`status` for active destination branches, excluding the selected source branch.
+It is intended for WH/AD transfer selection; transfer creation must still
+validate that the target exists, is active, and differs from the source.
 
 ## Response behavior
 

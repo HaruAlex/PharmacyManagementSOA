@@ -3,6 +3,7 @@ package controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
+import models.Branch;
 import models.Drug;
 import models.DrugGroup;
 import models.Manufacturer;
@@ -11,6 +12,7 @@ import org.junit.Test;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
+import repositories.BranchRepository;
 import repositories.CatalogTestSupport;
 import repositories.DrugGroupRepository;
 import repositories.DrugRepository;
@@ -52,6 +54,77 @@ public class CatalogControllerTest extends CatalogTestSupport {
                 .bodyJson(Json.parse("{\"status\":\"INACTIVE\"}")));
         assertEquals(OK, changed.status());
         assertEquals("INACTIVE", responseJson(changed).get("status").asText());
+    }
+
+    @Test
+    public void branchReadsUseSelectedScopeAndTransferTargetsExposeOnlyMinimalFields() {
+        long branchA = createBranch("CN911", "Branch A");
+        long branchB = createBranch("CN912", "Branch B");
+
+        Result adminAll = route(app, authenticatedRequest("AD", List.of(1, 2), null)
+                .method(GET)
+                .uri("/api/v1/catalog/branches"));
+        assertEquals(OK, adminAll.status());
+        assertEquals(2, responseJson(adminAll).get("total").asInt());
+
+        Result adminSelected = route(app, authenticatedRequest("AD", List.of(1, 2), null)
+                .header("X-Branch-Id", Long.toString(branchA))
+                .method(GET)
+                .uri("/api/v1/catalog/branches"));
+        assertEquals(OK, adminSelected.status());
+        assertEquals(1, responseJson(adminSelected).get("total").asInt());
+        assertEquals(branchA, responseJson(adminSelected).get("items").get(0).get("id").asLong());
+
+        Result whSelected = route(app, authenticatedRequest("WH", List.of((int) branchA), null)
+                .header("X-Branch-Id", Long.toString(branchA))
+                .method(GET)
+                .uri("/api/v1/catalog/branches"));
+        assertEquals(OK, whSelected.status());
+        assertEquals(1, responseJson(whSelected).get("total").asInt());
+
+        Result whBranchB = route(app, authenticatedRequest("WH", List.of((int) branchA), null)
+                .header("X-Branch-Id", Long.toString(branchA))
+                .method(GET)
+                .uri("/api/v1/catalog/branches/" + branchB));
+        assertEquals(play.mvc.Http.Status.FORBIDDEN, whBranchB.status());
+        assertEquals("BRANCH_FORBIDDEN", responseJson(whBranchB).get("code").asText());
+
+        Result targets = route(app, authenticatedRequest("WH", List.of((int) branchA), null)
+                .header("X-Branch-Id", Long.toString(branchA))
+                .method(GET)
+                .uri("/api/v1/catalog/branches/transfer-targets"));
+        assertEquals(OK, targets.status());
+        JsonNode target = responseJson(targets).get("items").get(0);
+        assertEquals(branchB, target.get("id").asLong());
+        assertEquals("Branch B", target.get("name").asText());
+        assertEquals("ACTIVE", target.get("status").asText());
+        assertTrue(target.size() == 3);
+
+        app.injector().instanceOf(BranchRepository.class).setActive(branchB, false);
+        Result afterDeactivation = route(app, authenticatedRequest("WH", List.of((int) branchA), null)
+                .header("X-Branch-Id", Long.toString(branchA))
+                .method(GET)
+                .uri("/api/v1/catalog/branches/transfer-targets"));
+        assertEquals(0, responseJson(afterDeactivation).get("total").asInt());
+    }
+
+    @Test
+    public void serviceRejectsBranchHeaderNotPresentInJwt() {
+        Result result = route(app, authenticatedRequest("WH", List.of(1), null)
+                .header("X-Branch-Id", "2")
+                .method(GET)
+                .uri("/api/v1/catalog/branches"));
+        assertEquals(play.mvc.Http.Status.FORBIDDEN, result.status());
+        assertEquals("BRANCH_FORBIDDEN", responseJson(result).get("code").asText());
+    }
+
+    @Test
+    public void warehouseRequiresSelectedBranchForBranchDirectoryReads() {
+        Result result = route(app, authenticatedRequest("WH", List.of(1), null)
+                .method(GET)
+                .uri("/api/v1/catalog/branches"));
+        assertEquals(play.mvc.Http.Status.FORBIDDEN, result.status());
+        assertEquals("BRANCH_REQUIRED", responseJson(result).get("code").asText());
     }
 
     @Test
@@ -182,18 +255,33 @@ public class CatalogControllerTest extends CatalogTestSupport {
     }
 
     private Http.RequestBuilder authenticatedRequest() {
+        return authenticatedRequest("AD", List.of(1, 2), null);
+    }
+
+    private Http.RequestBuilder authenticatedRequest(String role, List<Integer> branches, Integer currentBranchId) {
         Instant now = Instant.now();
-        String token = JWT.create()
+        com.auth0.jwt.JWTCreator.Builder builder = JWT.create()
                 .withIssuer("test-issuer")
                 .withAudience("test-audience")
                 .withSubject("17")
                 .withClaim("userId", 17)
-                .withClaim("role", "AD")
-                .withClaim("branch_ids", List.of(1, 2))
+                .withClaim("role", role)
+                .withClaim("branch_ids", branches)
                 .withIssuedAt(Date.from(now))
-                .withExpiresAt(Date.from(now.plusSeconds(600)))
-                .sign(Algorithm.HMAC256(JWT_SECRET));
+                .withExpiresAt(Date.from(now.plusSeconds(600)));
+        if (currentBranchId != null) {
+            builder.withClaim("current_branch_id", currentBranchId);
+        }
+        String token = builder.sign(Algorithm.HMAC256(JWT_SECRET));
         return new Http.RequestBuilder()
                 .header("Authorization", "Bearer " + token);
+    }
+
+    private long createBranch(String code, String name) {
+        Branch branch = new Branch();
+        branch.setCode(code);
+        branch.setName(name);
+        branch.setType("STORE");
+        return app.injector().instanceOf(BranchRepository.class).create(branch).getId();
     }
 }

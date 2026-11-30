@@ -213,3 +213,24 @@ Giai đoạn 3.
   trực tiếp.
 - Runtime Giai đoạn 2, role matrix, branch scoping, chuyển tiếp token/header
   và audit log vẫn chưa hoàn thành; chưa bắt đầu Giai đoạn 3.
+
+## Giai đoạn 2 — Bước 4a: Catalog branch scope
+
+- Added shared `BranchContext` resolution to the business-service JWT filter.
+  At each service, `X-Branch-Id` now takes precedence over
+  `current_branch_id`; malformed IDs return 400, and IDs outside the signed
+  `branch_ids` return 403 before controller execution.
+- Catalog branch list and ID reads now respect the selected branch. AD can
+  list all active branches without a selection; WH/SP are restricted to their
+  selected branch. Branch metadata writes are AD-only and honor the selected
+  branch when one is present.
+- Added `GET /api/v1/catalog/branches/transfer-targets` for WH/AD. It exposes
+  only `id`, `name`, and `status` for other active branches, excluding the
+  selected source branch. Inventory must still validate target existence,
+  active status, and source/target inequality before creating a transfer.
+- Catalog verification: `sbt -batch test` — 21 passed, 0 failed.
+- Known integration limitation: Auth's production `HttpBranchLookupClient`
+  currently makes its Catalog request without a Bearer token. Catalog branch
+  routes remain protected; correcting Auth's service-to-service identity
+  propagation is not part of this Catalog commit.
+

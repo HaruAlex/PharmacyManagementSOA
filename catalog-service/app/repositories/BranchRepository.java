@@ -1,6 +1,7 @@
 package repositories;
 
 import models.Branch;
+import models.BranchSummary;
 import play.db.Database;
 
 import javax.inject.Inject;
@@ -34,6 +35,44 @@ public class BranchRepository extends CatalogRepositorySupport {
                 }
             }
             return branches;
+        });
+    }
+
+    public List<BranchSummary> findActiveTransferTargets(Integer sourceBranchId) {
+        return db.withConnection(connection -> {
+            List<BranchSummary> branches = new ArrayList<>();
+            String sql = "SELECT BranchId, BranchName, IsActive FROM catalog.Branches " +
+                    "WHERE IsActive = 1" +
+                    (sourceBranchId == null ? "" : " AND BranchId <> ?") +
+                    " ORDER BY BranchCode";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                if (sourceBranchId != null) {
+                    statement.setInt(1, sourceBranchId);
+                }
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        branches.add(new BranchSummary(
+                                rows.getLong("BranchId"),
+                                rows.getString("BranchName"),
+                                rows.getBoolean("IsActive") ? "ACTIVE" : "INACTIVE"));
+                    }
+                }
+            }
+            return branches;
+        });
+    }
+
+    public Optional<Branch> findActiveById(long id) {
+        return db.withConnection(connection -> {
+            String sql = "SELECT BranchId, BranchCode, BranchName, Address, Phone, BranchType, " +
+                    "LicenseNumber, LicenseExpiry, IsActive " +
+                    "FROM catalog.Branches WHERE BranchId = ? AND IsActive = 1";
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                statement.setLong(1, id);
+                try (ResultSet rows = statement.executeQuery()) {
+                    return rows.next() ? Optional.of(map(rows)) : Optional.empty();
+                }
+            }
         });
     }
 

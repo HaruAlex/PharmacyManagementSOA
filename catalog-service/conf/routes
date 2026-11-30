@@ -14,8 +14,9 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 
 # Branch CRUD and lifecycle
-GET     /api/v1/catalog/branches                         controllers.BranchController.list()
-GET     /api/v1/catalog/branches/:id                     controllers.BranchController.get(id: Long)
+GET     /api/v1/catalog/branches                         controllers.BranchController.list(request: Request)
+GET     /api/v1/catalog/branches/transfer-targets        controllers.BranchController.transferTargets(request: Request)
+GET     /api/v1/catalog/branches/:id                     controllers.BranchController.get(request: Request, id: Long)
 POST    /api/v1/catalog/branches                         controllers.BranchController.create(request: Request)
 PUT     /api/v1/catalog/branches/:id                     controllers.BranchController.update(id: Long, request: Request)
 PATCH   /api/v1/catalog/branches/:id/status              controllers.BranchController.changeStatus(id: Long, request: Request)
