@@ -172,8 +172,12 @@ Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi 
 
 ```powershell
 .\scripts\run-local.ps1 -Stop -StopPort 9013
+.\scripts\run-local.ps1 -Stop -StopPort 9100
 .\scripts\run-local.ps1 -Stop
 ```
+
+Lệnh dừng cổng `9100` cũng deregister đúng `gateway-stub-<ServiceAddress>-9100`
+khỏi Consul.
 
 Nếu một service không lên, xem cặp log `logs\<service>-<port>.out.log` và
 `logs\<service>-<port>.err.log`. Launcher dừng chờ ngay khi process thoát và

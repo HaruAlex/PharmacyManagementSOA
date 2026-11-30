@@ -83,7 +83,8 @@ business API contracts were not changed in this phase.
 - `scripts/run-local.ps1` là launcher được dùng cho gate; chỉ cho phép Gateway
   chính ở `9000`, và chỉ bật stub khi có `-StartStub`. Stub được gọi qua route
   cấu hình `/api/stub` trên Gateway chính; không có sửa code Gateway dành riêng
-  cho stub.
+  cho stub. Dừng riêng cổng `9100` deregister đúng Consul service ID; đã xác
+  minh registration biến mất và listener stub đóng.
 - Các launcher cũ `scripts/start-all.ps1` và `scripts/demo-soa-instances.ps1`
   cũng chỉ gọi cùng project `api-gateway` tại `9000`; chúng không triển khai
   Gateway thứ hai. `scripts/smoke-gateway.ps1`, `scripts/test-load-balancing.ps1`,

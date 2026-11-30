@@ -44,6 +44,10 @@ function Stop-PidFile {
     param([string]$PidFile)
     if (-not (Test-Path $PidFile)) { return }
     $instanceId = [System.IO.Path]::GetFileNameWithoutExtension($PidFile)
+    $serviceIdFile = "$PidFile.service-id"
+    if (Test-Path $serviceIdFile) {
+        $instanceId = (Get-Content $serviceIdFile -Raw).Trim()
+    }
     if ($instanceId -ne "consul") {
         try {
             Invoke-RestMethod -Method Put -Uri "$ConsulAddress/v1/agent/service/deregister/$instanceId" `
@@ -59,6 +63,7 @@ function Stop-PidFile {
         Stop-Process -Id $targetPid -Force -ErrorAction SilentlyContinue
     }
     Remove-Item $PidFile -Force -ErrorAction SilentlyContinue
+    Remove-Item $serviceIdFile -Force -ErrorAction SilentlyContinue
 }
 
 function Start-Consul {
@@ -296,7 +301,10 @@ if ($StartStub) {
             -RedirectStandardOutput (Join-Path $LogDir "gateway-stub.out.log") `
             -RedirectStandardError (Join-Path $LogDir "gateway-stub.err.log") `
             -PassThru -WindowStyle Hidden
-        $process.Id | Set-Content (Join-Path $PidDir "gateway-stub.pid")
+        $stubPidFile = Join-Path $PidDir "gateway-stub-$stubPort.pid"
+        $process.Id | Set-Content $stubPidFile
+        "gateway-stub-$ServiceAddress-$stubPort" |
+            Set-Content "$stubPidFile.service-id"
         Wait-Http -Port $stubPort -Name "gateway-stub" -TimeoutSeconds 15 -LaunchedProcess $process
     }
 }
