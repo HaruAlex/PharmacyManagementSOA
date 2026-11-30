@@ -1,8 +1,9 @@
 # Integration Plan
 
 **Trạng thái:** Giai đoạn 0/1 đã hoàn tất; người dùng đã duyệt Giai đoạn 1.
-Giai đoạn 2 đang triển khai; lượt runtime đầu đã chạy nhưng cổng chưa đạt do
-schema Catalog không khớp. Chưa bắt đầu Giai đoạn 3.
+Giai đoạn 2 đang triển khai; schema Catalog hiện khớp manifest theo phép so
+sánh chỉ đọc và các kiểm tra chọn lọc đã chạy. Cổng vẫn chưa đạt do chưa xác
+minh được audit adjustment với kho DB-backed. Chưa bắt đầu Giai đoạn 3.
 
 ## Giai đoạn 0 — Khảo sát
 
@@ -91,17 +92,19 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - [x] Auth→Catalog chuyển tiếp JWT người dùng gốc và `X-Request-Id`; khi
   chọn branch gửi `X-Branch-Id`, khi AD gán branch không gửi branch header.
   Unit test dùng HTTP client thật tới local HTTP server (không dùng Fake).
-  Runtime bật client thật qua Consul; lời gọi chọn branch nhận HTTP 500 do
-  Catalog query lỗi schema (`LicenseNumber`), nên chưa xác nhận luồng thành công.
+  Runtime bật client thật qua Consul; sau khi schema được đồng bộ, chọn branch
+  thành công HTTP 200. Luồng gán branch chưa được kiểm tra lại runtime.
 - [x] Các lời gọi service-to-service hiện có chuyển tiếp JWT gốc,
   `X-Branch-Id`, `X-Request-Id`; target qua resolver Consul. Bằng chứng test
-  hiện chỉ có unit test; runtime xác nhận còn chờ.
+  có unit test; runtime đã xác nhận Auth chọn branch qua Catalog thật, các
+  luồng service-to-service khác chưa được xác minh lại.
 - [x] Thêm internal audit write API và shared client qua resolver; đã nối log
   giá Catalog, điều chỉnh kho Inventory, hủy hóa đơn Sales; Auth tiếp tục log
   đổi quyền qua AuditService. Unit tests có sẵn; runtime xác nhận endpoint ghi
   audit hợp lệ và các trường hợp thiếu/sai secret.
-- [ ] Chạy `scripts/test-phase2-gateway.ps1`: đã chạy runtime, kết quả
-  `PASS=62 FAIL=6 SKIP=4`; xem chi tiết và blockers bên dưới.
+- [ ] Chạy đầy đủ `scripts/test-phase2-gateway.ps1`: lần đầu đạt
+  `PASS=62 FAIL=6 SKIP=4`; recheck chọn lọc sau đồng bộ schema đạt
+  `PASS=35 FAIL=0 SKIP=3`. Cổng vẫn chờ adjustment audit DB-backed.
 - [x] Prescriptions: AD/SP được truy cập, WH bị 403 qua runtime. Tồn đọng SP
   đọc hồ sơ đơn chi nhánh khác vẫn được ghi nhận; probe cross-branch `SKIP`
   vì không có fixture.
@@ -114,13 +117,15 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - [x] Login/refresh/logout AD/WH/SP qua Gateway đều HTTP 200. Trên cả năm
   service, probe trực tiếp thiếu token → 401, sai role → 403, đúng role → 200;
   token hết hạn/sai issuer/sai audience đều 401.
-- [ ] Branch: WH đọc branch B bị 403; body branch/actor mismatch bị từ chối.
-  AD chain-wide/explicit branch và Auth chọn branch chưa xác nhận vì Catalog
-  trả HTTP 500 do schema.
+- [x] Branch: WH/SP đọc branch B (danh sách và ID) bị 403; AD chain-wide,
+  explicit branch scope và Auth chọn branch đều thành công sau đồng bộ schema.
+  Body branch/actor mismatch đã bị từ chối ở lượt runtime ban đầu.
 - [x] Audit: JWT + secret ghi được và có audit row; thiếu secret 401, sai
   secret 403, qua Gateway 404.
-- [ ] Chưa chạy mutation giá/tồn; invoice cancellation không chạy theo chỉ thị
-  người dùng. Tồn kho lot 3 giữ nguyên `800.00` trước/sau lượt không mutation.
+- [x] Giá Catalog được đổi, có dòng `DRUG_SALE_PRICE_UPDATED`, rồi phục hồi về
+  giá ban đầu `NULL`; lot 3 giữ nguyên `800.00`.
+- [ ] Adjustment audit chưa xác minh được với kho DB-backed; invoice
+  cancellation không chạy theo chỉ thị người dùng.
 
 ### Kết quả runtime Giai đoạn 2 — 2026-11-30
 
@@ -143,9 +148,29 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - Đã sửa Purchase để từ chối role SP ở service boundary; runtime probe sau sửa
   trả 403. Unit suite Purchase: 11 passed, 0 failed.
 
-Các lỗi schema cần được xử lý trước khi có thể đạt cổng Giai đoạn 2. Không
-chạy price/stock mutation cho tới khi kiểm tra được trạng thái giá và xác nhận
-schema/fixture phù hợp. Lệnh khởi chạy và kiểm thử nằm trong `docs/RUN_LOCAL.md`.
+### Recheck chọn lọc sau khi schema khớp — 2026-11-30
+
+- Ảnh kết quả của `06_compare_schema_readonly.sql` chỉ có bảng phụ
+  `dbo.sysdiagrams`; không thấy bảng/cột repo thiếu hoặc lệch.
+- `scripts/test-phase2-gateway.ps1 -SchemaRecheckOnly` đạt `PASS=35 FAIL=0
+  SKIP=3`. Auth chọn branch HTTP 200; AD chain-wide và explicit scope pass;
+  WH/SP không đọc được branch B qua danh sách hoặc ID; SP bị từ chối ở
+  Catalog transfer-targets.
+- Giá `catalog.DrugUnitConversions` của drug 1/unit 2 hợp lệ là `NULL`.
+  Probe đổi giá và ghi audit `DRUG_SALE_PRICE_UPDATED` đều HTTP 200; giá được
+  phục hồi về `NULL`. Lot 3 vẫn `800.00`; không hủy hóa đơn.
+- Adjustment probe ban đầu dùng SQL fixture branch 2/drug 2/lot 3 và nhận
+  HTTP 400. Nguyên nhân là Inventory hiện bind
+  `StockAdjustmentRepository` vào `InMemoryStockAdjustmentRepository`, chỉ
+  seed branch 2/drug 101/lot 203; không có lot DB-backed tương ứng. Không có
+  adjustment nào được tạo. Recheck sau đó để mục này `SKIP` thay vì dùng sai
+  fixture. Cần repository/schema persistence phù hợp trước khi xác nhận
+  adjustment audit runtime.
+- Prescription cross-branch và invoice cancellation vẫn `SKIP` vì không có
+  fixture; trạng thái prescription SP đọc chéo chi nhánh vẫn là vấn đề tồn
+  đọng. Cổng Giai đoạn 2 chưa đạt; Giai đoạn 3 chưa bắt đầu.
+
+Lệnh khởi chạy và kiểm thử nằm trong `docs/RUN_LOCAL.md`.
 
 ## Giai đoạn 3 — Tích hợp nghiệp vụ
 
