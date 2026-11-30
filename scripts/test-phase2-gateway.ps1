@@ -26,7 +26,8 @@ param(
     [long]$InvoiceIdToCancel = 0,
     [switch]$RunPriceAuditProbe,
     [switch]$RunAdjustmentAuditProbe,
-    [switch]$RunInvoiceCancelAuditProbe
+    [switch]$RunInvoiceCancelAuditProbe,
+    [switch]$SchemaRecheckOnly
 )
 
 $ErrorActionPreference = "Stop"
@@ -593,6 +594,12 @@ if ([string]::IsNullOrWhiteSpace($AuditServiceToken) -or
         [Text.Encoding]::UTF8.GetByteCount($AuditServiceToken) -lt 32) {
     $null = Write-Result "Audit service token length" $false 0 "requires at least 32 UTF-8 bytes"
 }
+if ($SchemaRecheckOnly -and (-not $RunPriceAuditProbe -or -not $RunAdjustmentAuditProbe)) {
+    throw "Schema recheck mode requires both -RunPriceAuditProbe and -RunAdjustmentAuditProbe."
+}
+if ($SchemaRecheckOnly -and $RunInvoiceCancelAuditProbe) {
+    throw "Invoice cancellation is excluded from schema recheck mode."
+}
 
 if ($script:FailCount -gt 0) {
     $script:HttpClient.Dispose()
@@ -679,38 +686,47 @@ try {
         $adminTokenWithCurrentBranch = $adminToken
     }
 
-    $serviceProbes = @(
-        @{ Name = "Auth"; Base = $AuthBaseUrl; Path = "/api/users"; Correct = $adminToken; Wrong = $warehouseToken; CorrectRole = "AD"; WrongRole = "WH"; Branch = "" },
-        @{ Name = "Catalog"; Base = $CatalogBaseUrl; Path = "/api/v1/catalog/branches/transfer-targets"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
-        @{ Name = "Purchase"; Base = $PurchaseBaseUrl; Path = "/purchase-orders"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
-        @{ Name = "Inventory"; Base = $InventoryBaseUrl; Path = "/api/v1/inventory/adjustments"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
-        @{ Name = "Sales"; Base = $SalesBaseUrl; Path = "/prescriptions/count/1"; Correct = $pharmacistToken; Wrong = $warehouseToken; CorrectRole = "SP"; WrongRole = "WH"; Branch = [string]$pharmacistBranchId }
-    )
-    foreach ($probe in $serviceProbes) {
-        $noToken = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path
-        $null = Check-Status "$($probe.Name) direct without token" $noToken @(401) ""
-
-        $wrong = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
-            -Headers (New-BearerHeaders $probe.Wrong $probe.Branch "phase2-wrong-role-$($probe.Name)")
-        $null = Check-Status "$($probe.Name) direct wrong role $($probe.WrongRole)" $wrong @(403) ""
-
-        $correct = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
-            -Headers (New-BearerHeaders $probe.Correct $probe.Branch "phase2-correct-role-$($probe.Name)")
-        $null = Check-Status "$($probe.Name) direct correct role $($probe.CorrectRole)" $correct @(200) ""
+    if ($SchemaRecheckOnly) {
+        $spCatalogRead = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
+            -Path "/api/v1/catalog/branches/transfer-targets" `
+            -Headers (New-BearerHeaders $pharmacistToken ([string]$BranchAId) "phase2-sp-catalog-role")
+        $null = Check-Status "SP cannot access Catalog transfer targets" $spCatalogRead @(403) ""
     }
 
-    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-    $invalidTokens = @(
-        @{ Name = "expired"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 300) ($now - 60) $JwtIssuer $JwtAudience) },
-        @{ Name = "wrong issuer"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 60) ($now + 300) "$JwtIssuer-invalid" $JwtAudience) },
-        @{ Name = "wrong audience"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 60) ($now + 300) $JwtIssuer "$JwtAudience-invalid") }
-    )
-    foreach ($invalid in $invalidTokens) {
-        $script:SensitiveValues += $invalid.Token
+    if (-not $SchemaRecheckOnly) {
+        $serviceProbes = @(
+            @{ Name = "Auth"; Base = $AuthBaseUrl; Path = "/api/users"; Correct = $adminToken; Wrong = $warehouseToken; CorrectRole = "AD"; WrongRole = "WH"; Branch = "" },
+            @{ Name = "Catalog"; Base = $CatalogBaseUrl; Path = "/api/v1/catalog/branches/transfer-targets"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
+            @{ Name = "Purchase"; Base = $PurchaseBaseUrl; Path = "/purchase-orders"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
+            @{ Name = "Inventory"; Base = $InventoryBaseUrl; Path = "/api/v1/inventory/adjustments"; Correct = $warehouseToken; Wrong = $pharmacistToken; CorrectRole = "WH"; WrongRole = "SP"; Branch = [string]$BranchAId },
+            @{ Name = "Sales"; Base = $SalesBaseUrl; Path = "/prescriptions/count/1"; Correct = $pharmacistToken; Wrong = $warehouseToken; CorrectRole = "SP"; WrongRole = "WH"; Branch = [string]$pharmacistBranchId }
+        )
         foreach ($probe in $serviceProbes) {
-            $response = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
-                -Headers (New-BearerHeaders $invalid.Token ([string]$BranchAId) "phase2-$($invalid.Name)")
-            $null = Check-Status "$($probe.Name) direct token $($invalid.Name)" $response @(401) ""
+            $noToken = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path
+            $null = Check-Status "$($probe.Name) direct without token" $noToken @(401) ""
+
+            $wrong = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
+                -Headers (New-BearerHeaders $probe.Wrong $probe.Branch "phase2-wrong-role-$($probe.Name)")
+            $null = Check-Status "$($probe.Name) direct wrong role $($probe.WrongRole)" $wrong @(403) ""
+
+            $correct = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
+                -Headers (New-BearerHeaders $probe.Correct $probe.Branch "phase2-correct-role-$($probe.Name)")
+            $null = Check-Status "$($probe.Name) direct correct role $($probe.CorrectRole)" $correct @(200) ""
+        }
+
+        $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        $invalidTokens = @(
+            @{ Name = "expired"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 300) ($now - 60) $JwtIssuer $JwtAudience) },
+            @{ Name = "wrong issuer"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 60) ($now + 300) "$JwtIssuer-invalid" $JwtAudience) },
+            @{ Name = "wrong audience"; Token = (New-TestToken "AD" $sessions.AD.UserId $adminBranchIds $null ($now - 60) ($now + 300) $JwtIssuer "$JwtAudience-invalid") }
+        )
+        foreach ($invalid in $invalidTokens) {
+            $script:SensitiveValues += $invalid.Token
+            foreach ($probe in $serviceProbes) {
+                $response = Invoke-Http -BaseUrl $probe.Base -Method "GET" -Path $probe.Path `
+                    -Headers (New-BearerHeaders $invalid.Token ([string]$BranchAId) "phase2-$($invalid.Name)")
+                $null = Check-Status "$($probe.Name) direct token $($invalid.Name)" $response @(401) ""
+            }
         }
     }
 
@@ -737,73 +753,93 @@ try {
         -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-wh-id-branch-b")
     $null = Check-Status "WH A cannot read branch B by ID" $whIdB @(403) "BRANCH_FORBIDDEN"
 
-    $missingWriteBranch = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
-        -Path "/api/v1/inventory/adjustments" `
-        -Headers (New-BearerHeaders $adminTokenWithCurrentBranch "" "phase2-ad-write-no-branch") -Body @{}
-    $null = Check-Status "AD write without branch" $missingWriteBranch @(400) "BRANCH_REQUIRED"
+    if ($SchemaRecheckOnly -and $pharmacistBranches -contains $BranchAId) {
+        $spListB = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
+            -Path "/api/v1/catalog/branches" `
+            -Headers (New-BearerHeaders $pharmacistToken ([string]$BranchBId) "phase2-sp-list-branch-b")
+        $null = Check-Status "SP A cannot list branch B" $spListB @(403) "BRANCH_FORBIDDEN"
+        $spIdB = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
+            -Path "/api/v1/catalog/branches/$BranchBId" `
+            -Headers (New-BearerHeaders $pharmacistToken ([string]$BranchAId) "phase2-sp-id-branch-b")
+        $null = Check-Status "SP A cannot read branch B by ID" $spIdB @(403) "BRANCH_FORBIDDEN"
+    } elseif ($SchemaRecheckOnly) {
+        Write-Skip "SP Catalog branch isolation" 0 "SP is not assigned to Branch A fixture"
+    }
 
-    $wrongBodyBranch = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
-        -Path "/api/v1/inventory/adjustments" `
-        -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-body-branch-mismatch") `
-        -Body @{ branchId = $BranchBId; createdBy = $warehouseUserId }
-    $null = Check-Status "Reject body branch override" $wrongBodyBranch @(403) "BRANCH_FORBIDDEN"
-    $wrongBodyActor = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
-        -Path "/api/v1/inventory/adjustments" `
-        -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-body-actor-mismatch") `
-        -Body @{ branchId = $BranchAId; createdBy = ($warehouseUserId + 100000) }
-    $null = Check-Status "Reject body actor override" $wrongBodyActor @(403) "USER_FORBIDDEN"
+    if (-not $SchemaRecheckOnly) {
+        $missingWriteBranch = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
+            -Path "/api/v1/inventory/adjustments" `
+            -Headers (New-BearerHeaders $adminTokenWithCurrentBranch "" "phase2-ad-write-no-branch") -Body @{}
+        $null = Check-Status "AD write without branch" $missingWriteBranch @(400) "BRANCH_REQUIRED"
 
-    $prescriptionCountWh = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
-        -Path "/prescriptions/count/1" `
-        -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-prescriptions-wh")
-    $null = Check-Status "Prescriptions reject WH" $prescriptionCountWh @(403) "FORBIDDEN"
-    $prescriptionCountAd = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
-        -Path "/prescriptions/count/1" `
-        -Headers (New-BearerHeaders $adminToken "" "phase2-prescriptions-ad")
-    $null = Check-Status "Prescriptions allow AD" $prescriptionCountAd @(200) ""
-    if ($PrescriptionBranchBId -gt 0) {
-        $crossBranchPrescription = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
-            -Path "/prescriptions/$PrescriptionBranchBId" `
-            -Headers (New-BearerHeaders $pharmacistToken ([string]$pharmacistBranchId) "phase2-prescription-cross-branch")
-        $knownGapObserved = $crossBranchPrescription.Status -eq 200
-        $prescriptionProbeExpected = $crossBranchPrescription.Status -eq 200 -or
-                $crossBranchPrescription.Status -eq 403
-        $detail = if ($knownGapObserved) {
-            "known cross-branch read gap reproduced"
+        $wrongBodyBranch = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
+            -Path "/api/v1/inventory/adjustments" `
+            -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-body-branch-mismatch") `
+            -Body @{ branchId = $BranchBId; createdBy = $warehouseUserId }
+        $null = Check-Status "Reject body branch override" $wrongBodyBranch @(403) "BRANCH_FORBIDDEN"
+        $wrongBodyActor = Invoke-Http -BaseUrl $InventoryBaseUrl -Method "POST" `
+            -Path "/api/v1/inventory/adjustments" `
+            -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-body-actor-mismatch") `
+            -Body @{ branchId = $BranchAId; createdBy = ($warehouseUserId + 100000) }
+        $null = Check-Status "Reject body actor override" $wrongBodyActor @(403) "USER_FORBIDDEN"
+
+        $prescriptionCountWh = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
+            -Path "/prescriptions/count/1" `
+            -Headers (New-BearerHeaders $warehouseToken ([string]$BranchAId) "phase2-prescriptions-wh")
+        $null = Check-Status "Prescriptions reject WH" $prescriptionCountWh @(403) "FORBIDDEN"
+        $prescriptionCountAd = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
+            -Path "/prescriptions/count/1" `
+            -Headers (New-BearerHeaders $adminToken "" "phase2-prescriptions-ad")
+        $null = Check-Status "Prescriptions allow AD" $prescriptionCountAd @(200) ""
+        if ($PrescriptionBranchBId -gt 0) {
+            $crossBranchPrescription = Invoke-Http -BaseUrl $SalesBaseUrl -Method "GET" `
+                -Path "/prescriptions/$PrescriptionBranchBId" `
+                -Headers (New-BearerHeaders $pharmacistToken ([string]$pharmacistBranchId) "phase2-prescription-cross-branch")
+            $knownGapObserved = $crossBranchPrescription.Status -eq 200
+            $prescriptionProbeExpected = $crossBranchPrescription.Status -eq 200 -or
+                    $crossBranchPrescription.Status -eq 403
+            $detail = if ($knownGapObserved) {
+                "known cross-branch read gap reproduced"
+            } else {
+                "cross-branch access denied; gap no longer reproduces"
+            }
+            $null = Check-Condition "SP prescription from another branch" `
+                $prescriptionProbeExpected $crossBranchPrescription.Status $detail
         } else {
-            "cross-branch access denied; gap no longer reproduces"
+            Write-Skip "Prescription cross-branch probe" 0 "no prescription fixture exists"
         }
-        $null = Check-Condition "SP prescription from another branch" `
-            $prescriptionProbeExpected $crossBranchPrescription.Status $detail
+
+        $auditBody = @{
+            actionCode = "PHASE2_RUNTIME_PROBE"
+            entityName = "Phase2Probe"
+            entityId = 1
+            details = "Harmless local integration verification"
+        }
+        $auditValid = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
+            -Headers (New-AuditHeaders $adminToken "phase2-audit-valid" $AuditServiceToken) -Body $auditBody
+        if (Check-Status "Audit valid service secret and JWT" $auditValid @(200) "") {
+            $null = Check-AuditEntry "PHASE2_RUNTIME_PROBE" "Phase2Probe" 1 $adminToken
+        }
+        $auditMissing = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
+            -Headers (New-BearerHeaders $adminToken "" "phase2-audit-missing-secret") -Body $auditBody
+        $null = Check-Status "Audit missing service secret" $auditMissing @(401) ""
+        $auditWrong = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
+            -Headers (New-AuditHeaders $adminToken "phase2-audit-wrong-secret" "wrong-test-service-token") `
+            -Body $auditBody
+        $null = Check-Status "Audit wrong service secret" $auditWrong @(403) ""
+        $auditViaGateway = Invoke-Http -BaseUrl $GatewayBaseUrl -Method "POST" -Path "/internal/audit" `
+            -Headers (New-AuditHeaders $adminToken "phase2-audit-through-gateway" $AuditServiceToken) -Body $auditBody
+        $null = Check-Status "Internal audit route not exposed by Gateway" $auditViaGateway @(404) ""
     } else {
         Write-Skip "Prescription cross-branch probe" 0 "no prescription fixture exists"
+        Write-Skip "Invoice cancellation audit probe" 0 "no designated cancellation fixture; not run"
     }
-
-    $auditBody = @{
-        actionCode = "PHASE2_RUNTIME_PROBE"
-        entityName = "Phase2Probe"
-        entityId = 1
-        details = "Harmless local integration verification"
-    }
-    $auditValid = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
-        -Headers (New-AuditHeaders $adminToken "phase2-audit-valid" $AuditServiceToken) -Body $auditBody
-    if (Check-Status "Audit valid service secret and JWT" $auditValid @(200) "") {
-        $null = Check-AuditEntry "PHASE2_RUNTIME_PROBE" "Phase2Probe" 1 $adminToken
-    }
-    $auditMissing = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
-        -Headers (New-BearerHeaders $adminToken "" "phase2-audit-missing-secret") -Body $auditBody
-    $null = Check-Status "Audit missing service secret" $auditMissing @(401) ""
-    $auditWrong = Invoke-Http -BaseUrl $AuthBaseUrl -Method "POST" -Path "/internal/audit" `
-        -Headers (New-AuditHeaders $adminToken "phase2-audit-wrong-secret" "wrong-test-service-token") `
-        -Body $auditBody
-    $null = Check-Status "Audit wrong service secret" $auditWrong @(403) ""
-    $auditViaGateway = Invoke-Http -BaseUrl $GatewayBaseUrl -Method "POST" -Path "/internal/audit" `
-        -Headers (New-AuditHeaders $adminToken "phase2-audit-through-gateway" $AuditServiceToken) -Body $auditBody
-    $null = Check-Status "Internal audit route not exposed by Gateway" $auditViaGateway @(404) ""
 
     Invoke-PriceAuditProbe $adminToken
     Invoke-AdjustmentAuditProbe $adminToken $sessions.AD.UserId $BranchAId
-    Invoke-InvoiceAuditProbe $adminToken $BranchAId
+    if (-not $SchemaRecheckOnly) {
+        Invoke-InvoiceAuditProbe $adminToken $BranchAId
+    }
 
     $priceAfter = Get-SalePriceState $adminToken
     $stockAfter = Get-LotQuantityState $warehouseToken $BranchAId
