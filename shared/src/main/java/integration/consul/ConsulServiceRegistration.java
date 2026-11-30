@@ -5,6 +5,7 @@ import com.ecwid.consul.v1.agent.model.NewService;
 import com.typesafe.config.Config;
 import play.Logger;
 import play.inject.ApplicationLifecycle;
+import play.Environment;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -16,12 +17,14 @@ import java.util.concurrent.CompletableFuture;
 public final class ConsulServiceRegistration {
     private final ConsulClient consulClient;
     private final String instanceId;
+    private final boolean registered;
 
     @Inject
     public ConsulServiceRegistration(
             Config config,
             ConsulClient consulClient,
-            ApplicationLifecycle lifecycle) {
+            ApplicationLifecycle lifecycle,
+            Environment environment) {
         String serviceName = requiredString(config, "service.name");
         int port = config.hasPath("service.port")
                 ? config.getInt("service.port")
@@ -54,16 +57,27 @@ public final class ConsulServiceRegistration {
         check.setDeregisterCriticalServiceAfter(config.getString("consul.health.deregister-after"));
         service.setCheck(check);
 
-        try {
-            consulClient.agentServiceRegister(service);
-            Logger.info("[" + instanceId + "] Registered with Consul: " + serviceName
-                    + " (" + address + ":" + port + ")");
-        } catch (RuntimeException e) {
-            Logger.error("[" + instanceId + "] Failed to register with Consul", e);
-            throw new IllegalStateException("Could not register " + serviceName + " with Consul", e);
+        boolean registrationEnabled = !config.hasPath("consul.registration.enabled")
+                || config.getBoolean("consul.registration.enabled");
+        if (registrationEnabled && !environment.isTest()) {
+            try {
+                consulClient.agentServiceRegister(service);
+                this.registered = true;
+                Logger.info("[" + instanceId + "] Registered with Consul: " + serviceName
+                        + " (" + address + ":" + port + ")");
+            } catch (RuntimeException e) {
+                Logger.error("[" + instanceId + "] Failed to register with Consul", e);
+                throw new IllegalStateException("Could not register " + serviceName + " with Consul", e);
+            }
+        } else {
+            this.registered = false;
+            Logger.info("[" + instanceId + "] Consul registration disabled");
         }
 
         lifecycle.addStopHook(() -> {
+            if (!this.registered) {
+                return CompletableFuture.completedFuture(null);
+            }
             try {
                 consulClient.agentServiceDeregister(instanceId);
                 Logger.info("[" + instanceId + "] Deregistered from Consul");

@@ -75,7 +75,17 @@ public class InventoryClient {
         JsonNode success = response.get("success");
         return success != null && success.isBoolean() && success.booleanValue();
     }
-    
+
+    public String getStockByLotFefo(Long drugId, java.math.BigDecimal quantity, Long branchId) throws Exception {
+        throw new UnsupportedOperationException(
+                "Prescription FEFO lookup is deferred to Phase 3");
+    }
+
+    public String deductStock(Long drugId, Long branchId, String lotAllocationsJson) throws Exception {
+        throw new UnsupportedOperationException(
+                "Prescription FEFO deduction is deferred to Phase 3");
+    }
+
     // ========== Helper Methods ==========
 
     private String inventoryServiceUrl() {

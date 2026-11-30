@@ -26,6 +26,20 @@
 
 Trạng thái kiểm tra Cổng Giai đoạn 1: người dùng quyết định không sử dụng Docker, chạy kiểm thử trực tiếp trên máy local (Consul v2.1.0 + SQL Server + Play/SBT).
 
+## Ghi nhận Giai đoạn 1 — 2026-11-30
+
+- Đổi `shared/src/main/java/integration/consul/ConsulServiceRegistration.java`
+  để không đăng ký/deregister khi chạy test Play, đồng thời vẫn đăng ký thật
+  và thêm stop hook trong môi trường runtime.
+- Thêm hostname/container address compatibility cho health filter host
+  whitelist của Gateway và các service trong phạm vi.
+- Sửa compile mismatch trong `sales-service/app/clients/InventoryClient.java`
+  bằng cách giữ route lookup/deduct FEFO ở trạng thái `UnsupportedOperationException`
+  rõ ràng; implementation FEFO thuộc Giai đoạn 3, không bịa dữ liệu hoặc
+  invoice ID giả.
+- Cập nhật fixture `tests/gateway-stub/StubService.ps1` để instance ID dùng
+  hostname/container address thay cho tên máy cố định.
+
 The business endpoint mismatches documented in
 [`INTEGRATION_AUDIT.md`](./INTEGRATION_AUDIT.md) remain for later integration
 work. In particular, the Auth Catalog branch lookup path/response contract and

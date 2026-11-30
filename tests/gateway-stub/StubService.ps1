@@ -8,7 +8,8 @@ if ([string]::IsNullOrWhiteSpace($ConsulAddress)) {
     $ConsulAddress = "http://localhost:8500"
 }
 $ConsulAddress = $ConsulAddress.TrimEnd("/")
-$ServiceId = "gateway-stub-$($env:COMPUTERNAME)-$Port"
+$ServiceAddress = if ($env:SERVICE_ADDRESS) { $env:SERVICE_ADDRESS } else { [Net.Dns]::GetHostName() }
+$ServiceId = "gateway-stub-$ServiceAddress-$Port"
 $listener = New-Object System.Net.HttpListener
 $listener.Prefixes.Add("http://localhost:$Port/")
 
