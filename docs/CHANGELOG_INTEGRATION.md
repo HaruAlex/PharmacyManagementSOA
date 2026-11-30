@@ -311,3 +311,16 @@ Giai đoạn 3.
   service credentials, missing JWT, body override rejection, and unauthorized
   branches. Runtime calls with real local JWT/configuration remain outstanding.
 
+## Giai đoạn 2 — Bước 5b: Catalog price audit
+
+- Catalog drug-unit writes now require the AD role at the service boundary.
+  Changes to sale prices in `PUT /api/v1/catalog/drugs/:id/units` are sent to
+  Auth through the shared `AuditLogClient`, which resolves healthy
+  `auth-service` instances from Consul and forwards the user JWT, branch, and
+  request ID with the separate service credential.
+- The audit event is emitted only after the conversion transaction succeeds
+  and only when a unit's sale price actually changes. An unavailable or
+  rejecting Auth endpoint is logged by the client and does not undo the
+  Catalog write.
+- Verification: `catalog-service` `sbt -batch test` — 22 passed, 0 failed.
+

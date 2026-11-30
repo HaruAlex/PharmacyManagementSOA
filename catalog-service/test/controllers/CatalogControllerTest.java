@@ -8,6 +8,7 @@ import models.Drug;
 import models.DrugGroup;
 import models.Manufacturer;
 import models.Unit;
+import integration.audit.AuditLogClient;
 import org.junit.Test;
 import play.libs.Json;
 import play.mvc.Http;
@@ -25,6 +26,8 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.verify;
 import static play.mvc.Http.Status.BAD_REQUEST;
 import static play.mvc.Http.Status.CONFLICT;
 import static play.mvc.Http.Status.CREATED;
@@ -208,6 +211,12 @@ public class CatalogControllerTest extends CatalogTestSupport {
                         ",\"conversionToBase\":10,\"salePrice\":25.50,\"isSaleUnit\":true,\"isDefault\":true}]}")));
         assertEquals(OK, configured.status());
         assertEquals(1, responseJson(configured).get("units").size());
+        verify(app.injector().instanceOf(AuditLogClient.class)).record(
+                any(Http.RequestHeader.class),
+                eq("DRUG_SALE_PRICE_UPDATED"),
+                eq("Drug"),
+                eq(drugId),
+                anyString());
 
         Result detail = route(app, authenticatedRequest()
                 .method(GET)
@@ -223,6 +232,17 @@ public class CatalogControllerTest extends CatalogTestSupport {
         assertEquals(1, responseJson(route(app, authenticatedRequest()
                 .method(GET)
                 .uri("/api/v1/catalog/drugs/" + drugId))).get("units").size());
+    }
+
+    @Test
+    public void warehouseCannotUpdateDrugSalePriceDirectly() {
+        Result result = route(app, authenticatedRequest("WH", List.of(1), null)
+                .method(PUT)
+                .uri("/api/v1/catalog/drugs/999/units")
+                .bodyJson(Json.parse("{\"units\":[]}")));
+
+        assertEquals(play.mvc.Http.Status.FORBIDDEN, result.status());
+        assertEquals("FORBIDDEN", responseJson(result).get("code").asText());
     }
 
     @Test

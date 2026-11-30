@@ -28,7 +28,7 @@ GET     /api/v1/catalog/drugs/:id                        controllers.DrugControl
 POST    /api/v1/catalog/drugs                            controllers.DrugController.create(request: Request)
 PUT     /api/v1/catalog/drugs/:id                        controllers.DrugController.update(id: Long, request: Request)
 PUT     /api/v1/catalog/drugs/:id/units                   controllers.DrugController.setUnits(id: Long, request: Request)
-DELETE  /api/v1/catalog/drugs/:id                        controllers.DrugController.discontinue(id: Long)
+DELETE  /api/v1/catalog/drugs/:id                        controllers.DrugController.discontinue(id: Long, request: Request)
 
 # Drug groups
 GET     /api/v1/catalog/drug-groups                      controllers.DrugGroupController.list()

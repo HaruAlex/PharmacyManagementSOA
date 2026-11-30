@@ -3,13 +3,16 @@ package repositories;
 import org.junit.Before;
 import play.Application;
 import play.db.Database;
+import play.inject.Bindings;
 import play.inject.guice.GuiceApplicationBuilder;
 import play.test.WithApplication;
+import integration.audit.AuditLogClient;
 
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.mockito.Mockito.mock;
 /**
  * Starts each repository/controller test against an isolated H2 database whose
  * Catalog tables mirror the columns used by docs/database/01_create_tables.sql.
@@ -33,6 +36,7 @@ public abstract class CatalogTestSupport extends WithApplication {
                 .configure("db.default.username", "sa")
                 .configure("db.default.password", "")
                 .configure("db.default.hikaricp.initializationFailTimeout", -1)
+                .overrides(Bindings.bind(AuditLogClient.class).toInstance(mock(AuditLogClient.class)))
                 .build();
     }
 

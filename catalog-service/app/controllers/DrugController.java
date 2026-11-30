@@ -6,6 +6,7 @@ import models.DrugGroup;
 import models.DrugUnitConversion;
 import models.Manufacturer;
 import models.Unit;
+import integration.audit.AuditLogClient;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -13,16 +14,21 @@ import repositories.DrugGroupRepository;
 import repositories.DrugRepository;
 import repositories.ManufacturerRepository;
 import repositories.UnitRepository;
+import security.BranchContext;
+import security.BranchContext.BranchContextException;
 
 import javax.inject.Inject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 
 /** REST CRUD and search endpoints for drugs. */
 public class DrugController extends CatalogControllerSupport {
@@ -30,16 +36,19 @@ public class DrugController extends CatalogControllerSupport {
     private final DrugGroupRepository groupRepository;
     private final ManufacturerRepository manufacturerRepository;
     private final UnitRepository unitRepository;
+    private final AuditLogClient auditLogClient;
 
     @Inject
     public DrugController(DrugRepository repository,
                           DrugGroupRepository groupRepository,
                           ManufacturerRepository manufacturerRepository,
-                          UnitRepository unitRepository) {
+                          UnitRepository unitRepository,
+                          AuditLogClient auditLogClient) {
         this.repository = repository;
         this.groupRepository = groupRepository;
         this.manufacturerRepository = manufacturerRepository;
         this.unitRepository = unitRepository;
+        this.auditLogClient = auditLogClient;
     }
 
     public Result search(Http.Request request) {
@@ -86,6 +95,7 @@ public class DrugController extends CatalogControllerSupport {
 
     public Result create(Http.Request request) {
         try {
+            BranchContext.from(request).requireRole("AD");
             JsonNode body = ApiSupport.jsonBody(request.body().asJson());
             Drug drug = new Drug();
             drug.setCode(ApiSupport.requiredText(body, "code"));
@@ -113,6 +123,8 @@ public class DrugController extends CatalogControllerSupport {
                 return referenceError;
             }
             return created(Json.toJson(repository.create(drug)));
+        } catch (BranchContextException e) {
+            return BranchContext.error(request, e);
         } catch (IllegalArgumentException e) {
             return invalidRequest(e);
         } catch (Exception e) {
@@ -122,6 +134,7 @@ public class DrugController extends CatalogControllerSupport {
 
     public Result update(Long id, Http.Request request) {
         try {
+            BranchContext.from(request).requireRole("AD");
             Drug drug = repository.findById(id).orElse(null);
             if (drug == null) {
                 return notFound(ApiSupport.error("NOT_FOUND", "Drug not found"));
@@ -168,6 +181,8 @@ public class DrugController extends CatalogControllerSupport {
                 return notFound(ApiSupport.error("NOT_FOUND", "Drug not found"));
             }
             return ok(Json.toJson(repository.findById(id).orElse(drug)));
+        } catch (BranchContextException e) {
+            return BranchContext.error(request, e);
         } catch (IllegalArgumentException e) {
             return invalidRequest(e);
         } catch (Exception e) {
@@ -175,8 +190,9 @@ public class DrugController extends CatalogControllerSupport {
         }
     }
 
-    public Result discontinue(Long id) {
+    public Result discontinue(Long id, Http.Request request) {
         try {
+            BranchContext.from(request).requireRole("AD");
             if (!repository.findById(id).isPresent()) {
                 return notFound(ApiSupport.error("NOT_FOUND", "Drug not found"));
             }
@@ -184,6 +200,8 @@ public class DrugController extends CatalogControllerSupport {
                 return status(409, ApiSupport.error("ALREADY_DISCONTINUED", "Drug is already discontinued"));
             }
             return ok(ApiSupport.error("DISCONTINUED", "Drug discontinued"));
+        } catch (BranchContextException e) {
+            return BranchContext.error(request, e);
         } catch (Exception e) {
             return internalError("discontinue drug", e);
         }
@@ -191,6 +209,7 @@ public class DrugController extends CatalogControllerSupport {
 
     public Result setUnits(Long id, Http.Request request) {
         try {
+            BranchContext.from(request).requireRole("AD");
             Drug drug = repository.findById(id).orElse(null);
             if (drug == null) {
                 return notFound(ApiSupport.error("NOT_FOUND", "Drug not found"));
@@ -201,6 +220,7 @@ public class DrugController extends CatalogControllerSupport {
                 throw new IllegalArgumentException("units must be a JSON array");
             }
 
+            List<DrugUnitConversion> previousConversions = repository.findConversions(id);
             List<DrugUnitConversion> conversions = new ArrayList<>();
             Set<Long> unitIds = new HashSet<>();
             boolean hasDefault = false;
@@ -243,14 +263,54 @@ public class DrugController extends CatalogControllerSupport {
                 conversions.add(conversion);
             }
 
+            Set<Long> changedPriceUnitIds = changedSalePriceUnitIds(previousConversions, conversions);
             repository.replaceConversions(id, conversions);
+            if (!changedPriceUnitIds.isEmpty()) {
+                auditLogClient.record(
+                        request,
+                        "DRUG_SALE_PRICE_UPDATED",
+                        "Drug",
+                        id,
+                        "salePrice changed for unitIds=" + changedPriceUnitIds);
+            }
             drug.setUnits(repository.findConversions(id));
             return ok(Json.toJson(drug));
+        } catch (BranchContextException e) {
+            return BranchContext.error(request, e);
         } catch (IllegalArgumentException e) {
             return invalidRequest(e);
         } catch (Exception e) {
             return internalError("set drug units", e);
         }
+    }
+
+    private Set<Long> changedSalePriceUnitIds(
+            List<DrugUnitConversion> previousConversions,
+            List<DrugUnitConversion> newConversions) {
+        Map<Long, BigDecimal> previousPrices = new HashMap<>();
+        for (DrugUnitConversion conversion : previousConversions) {
+            previousPrices.put(conversion.getUnitId(), conversion.getSalePrice());
+        }
+
+        Set<Long> changedUnitIds = new TreeSet<>();
+        for (DrugUnitConversion conversion : newConversions) {
+            BigDecimal previousPrice = previousPrices.remove(conversion.getUnitId());
+            if (!samePrice(previousPrice, conversion.getSalePrice())) {
+                changedUnitIds.add(conversion.getUnitId());
+            }
+        }
+        previousPrices.forEach((unitId, previousPrice) -> {
+            if (previousPrice != null) {
+                changedUnitIds.add(unitId);
+            }
+        });
+        return changedUnitIds;
+    }
+
+    private boolean samePrice(BigDecimal left, BigDecimal right) {
+        return left == null
+                ? right == null
+                : right != null && left.compareTo(right) == 0;
     }
 
     private Result validateReferences(Drug drug) {
