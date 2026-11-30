@@ -45,6 +45,8 @@ $script:PassCount = 0
 $script:FailCount = 0
 $script:SkipCount = 0
 $script:PriceBefore = $null
+$script:PriceBeforeFound = $false
+$script:PriceUnitFound = $false
 $script:StockBefore = $null
 $script:TemporaryUserIds = @()
 $script:LogDirectory = Join-Path $PSScriptRoot "..\logs"
@@ -380,6 +382,7 @@ function Check-AuditEntry {
 
 function Get-SalePriceState {
     param([string]$Token)
+    $script:PriceUnitFound = $false
     if ($DrugId -le 0 -or $SaleUnitId -le 0) { return $null }
 
     $response = Invoke-Http -BaseUrl $CatalogBaseUrl -Method "GET" `
@@ -389,11 +392,14 @@ function Get-SalePriceState {
 
     foreach ($unit in @(Get-Field (Get-JsonBody $response) @("units"))) {
         if ([long](Get-Field $unit @("unitId")) -eq $SaleUnitId) {
+            $script:PriceUnitFound = $true
             $price = Get-Field $unit @("salePrice")
-            if ($null -ne $price) { return [decimal]$price }
+            # SalePrice is nullable in the repository schema.
+            if ($null -eq $price) { return $null }
+            return [decimal]$price
         }
     }
-    $null = Write-Result "Read sale price state" $false $response.Status "SaleUnitId not found or price is null"
+    $null = Write-Result "Read sale price state" $false $response.Status "SaleUnitId not found"
     return $null
 }
 
@@ -420,7 +426,7 @@ function Invoke-PriceAuditProbe {
         Write-Skip "Price change audit probe" 0 "mutation not enabled"
         return
     }
-    if ($null -eq $script:PriceBefore) {
+    if (-not $script:PriceBeforeFound) {
         $null = Write-Result "Price change audit probe" $false 0 "initial price state unavailable"
         return
     }
@@ -594,11 +600,11 @@ if ([string]::IsNullOrWhiteSpace($AuditServiceToken) -or
         [Text.Encoding]::UTF8.GetByteCount($AuditServiceToken) -lt 32) {
     $null = Write-Result "Audit service token length" $false 0 "requires at least 32 UTF-8 bytes"
 }
-if ($SchemaRecheckOnly -and (-not $RunPriceAuditProbe -or -not $RunAdjustmentAuditProbe)) {
-    throw "Schema recheck mode requires both -RunPriceAuditProbe and -RunAdjustmentAuditProbe."
+if ($SchemaRecheckOnly -and -not $RunPriceAuditProbe) {
+    throw "Schema recheck mode requires -RunPriceAuditProbe."
 }
-if ($SchemaRecheckOnly -and $RunInvoiceCancelAuditProbe) {
-    throw "Invoice cancellation is excluded from schema recheck mode."
+if ($SchemaRecheckOnly -and ($RunAdjustmentAuditProbe -or $RunInvoiceCancelAuditProbe)) {
+    throw "Schema recheck mode excludes the DB stock-adjustment and invoice-cancellation probes."
 }
 
 if ($script:FailCount -gt 0) {
@@ -660,9 +666,10 @@ try {
     }
 
     $script:PriceBefore = Get-SalePriceState $adminToken
+    $script:PriceBeforeFound = $script:PriceUnitFound
     $script:StockBefore = Get-LotQuantityState $warehouseToken $BranchAId
-    Write-Output ("STATE BEFORE salePrice={0} lotQuantityBase={1}" -f `
-        $script:PriceBefore, $script:StockBefore)
+    $priceBeforeText = if ($null -eq $script:PriceBefore) { "NULL" } else { $script:PriceBefore }
+    Write-Output ("STATE BEFORE salePrice={0} lotQuantityBase={1}" -f $priceBeforeText, $script:StockBefore)
 
     $warehouseUserId = $sessions.WH.UserId
     $pharmacistUserId = $sessions.SP.UserId
@@ -836,19 +843,29 @@ try {
     }
 
     Invoke-PriceAuditProbe $adminToken
-    Invoke-AdjustmentAuditProbe $adminToken $sessions.AD.UserId $BranchAId
+    if ($SchemaRecheckOnly) {
+        Write-Skip "Stock adjustment audit probe" 0 `
+            "runtime repository is in-memory and has no matching SQL lot fixture"
+    } else {
+        Invoke-AdjustmentAuditProbe $adminToken $sessions.AD.UserId $BranchAId
+    }
     if (-not $SchemaRecheckOnly) {
         Invoke-InvoiceAuditProbe $adminToken $BranchAId
     }
 
     $priceAfter = Get-SalePriceState $adminToken
+    $priceAfterFound = $script:PriceUnitFound
     $stockAfter = Get-LotQuantityState $warehouseToken $BranchAId
-    Write-Output ("STATE AFTER salePrice={0} lotQuantityBase={1}" -f $priceAfter, $stockAfter)
+    $priceAfterText = if ($null -eq $priceAfter) { "NULL" } else { $priceAfter }
+    Write-Output ("STATE AFTER salePrice={0} lotQuantityBase={1}" -f $priceAfterText, $stockAfter)
+    $priceUnchanged = $script:PriceBeforeFound -and $priceAfterFound -and
+            (($null -eq $script:PriceBefore -and $null -eq $priceAfter) -or
+            ($null -ne $script:PriceBefore -and $null -ne $priceAfter -and
+            [decimal]$script:PriceBefore -eq [decimal]$priceAfter))
     $null = Check-Condition "Sale price unchanged/restored" `
-        ($null -ne $script:PriceBefore -and $null -ne $priceAfter -and
-            [decimal]$script:PriceBefore -eq [decimal]$priceAfter) `
-        $(if ($null -eq $priceAfter) { 0 } else { 200 }) `
-        "before=$($script:PriceBefore) after=$priceAfter"
+        $priceUnchanged `
+        $(if (-not $priceAfterFound) { 0 } else { 200 }) `
+        "before=$priceBeforeText after=$priceAfterText"
     $null = Check-Condition "Lot quantity unchanged/restored" `
         ($null -ne $script:StockBefore -and $null -ne $stockAfter -and
             [decimal]$script:StockBefore -eq [decimal]$stockAfter) `
