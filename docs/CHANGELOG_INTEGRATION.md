@@ -362,3 +362,44 @@ Giai đoạn 3.
   embedded JUnit 5 suite reports 8 found, 8 successful, including the
   successful-cancellation audit assertion.
 
+## Giai đoạn 2 — Bước 6: Purchase service role boundary
+
+- The shared `JwtAuthenticationFilter` now supports optional
+  `security.jwt.allowed-roles`; services without that setting preserve the
+  existing AD/WH/SP behavior. Purchase sets the allowlist to AD and WH, so an
+  authenticated SP is rejected with HTTP 403 before reaching a business route.
+- Verification: `purchase-service` `sbt -batch test` — 11 passed, 0 failed.
+  The Phase 2 direct-service runtime probe also returned 403 for SP and 200 for
+  the authorized WH request.
+
+## Cổng runtime Giai đoạn 2 — 2026-11-30
+
+- `scripts/run-local.ps1 -Environment dev` started Consul, Gateway, and all
+  five services; `/health` returned HTTP 200 on ports 9000–9005. The seeder was
+  disabled to preserve branch assignments. The stack was stopped and services
+  deregistered after the check.
+- `scripts/test-phase2-gateway.ps1` completed with `PASS=62 FAIL=6 SKIP=4`.
+  Gateway login/refresh/logout passed for AD/WH/SP; direct missing-token,
+  wrong-role, and correct-role probes passed for all five services; expired,
+  wrong-issuer, and wrong-audience tokens returned 401. Audit valid/missing/
+  invalid secret and Gateway 404 probes passed. WH branch-B denial and body
+  branch/actor mismatch rejection passed. Lot 3 quantity remained `800.00`.
+- Catalog-dependent checks failed because the current database schema is
+  incompatible with Catalog queries: `BranchRepository.findAll` references
+  missing `LicenseNumber`, and `DrugRepository.findOne` references missing
+  `Concentration`. Auth's real Consul-resolved branch lookup received the
+  Catalog HTTP 500. A prior read-only schema check also found missing
+  `catalog.DrugUnitConversions.SalePrice`; AD chain-wide/explicit branch and
+  sale-price state therefore remain unverified.
+- Price/adjustment mutations were disabled; no invoice was cancelled. The
+  valid audit probe wrote one `PHASE2_RUNTIME_PROBE` row. No price or stock
+  quantity was changed. Prescription cross-branch probe was skipped because
+  no fixture exists; the known SP cross-branch read gap remains open.
+- An initial script attempt received HTTP 200 from login but stopped before
+  refresh/logout because the script expected `userInfo` while Auth returns
+  `user`. The parser now accepts either property; the final run completed
+  login/refresh/logout for all three roles. The initial attempt may leave
+  refresh tokens valid until their normal expiry.
+- Runtime gate remains incomplete. No schema/database repair was applied and
+  Giai đoạn 3 has not started.
+

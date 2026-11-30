@@ -1,8 +1,8 @@
 # Integration Plan
 
 **Trạng thái:** Giai đoạn 0/1 đã hoàn tất; người dùng đã duyệt Giai đoạn 1.
-Giai đoạn 2 đang triển khai; cổng runtime Giai đoạn 2 chưa chạy vì môi trường
-hiện thiếu cấu hình DB/JWT/seeder. Chưa bắt đầu Giai đoạn 3.
+Giai đoạn 2 đang triển khai; lượt runtime đầu đã chạy nhưng cổng chưa đạt do
+schema Catalog không khớp. Chưa bắt đầu Giai đoạn 3.
 
 ## Giai đoạn 0 — Khảo sát
 
@@ -86,49 +86,66 @@ Các API contract không khớp của Auth–Catalog và Sales–Inventory vẫn
 - [x] Validate JWT ở từng service nghiệp vụ (trừ health/Swagger); middleware
   chuẩn hóa user/role/branch và kiểm soát dữ liệu theo branch. Bằng chứng hiện
   chỉ có unit test; runtime chưa xác minh.
-- [ ] Áp role policy theo endpoint đã nêu; xác nhận mọi route không thể truy cập khi thiếu token hợp lệ.
+- [ ] Áp role policy theo endpoint đã nêu; runtime đã xác nhận ma trận đại diện
+  trên một endpoint mỗi service, nhưng chưa bao phủ mọi route.
 - [x] Auth→Catalog chuyển tiếp JWT người dùng gốc và `X-Request-Id`; khi
   chọn branch gửi `X-Branch-Id`, khi AD gán branch không gửi branch header.
-  Đã test bằng HTTP client thật tới local HTTP server (không dùng Fake); đây
-  chỉ có unit test, chưa phải runtime giữa services.
+  Unit test dùng HTTP client thật tới local HTTP server (không dùng Fake).
+  Runtime bật client thật qua Consul; lời gọi chọn branch nhận HTTP 500 do
+  Catalog query lỗi schema (`LicenseNumber`), nên chưa xác nhận luồng thành công.
 - [x] Các lời gọi service-to-service hiện có chuyển tiếp JWT gốc,
   `X-Branch-Id`, `X-Request-Id`; target qua resolver Consul. Bằng chứng test
   hiện chỉ có unit test; runtime xác nhận còn chờ.
 - [x] Thêm internal audit write API và shared client qua resolver; đã nối log
   giá Catalog, điều chỉnh kho Inventory, hủy hóa đơn Sales; Auth tiếp tục log
-  đổi quyền qua AuditService. Hiện chỉ có unit test; ghi nhận DB runtime còn
-  chờ.
-- [ ] Chạy `scripts/test-phase2-gateway.ps1` để xác nhận login/refresh/logout, invalid/expired token, role, branch, request ID và audit qua HTTP runtime.
-- [ ] Prescriptions: AD/SP được truy cập, WH bị 403. Ghi nhận tồn đọng: SP hiện có thể đọc hồ sơ đơn thuộc chi nhánh khác nếu biết ID; script có probe cần fixture, chưa xác minh runtime.
+  đổi quyền qua AuditService. Unit tests có sẵn; runtime xác nhận endpoint ghi
+  audit hợp lệ và các trường hợp thiếu/sai secret.
+- [ ] Chạy `scripts/test-phase2-gateway.ps1`: đã chạy runtime, kết quả
+  `PASS=62 FAIL=6 SKIP=4`; xem chi tiết và blockers bên dưới.
+- [x] Prescriptions: AD/SP được truy cập, WH bị 403 qua runtime. Tồn đọng SP
+  đọc hồ sơ đơn chi nhánh khác vẫn được ghi nhận; probe cross-branch `SKIP`
+  vì không có fixture.
 
-### Cổng runtime Giai đoạn 2 — đang chờ chạy thủ công
+### Cổng runtime Giai đoạn 2 — chưa đạt
 
-- [ ] Đặt các biến môi trường và chạy stack theo `docs/RUN_LOCAL.md`.
-- [ ] Login qua Gateway; gọi trực tiếp cả năm service: thiếu token → 401, sai role → 403, đúng role → 200.
-- [ ] Xác minh branch isolation cho WH/SP và chain-wide read cho AD; kiểm tra body không thể ghi đè branch/actor.
-- [ ] Audit: JWT + secret hợp lệ ghi được; thiếu/sai secret bị 401/403; `/internal/audit` qua Gateway trả 404.
-- [ ] Audit rows sau thay đổi giá và điều chỉnh kho; invoice-cancel audit là
-  `SKIP` theo chỉ thị không hủy hóa đơn.
+- [x] Cấu hình trong process và khởi động Consul, Gateway, cả năm service;
+  `/health` trả HTTP 200 trên cổng 9000–9005. Seeder bị tắt; stack đã được
+  dừng và deregister sau kiểm tra.
+- [x] Login/refresh/logout AD/WH/SP qua Gateway đều HTTP 200. Trên cả năm
+  service, probe trực tiếp thiếu token → 401, sai role → 403, đúng role → 200;
+  token hết hạn/sai issuer/sai audience đều 401.
+- [ ] Branch: WH đọc branch B bị 403; body branch/actor mismatch bị từ chối.
+  AD chain-wide/explicit branch và Auth chọn branch chưa xác nhận vì Catalog
+  trả HTTP 500 do schema.
+- [x] Audit: JWT + secret ghi được và có audit row; thiếu secret 401, sai
+  secret 403, qua Gateway 404.
+- [ ] Chưa chạy mutation giá/tồn; invoice cancellation không chạy theo chỉ thị
+  người dùng. Tồn kho lot 3 giữ nguyên `800.00` trước/sau lượt không mutation.
 
-### Kết quả preflight runtime Giai đoạn 2 — 2026-11-30
+### Kết quả runtime Giai đoạn 2 — 2026-11-30
 
 - [x] Đọc branch assignment bằng truy vấn chỉ đọc: WH có branch 1/2, SP có
   branch 2; dùng A=2, B=3 thì B không được gán cho WH/SP. Không sửa assignment.
 - [x] Fixture tồn kho đọc được: lot 3 thuộc branch 2, drug 2, quantityBase
-  `800.00`; chưa có thao tác ghi tồn.
-- [ ] Chưa khởi chạy service hay runtime script: các biến môi trường bắt buộc
-  không có trong process/User/Machine scope của tiến trình hiện tại.
-- [ ] Fixture giá chưa dùng được: truy vấn chỉ đọc `catalog.DrugUnitConversions`
-  lỗi SQL Server 207 (`Invalid column name 'SalePrice'`). Không sửa schema/DB
-  khi chưa được duyệt; vì vậy chưa chạy price mutation.
-- [ ] Không hủy hóa đơn theo chỉ thị người dùng; invoice-cancel audit probe sẽ
-  là `SKIP`, không được tính là `PASS`.
+  `800.00`; không có thao tác mutation tồn kho.
+- Runtime script kết thúc `PASS=62 FAIL=6 SKIP=4`. Các lỗi là:
+  `GET /branches` HTTP 500 do cột `LicenseNumber` không tồn tại;
+  `GET /drugs/:id` HTTP 500 do cột `Concentration` không tồn tại (lặp ở đọc
+  trước/sau giá); Auth→Catalog chọn branch cũng nhận HTTP 500 từ lỗi `LicenseNumber`.
+  Vì Catalog lỗi schema, không xác minh được AD chain-wide/branch scope.
+- Truy vấn DB trước đó xác nhận `catalog.DrugUnitConversions.SalePrice` cũng
+  không tồn tại. Lượt runtime không đọc được giá do lỗi query; price mutation
+  đã `SKIP`, không sửa schema/DB. Vì không có giá trước/sau, invariant giá
+  trả HTTP 0 và chưa thể xác nhận.
+- Các mục `SKIP`: price mutation tắt, adjustment mutation tắt, invoice cancel
+  không được phép, prescription cross-branch không có fixture. Audit probe
+  hợp lệ đã ghi một dòng `PHASE2_RUNTIME_PROBE`; không đổi giá/tồn hay hủy hóa đơn.
+- Đã sửa Purchase để từ chối role SP ở service boundary; runtime probe sau sửa
+  trả 403. Unit suite Purchase: 11 passed, 0 failed.
 
-Trong phiên kiểm tra hiện tại, `Test-NetConnection 127.0.0.1 -Port 1433` trả
-`True`, nhưng biến môi trường DB, JWT, application secret và seed passwords
-đều thiếu ở process/User/Machine scope; vì vậy chưa khởi chạy stack hay xác
-nhận runtime. Ngoài ra, schema DB hiện tại không có cột `SalePrice` mà Catalog
-cần để đọc/đổi giá. Lệnh kiểm tra và output mong đợi nằm trong `docs/RUN_LOCAL.md`.
+Các lỗi schema cần được xử lý trước khi có thể đạt cổng Giai đoạn 2. Không
+chạy price/stock mutation cho tới khi kiểm tra được trạng thái giá và xác nhận
+schema/fixture phù hợp. Lệnh khởi chạy và kiểm thử nằm trong `docs/RUN_LOCAL.md`.
 
 ## Giai đoạn 3 — Tích hợp nghiệp vụ
 
@@ -156,4 +173,4 @@ cần để đọc/đổi giá. Lệnh kiểm tra và output mong đợi nằm t
 - Giai đoạn 0 đã hoàn tất; người dùng đã xác nhận kế hoạch và prefix public.
 - Giai đoạn 1 đã được người dùng duyệt; hai vấn đề tồn đọng tiếp tục được theo
   dõi trong `docs/INTEGRATION_REPORT.md`.
-- Giai đoạn 2 đang được triển khai theo thứ tự đã yêu cầu.
+- Cổng runtime Giai đoạn 2 chưa đạt; Giai đoạn 3 chưa bắt đầu.
