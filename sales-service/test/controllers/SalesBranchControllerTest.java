@@ -2,6 +2,7 @@ package controllers;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import integration.audit.AuditLogClient;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -18,12 +19,14 @@ import static org.mockito.Mockito.*;
 
 class SalesBranchControllerTest {
     private InvoiceService invoiceService;
+    private AuditLogClient auditLogClient;
     private SalesInvoiceController controller;
 
     @BeforeEach
     void setUp() {
         invoiceService = mock(InvoiceService.class);
-        controller = new SalesInvoiceController(invoiceService);
+        auditLogClient = mock(AuditLogClient.class);
+        controller = new SalesInvoiceController(invoiceService, auditLogClient);
     }
 
     @Test
@@ -66,6 +69,26 @@ class SalesBranchControllerTest {
 
         assertEquals(Http.Status.NOT_FOUND, result.status());
         verify(invoiceService).getInvoiceById(41L, null);
+    }
+
+    @Test
+    void successfulInvoiceCancellationRecordsAudit() {
+        when(invoiceService.canCancelInvoice(41L, 2L)).thenReturn(true);
+        when(invoiceService.cancelInvoice(eq(41L), eq(2L), any())).thenReturn(true);
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("POST", "/api/v1/sales/invoices/41/cancel")
+                        .header("X-Branch-Id", "2"),
+                "AD", 7, List.of(2));
+
+        Result result = controller.cancelInvoice(request, 41L);
+
+        assertEquals(Http.Status.OK, result.status());
+        verify(auditLogClient).record(
+                same(request),
+                eq("INVOICE_CANCELLED"),
+                eq("Invoice"),
+                eq(41L),
+                eq("cancelled"));
     }
 
     private Http.Request authenticated(

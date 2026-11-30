@@ -334,3 +334,13 @@ Giai đoạn 3.
 - Verification: `inventory-service` `sbt -batch test` — 73 passed, 0 failed;
   the controller test verifies that successful approval emits the audit event.
 
+## Giai đoạn 2 — Bước 5d: Sales invoice-cancellation audit
+
+- Sales records `INVOICE_CANCELLED` through the shared Consul-resolved audit
+  client only after Inventory restoration and the invoice state transition both
+  succeed. A failed/rejected audit write is logged without changing the Sales
+  response.
+- Verification: `sales-service` `sbt -batch test` — 34 passed, 0 failed;
+  embedded JUnit 5 suite reports 8 found, 8 successful, including the
+  successful-cancellation audit assertion.
+

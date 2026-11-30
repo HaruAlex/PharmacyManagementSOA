@@ -1,5 +1,6 @@
 package controllers;
 
+import integration.audit.AuditLogClient;
 import models.Invoice;
 import models.Invoice.InvoiceStatus;
 import services.InvoiceService;
@@ -43,10 +44,12 @@ import java.util.Optional;
 public class SalesInvoiceController extends Controller {
     
     private final InvoiceService invoiceService;
+    private final AuditLogClient auditLogClient;
     
     @Inject
-    public SalesInvoiceController(InvoiceService invoiceService) {
+    public SalesInvoiceController(InvoiceService invoiceService, AuditLogClient auditLogClient) {
         this.invoiceService = invoiceService;
+        this.auditLogClient = auditLogClient;
     }
     
     /**
@@ -257,6 +260,8 @@ public class SalesInvoiceController extends Controller {
             boolean cancelled = invoiceService.cancelInvoice(invoiceId, branchId, request);
             
             if (cancelled) {
+                auditLogClient.record(
+                        request, "INVOICE_CANCELLED", "Invoice", invoiceId, "cancelled");
                 ObjectNode response = Json.newObject();
                 response.put("success", true);
                 response.put("message", "Hủy hóa đơn thành công (tồn kho đã hoàn trả)");
