@@ -324,3 +324,13 @@ Giai đoạn 3.
   Catalog write.
 - Verification: `catalog-service` `sbt -batch test` — 22 passed, 0 failed.
 
+## Giai đoạn 2 — Bước 5c: Inventory stock-adjustment audit
+
+- Inventory records `STOCK_ADJUSTMENT_CREATED`,
+  `STOCK_ADJUSTMENT_APPROVED`, and `STOCK_ADJUSTMENT_CANCELLED` only after the
+  corresponding state change succeeds. Events use the authenticated request
+  passed to the shared Consul-resolved `AuditLogClient`; the client failure path
+  logs and does not change the Inventory response.
+- Verification: `inventory-service` `sbt -batch test` — 73 passed, 0 failed;
+  the controller test verifies that successful approval emits the audit event.
+

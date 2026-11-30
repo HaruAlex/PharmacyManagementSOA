@@ -2,6 +2,7 @@ package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import integration.audit.AuditLogClient;
 import models.adjustments.StockAdjustment;
 import models.adjustments.StockAdjustmentActionRequest;
 import models.adjustments.StockAdjustmentCreateRequest;
@@ -25,11 +26,16 @@ public class StockAdjustmentController extends Controller {
 
     private final StockAdjustmentService adjustmentService;
     private final ObjectMapper objectMapper;
+    private final AuditLogClient auditLogClient;
 
     @Inject
-    public StockAdjustmentController(StockAdjustmentService adjustmentService, ObjectMapper objectMapper) {
+    public StockAdjustmentController(
+            StockAdjustmentService adjustmentService,
+            ObjectMapper objectMapper,
+            AuditLogClient auditLogClient) {
         this.adjustmentService = adjustmentService;
         this.objectMapper = objectMapper;
+        this.auditLogClient = auditLogClient;
     }
 
     public Result create(Http.Request request) {
@@ -47,6 +53,8 @@ public class StockAdjustmentController extends Controller {
             req.setBranchId(branchId);
             req.setCreatedBy(actorId);
             StockAdjustment created = adjustmentService.createAdjustment(req, branchId, actorId);
+            auditLogClient.record(
+                    request, "STOCK_ADJUSTMENT_CREATED", "StockAdjustment", created.getId(), "created");
             return created(Json.toJson(created));
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
@@ -98,6 +106,8 @@ public class StockAdjustmentController extends Controller {
             InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
             req.setActorId(actorId);
             StockAdjustment approved = adjustmentService.approveAdjustment(id, branchId, req, actorId);
+            auditLogClient.record(
+                    request, "STOCK_ADJUSTMENT_APPROVED", "StockAdjustment", approved.getId(), "approved");
             return ok(Json.toJson(approved));
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
@@ -122,6 +132,8 @@ public class StockAdjustmentController extends Controller {
             InventoryBranchSupport.verifyBodyActor(body, "actorId", actorId);
             req.setActorId(actorId);
             StockAdjustment cancelled = adjustmentService.cancelAdjustment(id, branchId, req);
+            auditLogClient.record(
+                    request, "STOCK_ADJUSTMENT_CANCELLED", "StockAdjustment", cancelled.getId(), "cancelled");
             return ok(Json.toJson(cancelled));
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
