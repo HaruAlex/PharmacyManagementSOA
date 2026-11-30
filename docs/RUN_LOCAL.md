@@ -318,15 +318,17 @@ probe có fixture bằng chế độ sau:
   -BranchAId 2 -BranchBId 3 `
   -DrugId 1 -SaleUnitId 2 `
   -AdjustmentDrugId 2 -AdjustmentLotId 3 `
-  -RunPriceAuditProbe -RunAdjustmentAuditProbe
+  -RunPriceAuditProbe
 ```
 
 Chế độ này vẫn đăng nhập AD/WH/SP để lấy token; chỉ kiểm tra branch context,
-AD chain-wide, cô lập branch Catalog cho WH/SP, giá và adjustment. Hai audit
-probe thay đổi giá/stock rồi gửi thao tác khôi phục để xác minh audit. Không
-chạy probe hủy hóa đơn; prescription cross-branch và invoice tiếp tục `SKIP`
-nếu không có fixture. Không dùng chế độ này nếu chưa xác nhận fixture và chưa
-chấp thuận các probe có mutation.
+AD chain-wide, cô lập branch Catalog cho WH/SP và sale-price audit. Probe
+giá thay đổi giá rồi gửi thao tác khôi phục để xác minh audit. Probe
+adjustment bị `SKIP` ở chế độ này vì runtime repository hiện dùng fixture
+in-memory không khớp các lot trong SQL database. Không chạy probe hủy hóa đơn;
+prescription cross-branch và invoice tiếp tục `SKIP` nếu không có fixture.
+Không dùng chế độ này nếu chưa xác nhận fixture và chưa chấp thuận probe giá
+có mutation.
 
 ## 8. Dừng
 
