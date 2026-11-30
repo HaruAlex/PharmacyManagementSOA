@@ -1,8 +1,8 @@
 package services;
 
-import models.PagedResponse;
-import models.StockLedger;
-import models.StockLedgerDto;
+import models.common.PagedResponse;
+import models.stockLedger.StockLedger;
+import models.stockLedger.StockLedgerDto;
 import org.junit.Before;
 import org.junit.Test;
 import play.libs.concurrent.HttpExecutionContext;

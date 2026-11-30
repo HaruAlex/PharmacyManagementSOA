@@ -1,6 +1,6 @@
 package repositories;
 
-import models.StockLot;
+import models.stockByLot.StockLot;
 import org.junit.Before;
 import org.junit.Test;
 

@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import javax.inject.Inject;
-import models.DrugLotDto;
-import models.PagedResponse;
-import models.StockLot;
+import models.druglot.DrugLotDto;
+import models.common.PagedResponse;
+import models.stockByLot.StockLot;
 import repositories.InventoryRepository;
 
 /**

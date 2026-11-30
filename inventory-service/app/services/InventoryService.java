@@ -1,6 +1,6 @@
 package services;
 
-import models.StockLot;
+import models.stockByLot.StockLot;
 import repositories.InventoryRepository;
 
 import javax.inject.Inject;

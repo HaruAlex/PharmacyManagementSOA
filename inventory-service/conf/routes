@@ -51,3 +51,36 @@ POST  /api/v1/inventory/sales/restore/:invoiceId       controllers.SalesStockCon
 POST    /api/v1/inventory/transfers          controllers.StockTransferController.createTransfer(request: Request)
 GET     /api/v1/inventory/transfers          controllers.StockTransferController.listTransfers(request: Request, targetBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 GET     /api/v1/inventory/transfers/:id      controllers.StockTransferController.getTransferById(request: Request, id: Long)
+
+
+
+#API BE(32) xac nhan nhan hang
+POST    /api/v1/inventory/transfers/:id/receive     controllers.TransferReceiveController.receive(request: Request, id: Long)
+
+
+
+# BE-33: API Kiểm kê kho (Stocktakes)
+POST    /api/v1/inventory/stocktakes                      controllers.StocktakeController.create(request: Request)
+GET     /api/v1/inventory/stocktakes                      controllers.StocktakeController.list(request: Request)
+GET     /api/v1/inventory/stocktakes/:id                  controllers.StocktakeController.getById(id: Long)
+PUT     /api/v1/inventory/stocktakes/:id/items            controllers.StocktakeController.updateItems(id: Long, request: Request)
+POST    /api/v1/inventory/stocktakes/:id/complete         controllers.StocktakeController.complete(id: Long, request: Request)
+
+
+
+# BE-34: Stock Adjustment
+POST    /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.create(request: Request)
+GET     /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.list(request: Request)
+GET     /api/v1/inventory/adjustments/:id              controllers.StockAdjustmentController.getById(id: Long)
+POST    /api/v1/inventory/adjustments/:id/approve      controllers.StockAdjustmentController.approve(id: Long, request: Request)
+POST    /api/v1/inventory/adjustments/:id/cancel       controllers.StockAdjustmentController.cancel(id: Long, request: Request)
+
+
+
+# BE-35: Low Stock Alert
+GET     /api/v1/inventory/alerts/low-stock                      controllers.LowStockAlertController.list(request: Request)
+GET     /api/v1/inventory/alerts/low-stock/:id                  controllers.LowStockAlertController.getById(id: Long)
+POST    /api/v1/inventory/alerts/low-stock/scan                 controllers.LowStockAlertController.scan(request: Request)
+PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowStockAlertController.updateThreshold(request: Request)
+POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)
+POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowStockAlertController.ignore(id: Long, request: Request)

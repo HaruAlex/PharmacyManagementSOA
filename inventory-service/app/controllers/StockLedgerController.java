@@ -1,6 +1,6 @@
 package controllers;
 
-import models.ErrorResponse;
+import models.common.ErrorResponse;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;

@@ -1,6 +1,6 @@
 package repositories;
 
-import models.StockLot;
+import models.stockByLot.StockLot;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;

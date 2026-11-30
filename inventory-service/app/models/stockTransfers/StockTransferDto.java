@@ -1,4 +1,4 @@
-package models;
+package models.stockTransfers;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;

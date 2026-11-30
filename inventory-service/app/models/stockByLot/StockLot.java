@@ -1,4 +1,4 @@
-package models;
+package models.stockByLot;
 
 import java.time.Instant;
 import java.time.LocalDate;

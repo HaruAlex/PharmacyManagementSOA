@@ -1,4 +1,4 @@
-package models;
+package models.druglot;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;

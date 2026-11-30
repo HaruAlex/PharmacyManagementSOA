@@ -1,8 +1,8 @@
 package repositories;
 
-import models.PagedResponse;
-import models.StockLedger;
-import models.StockLedgerDto;
+import models.common.PagedResponse;
+import models.stockLedger.StockLedger;
+import models.stockLedger.StockLedgerDto;
 import play.db.Database;
 
 import javax.inject.Inject;
