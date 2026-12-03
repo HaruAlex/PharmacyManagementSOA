@@ -19,13 +19,13 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Tầng Service xử lý quy tắc nghiệp vụ thẻ kho (FR-KH-03 / BE-30)
- * và thực thi bất đồng bộ trên HttpExecutionContext của Play Framework.
+ * Tầng Service xử lý quy tắc nghiệp vụ thẻ kho (FR-KH-03 / BE-68)
+ * và thực thi truy vấn bất đồng bộ trên HttpExecutionContext.
  */
 @Singleton
 public class StockLedgerService {
 
-    // Tập hợp các loại biến động kho hợp lệ theo nghiệp vụ nhập / xuất / chuyển / kiểm kê / hủy
+    // Danh sách loại biến động kho hợp lệ
     public static final Set<String> VALID_MOVEMENT_TYPES = Set.of(
             "NHAP", "BAN", "TRA_KH", "TRA_NCC", "HUY", "CHUYEN_XUAT", "CHUYEN_NHAN", "DIEU_CHINH"
     );
@@ -40,7 +40,7 @@ public class StockLedgerService {
     }
 
     /**
-     * Hàm dùng chung cho các nghiệp vụ khác ghi nhận biến động tồn kho trong cùng transaction.
+     * Ghi nhận biến động tồn kho trong cùng transaction của nghiệp vụ gọi.
      */
     public Long recordMovement(
             Connection conn,
@@ -86,7 +86,7 @@ public class StockLedgerService {
     }
 
     /**
-     * Kiểm tra tham số lọc và truy vấn thẻ kho bất đồng bộ.
+     * Kiểm tra tham số bộ lọc, thứ tự sắp xếp và truy vấn thẻ kho bất đồng bộ.
      */
     public CompletionStage<PagedResponse> getStockLedger(
             Integer branchId,
@@ -110,24 +110,29 @@ public class StockLedgerService {
             throw new IllegalArgumentException("Loại biến động 'type' không hợp lệ");
         }
 
-        String sortOrder = "DESC";
-        if (sort != null && sort.contains(",")) {
-            String[] parts = sort.split(",");
-            if (parts.length > 1) {
-                sortOrder = parts[1].trim().toUpperCase();
-            }
-        }
+        String sortOrder = resolveSortOrder(sort);
 
-        final String finalSortOrder = sortOrder;
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return ledgerRepository.findLedger(
-                        branchId, drugId, lotId, type, fromDate, toDate, page, size, finalSortOrder
+                        branchId, drugId, lotId, type, fromDate, toDate, page, size, sortOrder
                 );
             } catch (SQLException e) {
                 throw new RuntimeException("Lỗi truy vấn cơ sở dữ liệu thẻ kho", e);
             }
         }, httpExecutionContext.current());
+    }
+
+    private String resolveSortOrder(String sort) {
+        if (sort == null || sort.isBlank()) {
+            return "DESC";
+        }
+        String[] parts = sort.split(",");
+        String direction = parts.length > 1 ? parts[1].trim().toUpperCase() : parts[0].trim().toUpperCase();
+        if ("ASC".equals(direction) || "DESC".equals(direction)) {
+            return direction;
+        }
+        throw new IllegalArgumentException("Tham số 'sort' không hợp lệ (chỉ hỗ trợ asc hoặc desc)");
     }
 
     private LocalDateTime parseStartDate(String dateStr) {
