@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for units of measure, including soft-deactivation. */
+/** Truy cập dữ liệu đơn vị tính bằng JDBC, bao gồm thao tác ngừng hoạt động mềm. */
 @Singleton
 public class UnitRepository extends CatalogRepositorySupport {
     @Inject

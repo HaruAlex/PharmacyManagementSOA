@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for branches in the shared {@code catalog} schema. */
+/** Truy cập dữ liệu chi nhánh bằng JDBC trong schema {@code catalog} dùng chung. */
 @Singleton
 public class BranchRepository extends CatalogRepositorySupport {
     @Inject

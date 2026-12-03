@@ -466,3 +466,115 @@ T=1:30   Load distribution back to 50-50 ✅ RECOVERY
 ---
 
 **Hoàn thành! Bạn vừa chứng minh được 3 tính chất SOA: Service Discovery, Load Balancing, Fault Tolerance** 🎊
+
+---
+
+## 🧪 Kiểm thử Catalog BE-54–BE-61 bằng Postman
+
+### Chuẩn bị
+
+1. Trên SQL Server, chạy lần lượt các migration `01_create_tables.sql`, `02_seed_data.sql`, `05_catalog_api_extensions.sql`, rồi `06_catalog_pricing_configuration.sql` trong `docs/database`. Migration 06 bổ sung bảng giá có hiệu lực và cấu hình; không sửa schema gốc.
+2. Khởi động SQL Server, Consul (nếu dùng Gateway), Catalog Service và Inventory Service.
+3. Đăng nhập để lấy JWT của tài khoản AD. Trong Postman, tạo biến `token`, `branchId`, `drugId`, `baseUnitId` và `saleUnitId` theo dữ liệu đang có.
+4. Chọn một trong hai địa chỉ:
+   - Gọi trực tiếp Catalog: `http://localhost:9002/api/v1/catalog`
+   - Qua Gateway: `http://localhost:9000/api/catalog/api/v1/catalog`
+
+Đặt biến `catalogBase` bằng một trong hai địa chỉ trên, không có dấu `/` ở cuối. Với request cần xác thực, đặt `Authorization: Bearer {{token}}`; chọn **Body → raw → JSON** cho các request PUT. Gửi ID chi nhánh trong token hoặc header `X-Branch-Id` phù hợp với quyền của tài khoản.
+
+### 1. BE-54 — Quy đổi đơn vị thuốc
+
+`PUT {{catalogBase}}/drugs/{{drugId}}/units`
+
+```json
+{
+  "units": [
+    {
+      "unitId": {{saleUnitId}},
+      "conversionToBase": 10,
+      "salePrice": 25.50,
+      "isSaleUnit": true,
+      "isDefault": true
+    }
+  ]
+}
+```
+
+`unitId` phải là đơn vị đang hoạt động và khác đơn vị cơ sở của thuốc; hệ số quy đổi phải lớn hơn 0. Kiểm tra bằng `GET {{catalogBase}}/drugs/{{drugId}}` và xem mảng `units`.
+
+### 2. BE-55/56 — Import và export Excel
+
+**Import:** `POST {{catalogBase}}/drugs/import` → **Body → form-data** → key `file`, chọn loại **File**, đính kèm `.xlsx` hoặc `.xls`.
+
+Sheet đầu tiên phải có các cột sau (chữ hoa/thường không quan trọng):
+
+`code`, `name`, `activeIngredient`, `concentration`, `dosageForm`, `storageCondition`, `barcode`, `groupId`, `manufacturerId`, `primaryUnitId`, `drugType`, `registrationNumber`, `description`
+
+Các cột bắt buộc: `code`, `name`, `groupId`, `manufacturerId`, `primaryUnitId`. ID nhóm, nhà sản xuất, đơn vị phải trỏ tới dữ liệu đang hoạt động; `drugType` nhận `OTC`, `RX` hoặc `CONTROLLED`. Nếu một dòng sai, API trả lỗi kèm số dòng và không nhập một phần.
+
+**Export:** `GET {{catalogBase}}/drugs/export` (tuỳ chọn: `?q=ten-thuoc&groupId={{groupId}}&type=OTC`). Kết quả là file Excel `catalog-drugs.xlsx`; có thể chọn **Send and Download** trong Postman.
+
+### 3. BE-57/58 — Giá mặc định và giá theo chi nhánh
+
+Đặt giá mặc định toàn chuỗi bằng `PUT {{catalogBase}}/prices`:
+
+```json
+{
+  "branchId": null,
+  "drugId": {{drugId}},
+  "unitId": {{baseUnitId}},
+  "salePrice": 12000,
+  "effectiveFrom": "2030-01-01"
+}
+```
+
+Đặt giá ghi đè chi nhánh bằng cùng request, thay `branchId` bằng `{{branchId}}` và đặt `salePrice` khác. Kiểm tra trước/sau ngày hiệu lực:
+
+`GET {{catalogBase}}/prices?drugId={{drugId}}&branchId={{branchId}}&effectiveOn=2030-01-01`
+
+Trong `items`, `priceSource` phải là `BRANCH` từ ngày ghi đè có hiệu lực; trước ngày đó sẽ dùng `CHAIN`. Có thể bỏ `branchId` khi tra giá mặc định.
+
+### 4. BE-59 — Tồn kho tối thiểu theo chi nhánh
+
+Đặt ngưỡng bằng `PUT {{catalogBase}}/min-stock`:
+
+```json
+{
+  "branchId": {{branchId}},
+  "drugId": {{drugId}},
+  "minimumStock": 20
+}
+```
+
+Kiểm tra bằng `GET {{catalogBase}}/min-stock?branchId={{branchId}}`. Thử `minimumStock: -1`; kết quả mong đợi là `400 Bad Request`.
+
+### 5. BE-60 — Cấu hình toàn chuỗi và ghi đè chi nhánh
+
+Đặt cấu hình mặc định bằng `PUT {{catalogBase}}/config`:
+
+```json
+{
+  "settings": {
+    "expiryWarningDays": 30,
+    "taxRate": 5,
+    "printTemplate": "receipt-v1",
+    "documentPrefixes": {
+      "invoice": "HD"
+    }
+  }
+}
+```
+
+Đặt ghi đè chi nhánh bằng cách thêm `"branchId": {{branchId}}` vào cùng JSON và thay `expiryWarningDays` thành `14`. Gọi `GET {{catalogBase}}/config?branchId={{branchId}}`; kiểm tra `global`, `branch` và `effective` (giá trị chi nhánh ghi đè giá trị toàn chuỗi).
+
+### 6. BE-61 — Tra cứu tồn kho chi nhánh khác
+
+Gọi qua Gateway:
+
+`GET http://localhost:9000/api/inventory/branches/{{branchId}}/stock?drugId={{drugId}}`
+
+Hoặc trực tiếp Inventory Service:
+
+`GET http://localhost:9003/api/v1/inventory/branches/{{branchId}}/stock?drugId={{drugId}}`
+
+Dùng JWT của AD, WH hoặc SP. Kết quả chỉ có số tồn tổng hợp, không chứa chi tiết lô; thử role không được hỗ trợ để xác nhận `403`, hoặc ID không tồn tại để xác nhận `404`.

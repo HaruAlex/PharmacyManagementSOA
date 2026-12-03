@@ -12,7 +12,7 @@ import javax.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 
-/** REST CRUD endpoints for units of measure. */
+/** Các API REST CRUD để quản lý đơn vị tính. */
 public class UnitController extends CatalogControllerSupport {
     private final UnitRepository repository;
 

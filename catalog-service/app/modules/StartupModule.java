@@ -17,7 +17,7 @@ public class StartupModule extends AbstractModule {
     @Override
     protected void configure() {
         Logger.info("[StartupModule] configure() called");
-        // Eager load - HealthController sẽ được tạo ngay khi app start
+        // Khởi tạo sớm để tạo HealthController ngay khi ứng dụng khởi động.
         bind(ServiceInitializer.class).asEagerSingleton();
         Logger.info("[StartupModule] ServiceInitializer bound as eager singleton");
     }
@@ -26,7 +26,7 @@ public class StartupModule extends AbstractModule {
     public static class ServiceInitializer {
         @Inject
         public ServiceInitializer(ConsulClient consulClient, HealthController healthController) {
-            // Force initialization of both
+            // Khởi tạo sớm cả hai thành phần.
             Logger.info("[ServiceInitializer] ConsulModule + HealthController initialized");
         }
     }

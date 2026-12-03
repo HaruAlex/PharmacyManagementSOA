@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for drug manufacturers in the shared Catalog schema. */
+/** Truy cập dữ liệu nhà sản xuất thuốc bằng JDBC trong schema Catalog dùng chung. */
 @Singleton
 public class ManufacturerRepository extends CatalogRepositorySupport {
     @Inject

@@ -3,16 +3,15 @@ package controllers;
 import play.mvc.*;
 
 /**
- * This controller contains an action to handle HTTP requests
- * to the application's home page.
+ * Bộ điều khiển này xử lý các yêu cầu HTTP
+ * gửi đến trang chủ của ứng dụng.
  */
 public class HomeController extends Controller {
 
     /**
-     * An action that renders an HTML page with a welcome message.
-     * The configuration in the <code>routes</code> file means that
-     * this method will be called when the application receives a
-     * <code>GET</code> request with a path of <code>/</code>.
+     * Hiển thị trang HTML có lời chào.
+     * Cấu hình trong tệp <code>routes</code> ánh xạ phương thức này
+     * khi ứng dụng nhận yêu cầu <code>GET</code> với đường dẫn <code>/</code>.
      */
     public Result index() {
         return ok(views.html.index.render());

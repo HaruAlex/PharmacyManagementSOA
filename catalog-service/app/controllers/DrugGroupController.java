@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
-/** REST CRUD endpoints for drug groups. */
+/** Các API REST CRUD để quản lý nhóm thuốc. */
 public class DrugGroupController extends CatalogControllerSupport {
     private final DrugGroupRepository repository;
 

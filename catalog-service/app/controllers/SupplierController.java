@@ -11,7 +11,7 @@ import javax.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 
-/** REST CRUD endpoints for suppliers. Deletion deactivates the supplier. */
+/** Các API REST CRUD quản lý nhà cung cấp; thao tác xóa sẽ ngừng hoạt động nhà cung cấp. */
 public class SupplierController extends CatalogControllerSupport {
     private final SupplierRepository repository;
 

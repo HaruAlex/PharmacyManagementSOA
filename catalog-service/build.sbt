@@ -12,16 +12,16 @@ Compile / unmanagedSourceDirectories += baseDirectory.value.getParentFile / "sha
 libraryDependencies += guice
 libraryDependencies += "com.auth0" % "java-jwt" % "4.4.0"
 
-// Consul Client - Service Discovery & Registration
+// Thư viện Consul để phát hiện và đăng ký dịch vụ.
 libraryDependencies += "com.ecwid.consul" % "consul-api" % "1.4.5"
 
-// Database
+// Cơ sở dữ liệu.
 libraryDependencies += "com.microsoft.sqlserver" % "mssql-jdbc" % "12.2.0.jre11"
 libraryDependencies += javaJdbc
 libraryDependencies += "com.h2database" % "h2" % "2.3.232" % Test
 libraryDependencies += "org.mockito" % "mockito-core" % "5.5.0" % Test
 
-// Excel/CSV Processing
+// Xử lý tệp Excel/CSV.
 libraryDependencies += "org.apache.poi" % "poi" % "5.2.3"
 libraryDependencies += "org.apache.poi" % "poi-ooxml" % "5.2.3"
 

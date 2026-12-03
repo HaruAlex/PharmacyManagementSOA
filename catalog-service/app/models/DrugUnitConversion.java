@@ -2,7 +2,7 @@ package models;
 
 import java.math.BigDecimal;
 
-/** Per-drug unit conversion and optional sale-price configuration. */
+/** Thông tin quy đổi đơn vị của thuốc và cấu hình giá bán tùy chọn. */
 public class DrugUnitConversion {
     private Long unitId;
     private String unitCode;

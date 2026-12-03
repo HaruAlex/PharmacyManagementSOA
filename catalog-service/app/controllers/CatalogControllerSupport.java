@@ -6,7 +6,7 @@ import play.mvc.Controller;
 import play.mvc.Result;
 import repositories.ConflictException;
 
-/** Common HTTP error mapping and paging helpers for Catalog controllers. */
+/** Các hàm dùng chung để ánh xạ lỗi HTTP và phân trang cho controller Catalog. */
 abstract class CatalogControllerSupport extends Controller {
     protected Result invalidRequest(IllegalArgumentException exception) {
         return badRequest(ApiSupport.error("INVALID_REQUEST", exception.getMessage()));

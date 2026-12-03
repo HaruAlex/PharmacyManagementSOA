@@ -54,8 +54,26 @@ class GatewayRouteConfigTest {
                 });
         assertThat(routes.allowedRoles("/api/catalog/api/v1/catalog/drugs", "GET"))
                 .contains(Set.of("AD", "WH", "SP"));
+        assertThat(routes.allowedRoles("/api/catalog/api/v1/catalog/config", "GET"))
+                .contains(Set.of("AD"));
+        assertThat(routes.allowedRoles("/api/catalog/api/v1/catalog/prices", "PUT"))
+                .contains(Set.of("AD"));
         assertThat(routes.findRoute("/catalog/api/v1/catalog/drugs"))
                 .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("catalog-service"));
+    }
+
+    @Test
+    void crossBranchStockRouteMapsToInventoryV1Endpoint() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/inventory/branches/4/stock"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("inventory-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/inventory/branches");
+                });
+        assertThat(routes.allowedRoles("/api/inventory/branches/4/stock", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
     }
 
     private Config config() {

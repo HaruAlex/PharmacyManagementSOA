@@ -3,7 +3,9 @@ package controllers;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import models.stockByLot.StockLot;
+import models.stockByLot.BranchDrugStock;
 import play.libs.Json;
+import play.Logger;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -15,6 +17,8 @@ import javax.inject.Inject;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * Controller cung cấp endpoint REST API tra cứu tồn kho theo lô (Stock By Lot - BE-28):
@@ -112,6 +116,44 @@ public class InventoryController extends Controller {
             error.put("status", "error");
             error.put("message", "Failed to fetch medicine stock lots");
             return internalServerError(error);
+        }
+    }
+
+    /**
+     * Tra cứu tổng lượng tồn của thuốc tại chi nhánh được chọn.
+     * Khác với API theo lô, response này không cung cấp thông tin từng lô.
+     */
+    public Result getBranchDrugStock(Http.Request request, Long branchId, Long drugId) {
+        try {
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("AD", "WH", "SP");
+            if (branchId == null || branchId < 1 || branchId > Integer.MAX_VALUE
+                    || drugId == null || drugId < 1 || drugId > Integer.MAX_VALUE) {
+                return InventoryBranchSupport.withRequestId(
+                        badRequest(Json.toJson(new models.common.ErrorResponse(
+                                "INVALID_PARAMETER",
+                                "branchId and drugId must be positive integers",
+                                Map.of()))),
+                        request);
+            }
+            Optional<BranchDrugStock> stock = inventoryService.getBranchDrugStock(branchId, drugId);
+            if (stock.isEmpty()) {
+                return InventoryBranchSupport.withRequestId(
+                        notFound(Json.toJson(new models.common.ErrorResponse(
+                                "STOCK_LOOKUP_NOT_FOUND",
+                                "Active branch or drug was not found",
+                                Map.of("branchId", branchId, "drugId", drugId)))),
+                        request);
+            }
+            return InventoryBranchSupport.withRequestId(ok(Json.toJson(stock.get())), request);
+        } catch (BranchContextException exception) {
+            return InventoryBranchSupport.error(request, exception);
+        } catch (Exception exception) {
+            Logger.error("Inventory cross-branch stock lookup failed", exception);
+            ObjectNode error = Json.newObject();
+            error.put("code", "INTERNAL_ERROR");
+            error.put("message", "Could not read cross-branch stock");
+            return InventoryBranchSupport.withRequestId(internalServerError(error), request);
         }
     }
 

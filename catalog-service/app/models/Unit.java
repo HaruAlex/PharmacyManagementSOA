@@ -1,6 +1,6 @@
 package models;
 
-/** Unit-of-measurement fields present in the shared catalog schema. */
+/** Các trường đơn vị tính trong schema Catalog dùng chung. */
 public class Unit {
     private Long id;
     private String code;

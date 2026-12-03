@@ -3,7 +3,7 @@ package models;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Drug fields exposed by the Catalog API. */
+/** Các trường thông tin thuốc được Catalog API cung cấp. */
 public class Drug {
     private Long id;
     private String code;
