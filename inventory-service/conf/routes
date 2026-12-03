@@ -58,3 +58,11 @@ POST    /api/v1/inventory/alerts/low-stock/scan                 controllers.LowS
 PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowStockAlertController.updateThreshold(request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowStockAlertController.ignore(id: Long, request: Request)
+
+
+
+# BE-70: API Yêu cầu bổ sung hàng (Stock Transfer Requests)
+POST    /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.createRequest(request: Request)
+GET     /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.listRequests(request: Request, sourceBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
+GET     /api/v1/inventory/transfer-requests/:id            controllers.StockTransferRequestController.getRequestById(request: Request, id: Long)
+POST    /api/v1/inventory/transfer-requests/:id/reject     controllers.StockTransferRequestController.rejectRequest(request: Request, id: Long)
