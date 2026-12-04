@@ -1,0 +1,348 @@
+# Chạy cổng tích hợp trực tiếp trên Windows
+
+Quy trình này chạy Consul, Gateway và năm service bằng PowerShell/SBT trực tiếp
+trên máy; không cần container runtime.
+
+## 1. Cài đặt điều kiện tiên quyết
+
+### Java và SBT
+
+- Cài JDK 17 trở lên và kiểm tra `java -version`.
+- Cài SBT 1.13 trở lên và kiểm tra `sbt --version`.
+- Đảm bảo `java.exe`, `sbt.bat` nằm trong `PATH`.
+
+### Consul
+
+1. Tải bản Windows từ [HashiCorp Consul](https://developer.hashicorp.com/consul/install).
+2. Giải nén `consul.exe` vào thư mục cố định, ví dụ `C:\tools\consul`.
+3. Thêm thư mục đó vào `PATH`, mở PowerShell mới và xác nhận:
+
+   ```powershell
+   consul version
+   ```
+
+`scripts/run-local.ps1` khởi động `consul agent -dev` tại `127.0.0.1:8500`.
+Không dùng `-dev` cho môi trường production.
+
+### SQL Server
+
+1. Cài SQL Server Developer hoặc Express từ
+   [Microsoft SQL Server downloads](https://www.microsoft.com/sql-server/sql-server-downloads).
+2. Bật TCP/IP trong SQL Server Configuration Manager, cấu hình TCP port `1433`,
+   rồi khởi động lại SQL Server. Có thể cài SSMS để quản trị, nhưng SSMS không
+   phải dịch vụ cơ sở dữ liệu.
+3. Tạo/khôi phục database `PharmacyManagementSOA` với schema mà repo yêu cầu.
+   Dùng database kiểm thử riêng hoặc backup trước khi chạy Auth: cấu hình Auth
+   có thể seed tài khoản development.
+4. Kiểm tra kết nối:
+
+   ```powershell
+   Test-NetConnection 127.0.0.1 -Port 1433
+   ```
+
+Các service dùng cùng database SQL Server theo `DATABASE_URL`,
+`DATABASE_USER` và `DATABASE_PASSWORD`; các giá trị này không còn được đặt
+sẵn trong cấu hình ứng dụng. Auth dev seeder dùng ba mật khẩu riêng trong
+`SEED_*_PASSWORD`. Trước khi chạy, thiết lập chúng cho PowerShell process:
+
+```powershell
+$env:DATABASE_URL = "jdbc:sqlserver://127.0.0.1:1433;databaseName=PharmacyManagementSOA;encrypt=false;trustServerCertificate=true"
+$env:DATABASE_USER = "sa"
+$env:DATABASE_PASSWORD = "<mat-khau-local>"
+$env:JWT_SECRET = "<secret-local-it-nhat-32-ky-tu>"
+$env:JWT_ISSUER = "auth-service"
+$env:JWT_AUDIENCE = "pharmacy-management-soa"
+$env:APPLICATION_SECRET = "<secret-ung-dung-local>"
+$env:SEED_ADMIN_PASSWORD = "<mat-khau-admin-demo-local>"
+$env:SEED_WAREHOUSE_PASSWORD = "<mat-khau-warehouse-demo-local>"
+$env:SEED_PHARMACIST_PASSWORD = "<mat-khau-pharmacist-demo-local>"
+$env:AUDIT_SERVICE_TOKEN = "<secret-rieng-it-nhat-32-byte>"
+```
+
+`scripts/run-local.ps1` từ chối khởi động nếu thiếu JWT secret (tối thiểu 32
+byte UTF-8), issuer, audience, application secret (tối thiểu 32 byte UTF-8),
+database URL/user/password hoặc mật khẩu seeder dev; hai secret phải khác
+nhau. Mọi ứng dụng nhận cùng `JWT_SECRET`, `JWT_ISSUER` và
+`JWT_AUDIENCE`; chỉ Auth phát token. Tạo secret ngẫu nhiên cục bộ, không dùng
+giá trị minh họa trong `.env.example`, không ghi secret thật vào repo hoặc log.
+Profile `prod` còn yêu cầu `SERVICE_ADDRESS` và cấu hình database production.
+
+`AUDIT_SERVICE_TOKEN` là secret riêng cho luồng ghi audit nội bộ, tối thiểu 32
+byte UTF-8 và không được dùng lại JWT/application secret. Launcher không bắt
+buộc biến này để vẫn cho phép kiểm thử request thiếu secret; Auth từ chối ghi
+audit nếu secret server chưa cấu hình. Client nghiệp vụ gửi secret này cùng
+JWT gốc. Không ghi giá trị thật vào repo hoặc log.
+
+Có thể tạo secret ngẫu nhiên ngay trong PowerShell mà không in nó ra:
+
+```powershell
+$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$secretBytes = New-Object byte[] 48
+$random.GetBytes($secretBytes)
+$env:AUDIT_SERVICE_TOKEN = [Convert]::ToBase64String($secretBytes)
+$random.Dispose()
+```
+
+## 2. Host whitelist và Consul address
+
+- `application.conf`/`application.dev.conf` dùng whitelist `localhost`,
+  `127.0.0.1`, `::1` và thêm đúng `service.address` được đăng ký Consul.
+- `application.prod.conf` chỉ cho phép `service.address`; profile này bắt buộc
+  biến `SERVICE_ADDRESS`, không có wildcard.
+- `run-local.ps1` truyền cùng `-ServiceAddress` cho service và cấu hình dev.
+  Consul health check gọi `http://<ServiceAddress>:<port>/health`, vì vậy địa
+  chỉ đăng ký và địa chỉ được whitelist trùng nhau.
+
+## 3. Khởi động
+
+Chạy một Gateway duy nhất tại `9000`, cùng năm service mặc định:
+
+```powershell
+.\scripts\run-local.ps1
+```
+
+| Thành phần | Cổng mặc định |
+|---|---:|
+| Consul UI/API | 8500 |
+| Gateway chính | 9000 |
+| Auth | 9001 |
+| Catalog | 9002 |
+| Inventory | 9003 |
+| Purchase | 9004 |
+| Sales | 9005 |
+
+Mỗi service bổ sung dùng cổng cách instance đầu `+10`. Ví dụ chạy hai
+Inventory:
+
+```powershell
+.\scripts\run-local.ps1 -InventoryPorts @(9003, 9013)
+```
+
+Catalog instance hai là `9012` (instance đầu `9002`); thử giới hạn heap:
+
+```powershell
+.\scripts\run-local.ps1 -CatalogPorts @(9002, 9012) -MaxHeapMb 512
+```
+
+Có thể chọn profile và địa chỉ Consul health check:
+
+```powershell
+.\scripts\run-local.ps1 -Environment dev -ServiceAddress 192.168.1.25
+```
+
+Chỉ chạy một Gateway chính tại cổng `9000`; launcher từ chối cấu hình cổng
+Gateway khác. Service logs nằm trong `logs\`, PID cục bộ trong `.run-local\`.
+
+Consul UI: <http://127.0.0.1:8500/ui/>. Kiểm tra trạng thái `passing`:
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8500/v1/health/service/inventory-service?passing=true" |
+  ConvertTo-Json -Depth 8
+```
+
+## 4. Kiểm tra Gateway, failover và 503
+
+Chạy kiểm tra prefix, xác thực, role, branch và error envelope:
+
+```powershell
+.\scripts\test-phase1-gateway.ps1
+```
+
+Script ký token kiểm thử ngắn hạn bằng `JWT_SECRET`, `JWT_ISSUER` và
+`JWT_AUDIENCE` hiện có trong môi trường; secret không được in ra output. Với
+hai Inventory instance, gửi đúng 10 request và kiểm tra luân phiên:
+
+```powershell
+.\scripts\test-phase1-gateway.ps1 -CheckRoundRobin -ExpectedInstances 2
+```
+
+Sau khi dừng instance `9013`, lặp lại 10 request trên instance `9003`:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9013
+.\scripts\test-phase1-gateway.ps1 -CheckRoundRobin -ExpectedInstances 1
+```
+
+Sau khi dừng instance còn lại, kiểm tra envelope 503:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9003
+.\scripts\test-phase1-gateway.ps1 -CheckUnavailable
+```
+
+Envelope lỗi chuẩn gồm đúng `success`, `code`, `message`, `requestId`. Unit
+tests Gateway bao gồm 404, lỗi upstream 502 và timeout 504:
+
+```powershell
+Set-Location .\api-gateway
+sbt -batch test
+```
+
+## 5. Stub tùy chọn
+
+Stub chỉ có `/health` và endpoint đơn giản `/probe`; không chứa định tuyến hay
+xác thực. Nó chỉ được khởi động khi truyền `-StartStub`. Khi cần route stub,
+khởi động lại stack để Gateway chính nạp profile chỉ thêm route/role:
+
+```powershell
+.\scripts\run-local.ps1 -Stop
+.\scripts\run-local.ps1 -StartStub
+.\scripts\test-phase1-gateway.ps1 -CheckStub
+```
+
+Request được gửi tới `http://127.0.0.1:9000/api/stub/probe` qua Gateway chính.
+Profile route nằm tại `api-gateway\conf\application.stub.conf`; không có code
+Gateway riêng cho stub.
+
+## 6. Kiểm tra audit nội bộ
+
+Giữ stack chạy và trong cùng PowerShell process đã đặt các biến môi trường ở
+trên, đăng nhập qua Gateway, không in access token ra console, rồi gọi endpoint
+trực tiếp tới Auth (cổng `9001`). Endpoint `/internal/audit` không có route
+trong Gateway:
+
+```powershell
+$loginBody = @{
+  usernameOrEmail = "admin.demo"
+  password = $env:SEED_ADMIN_PASSWORD
+} | ConvertTo-Json -Compress
+$login = Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:9000/api/auth/login" `
+  -ContentType "application/json" -Body $loginBody
+$jwt = $login.accessToken
+if ([string]::IsNullOrWhiteSpace($jwt)) { throw "Login response did not contain accessToken." }
+Write-Output "LOGIN=200 accessToken received (value not printed)"
+
+$event = @{
+  actionCode = "AUDIT_RUNTIME_PROBE"
+  entityName = "AuditProbe"
+  entityId = 1
+  details = "manual runtime verification"
+} | ConvertTo-Json -Compress
+$headers = @{
+  Authorization = "Bearer $jwt"
+  "X-Audit-Service-Token" = $env:AUDIT_SERVICE_TOKEN
+  "X-Request-Id" = "audit-runtime-probe"
+}
+$written = Invoke-RestMethod -Method Post `
+  -Uri "http://127.0.0.1:9001/internal/audit" `
+  -ContentType "application/json" -Headers $headers -Body $event
+Write-Output ("AUDIT_WRITE=200 auditLogId=" + $written.auditLogId)
+```
+
+The successful request writes one harmless `AUDIT_RUNTIME_PROBE` row to the
+local audit table. To confirm the server rejects a request without the service
+secret, omit only `X-Audit-Service-Token`; expect HTTP 401. With a wrong secret,
+expect 403. Both return `{ success, code, message, requestId }`:
+
+```powershell
+$missingSecretHeaders = @{ Authorization = "Bearer $jwt"; "X-Request-Id" = "audit-no-secret" }
+try {
+  Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:9001/internal/audit" `
+    -ContentType "application/json" -Headers $missingSecretHeaders -Body $event -UseBasicParsing
+  throw "Expected the request without service secret to be rejected."
+} catch {
+  $response = $_.Exception.Response
+  if (-not $response) { throw }
+  $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+  Write-Output ("MISSING_SECRET_HTTP=" + [int]$response.StatusCode)
+  Write-Output $reader.ReadToEnd()
+}
+```
+
+To confirm the endpoint cannot be reached through Gateway, send the same valid
+headers to `http://127.0.0.1:9000/internal/audit`; expect standard HTTP 404
+`ROUTE_NOT_FOUND`. The only configured path is direct service-to-service
+resolution through Consul.
+
+```powershell
+try {
+  Invoke-WebRequest -Method Post -Uri "http://127.0.0.1:9000/internal/audit" `
+    -ContentType "application/json" -Headers $headers -Body $event -UseBasicParsing
+  throw "Expected Gateway to reject the unconfigured route."
+} catch {
+  $response = $_.Exception.Response
+  if (-not $response) { throw }
+  $reader = New-Object System.IO.StreamReader($response.GetResponseStream())
+  Write-Output ("GATEWAY_INTERNAL_AUDIT_HTTP=" + [int]$response.StatusCode)
+  Write-Output $reader.ReadToEnd()
+}
+```
+
+## 7. Cổng runtime Giai đoạn 2
+
+Để Auth gọi Catalog bằng `HttpBranchLookupClient` thật trong profile Dev, bật
+cấu hình tùy chọn dưới đây. Auth vẫn tra đích qua Consul; đặt
+`SEED_ENABLE_DEV_ADMIN=false` để seeder không sửa tài khoản/chi nhánh đã có.
+Chỉ bật sau khi đã kiểm tra branch assignments:
+
+```powershell
+$env:AUTH_CATALOG_BRANCH_LOOKUP_HTTP = "true"
+$env:SEED_ENABLE_DEV_ADMIN = "false"
+.\scripts\run-local.ps1 -Environment dev
+```
+
+Script không ghi token, mật khẩu hay secret ra output; mỗi kiểm tra in `PASS`
+hoặc `FAIL` cùng HTTP status. Mặc định nó dùng các tài khoản demo ở phần 1,
+cổng trực tiếp `9001`–`9005`, đồng thời in sale price và lot quantity trước/sau.
+Lượt đầu không bật mutation:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1 `
+  -BranchAId 2 -BranchBId 3 `
+  -DrugId 1 -SaleUnitId 2 `
+  -AdjustmentDrugId 2 -AdjustmentLotId 3
+```
+
+Sau khi xem kết quả lượt đầu, lượt hai chỉ bật hai mutation đã được duyệt:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1 `
+  -BranchAId 2 -BranchBId 3 `
+  -DrugId 1 -SaleUnitId 2 `
+  -AdjustmentDrugId 2 -AdjustmentLotId 3 `
+  -RunPriceAuditProbe -RunAdjustmentAuditProbe
+```
+
+Không bật `-RunInvoiceCancelAuditProbe`. Các probe không có fixture prescription
+hoặc invoice in `SKIP`, không bị tính là `PASS`. `run-local.ps1` không khởi động
+được nếu thiếu biến cấu hình. Khi một kiểm tra thất bại, script in tối đa 25
+dòng log liên quan và che Bearer token, mật khẩu, JWT secret cùng audit secret.
+
+Sau khi cập nhật schema, chỉ chạy lại nhóm kiểm tra Catalog đã lỗi và các
+probe có fixture bằng chế độ sau:
+
+```powershell
+.\scripts\test-phase2-gateway.ps1 `
+  -SchemaRecheckOnly `
+  -BranchAId 2 -BranchBId 3 `
+  -DrugId 1 -SaleUnitId 2 `
+  -AdjustmentDrugId 2 -AdjustmentLotId 3 `
+  -RunPriceAuditProbe
+```
+
+Chế độ này vẫn đăng nhập AD/WH/SP để lấy token; chỉ kiểm tra branch context,
+AD chain-wide, cô lập branch Catalog cho WH/SP và sale-price audit. Probe
+giá thay đổi giá rồi gửi thao tác khôi phục để xác minh audit. Probe
+adjustment bị `SKIP` ở chế độ này vì runtime repository hiện dùng fixture
+in-memory không khớp các lot trong SQL database. Không chạy probe hủy hóa đơn;
+prescription cross-branch và invoice tiếp tục `SKIP` nếu không có fixture.
+Không dùng chế độ này nếu chưa xác nhận fixture và chưa chấp thuận probe giá
+có mutation.
+
+## 8. Dừng
+
+Dừng một instance theo cổng, hoặc toàn bộ process do launcher khởi động:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 9013
+.\scripts\run-local.ps1 -Stop -StopPort 9100
+.\scripts\run-local.ps1 -Stop
+```
+
+Lệnh dừng cổng `9100` cũng deregister đúng `gateway-stub-<ServiceAddress>-9100`
+khỏi Consul.
+
+Nếu một service không lên, xem cặp log `logs\<service>-<port>.out.log` và
+`logs\<service>-<port>.err.log`. Launcher dừng chờ ngay khi process thoát và
+in phần log cuối để tránh nhầm JVM đã crash với timeout HTTP.

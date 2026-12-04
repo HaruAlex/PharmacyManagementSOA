@@ -7,7 +7,10 @@ lazy val root = (project in file(".")).enablePlugins(PlayJava)
 
 scalaVersion := "2.13.18"
 
+Compile / unmanagedSourceDirectories += baseDirectory.value.getParentFile / "shared" / "src" / "main" / "java"
+
 libraryDependencies += guice
+libraryDependencies += "com.auth0" % "java-jwt" % "4.4.0"
 
 // Consul Client - Service Discovery & Registration (Đợt 2)
 libraryDependencies += "com.ecwid.consul" % "consul-api" % "1.4.5"

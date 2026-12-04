@@ -177,11 +177,20 @@ public class InventoryRepository {
      */
     private static Connection getConnection() throws SQLException {
         // TODO: Replace with actual datasource from connection pool
-        String url = "jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;encrypt=false";
-        String user = "sa";
-        String password = "123456";
+        String url = environmentValue("DB_URL", "DATABASE_URL",
+                "jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;encrypt=false;trustServerCertificate=true");
+        String user = environmentValue("DB_USER", "DATABASE_USER", "sa");
+        String password = environmentValue("DB_PASSWORD", "DATABASE_PASSWORD", "123456");
         
         return DriverManager.getConnection(url, user, password);
+    }
+
+    private static String environmentValue(String primaryName, String fallbackName, String defaultValue) {
+        String value = System.getenv(primaryName);
+        if (value == null || value.isBlank()) {
+            value = System.getenv(fallbackName);
+        }
+        return value == null || value.isBlank() ? defaultValue : value;
     }
     
     /**

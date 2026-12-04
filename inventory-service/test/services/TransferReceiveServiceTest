@@ -1,0 +1,169 @@
+﻿package services;
+
+import models.TransferReceive;
+import models.TransferReceiveItemRequest;
+import models.TransferReceiveRequest;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import repositories.TransferReceiveRepository;
+import repositories.TransferReceiveRepository.TransferLineSnapshot;
+import repositories.TransferReceiveRepository.TransferSnapshot;
+
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
+
+/**
+ * Unit test cho TransferReceiveService (BE-32) sử dụng JUnit 5 và Mockito.
+ */
+class TransferReceiveServiceTest {
+
+    // Repository giả lập để kiểm thử logic Service độc lập với DB
+    private TransferReceiveRepository receiveRepository;
+    // Service chính cần kiểm thử
+    private TransferReceiveService service;
+    // Dữ liệu phiếu chuyển kho mẫu dùng chung giữa các test case
+    private TransferSnapshot sampleTransfer;
+
+    /**
+     * Khởi tạo mock và dữ liệu phiếu chuyển kho mẫu trước mỗi test case.
+     */
+    @BeforeEach
+    void setUp() {
+        receiveRepository = mock(TransferReceiveRepository.class);
+        service = new TransferReceiveService(receiveRepository);
+
+        // Hai dòng lô thuốc được chuyển từ chi nhánh 1 sang chi nhánh 2
+        TransferLineSnapshot line1 = new TransferLineSnapshot(101L, 10L, 1001L, 100);
+        TransferLineSnapshot line2 = new TransferLineSnapshot(102L, 11L, 1002L, 40);
+
+        sampleTransfer = new TransferSnapshot(
+                1L,
+                "CK-20261129-001",
+                1L,
+                2L,
+                "DANG_CHUYEN",
+                Arrays.asList(line1, line2)
+        );
+    }
+
+    @Test
+    @DisplayName("Nhận đủ hàng -> Trạng thái DA_NHAN, cộng tồn và ghi thẻ kho")
+    void confirmReceive_FullQuantity_Success() {
+        // Giả lập phiếu hợp lệ, chưa từng nhận, cộng tồn thành công
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+        when(receiveRepository.findReceiveByTransferId(1L)).thenReturn(Optional.empty());
+        when(receiveRepository.addBranchLotStock(2L, 10L, 1001L, 100)).thenReturn(120);
+        when(receiveRepository.addBranchLotStock(2L, 11L, 1002L, 40)).thenReturn(40);
+        when(receiveRepository.saveReceiveRecord(any(TransferReceive.class))).thenAnswer(inv -> {
+            TransferReceive r = inv.getArgument(0);
+            r.setId(1L);
+            return r;
+        });
+
+        // Request nhận đủ 100 và 40
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setItems(Arrays.asList(
+                new TransferReceiveItemRequest(101L, 1001L, 100),
+                new TransferReceiveItemRequest(102L, 1002L, 40)
+        ));
+
+        TransferReceive result = service.confirmReceive(1L, 2L, 5L, req);
+
+        // Kiểm tra trạng thái, chênh lệch, tồn mới và việc gọi cập nhật trạng thái + ghi thẻ kho
+        assertEquals(TransferReceive.STATUS_RECEIVED, result.getStatus());
+        assertNull(result.getDiscrepancyReason());
+        assertEquals(120, result.getItems().get(0).getNewBranchLotStock());
+        verify(receiveRepository).updateTransferStatus(1L, TransferReceive.STATUS_RECEIVED);
+        verify(receiveRepository, times(2)).recordTransferReceiveLedger(
+                eq(2L), anyLong(), anyLong(), eq(1L), anyInt(), anyInt(), eq(5L), anyString()
+        );
+    }
+
+    @Test
+    @DisplayName("Nhận thiếu có lý do -> Trạng thái NHAN_THIEU và tính đúng chênh lệch")
+    void confirmReceive_PartialWithReason_Success() {
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+        when(receiveRepository.findReceiveByTransferId(1L)).thenReturn(Optional.empty());
+        when(receiveRepository.addBranchLotStock(2L, 10L, 1001L, 95)).thenReturn(115);
+        when(receiveRepository.addBranchLotStock(2L, 11L, 1002L, 40)).thenReturn(40);
+        when(receiveRepository.saveReceiveRecord(any(TransferReceive.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        // Nhận thiếu 5 ở dòng 1 (95/100) kèm lý do
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setDiscrepancyReason("Thiếu 5 hộp do bể vỡ");
+        req.setItems(Arrays.asList(
+                new TransferReceiveItemRequest(101L, 1001L, 95),
+                new TransferReceiveItemRequest(102L, 1002L, 40)
+        ));
+
+        TransferReceive result = service.confirmReceive(1L, 2L, 5L, req);
+
+        assertEquals(TransferReceive.STATUS_RECEIVED_PARTIAL, result.getStatus());
+        assertEquals(5, result.getItems().get(0).getDiscrepancy());
+    }
+
+    @Test
+    @DisplayName("Nhận thiếu nhưng thiếu lý do -> Lỗi IllegalArgumentException")
+    void confirmReceive_PartialWithoutReason_ThrowsException() {
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+        when(receiveRepository.findReceiveByTransferId(1L)).thenReturn(Optional.empty());
+
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setDiscrepancyReason(" ");
+        req.setItems(Arrays.asList(
+                new TransferReceiveItemRequest(101L, 1001L, 90),
+                new TransferReceiveItemRequest(102L, 1002L, 40)
+        ));
+
+        assertThrows(IllegalArgumentException.class, () -> service.confirmReceive(1L, 2L, 5L, req));
+    }
+
+    @Test
+    @DisplayName("Số nhận lớn hơn số xuất -> Lỗi IllegalArgumentException")
+    void confirmReceive_ExceedsShipped_ThrowsException() {
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+        when(receiveRepository.findReceiveByTransferId(1L)).thenReturn(Optional.empty());
+
+        // Nhận 105 nhưng chỉ xuất 100
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setItems(Arrays.asList(
+                new TransferReceiveItemRequest(101L, 1001L, 105),
+                new TransferReceiveItemRequest(102L, 1002L, 40)
+        ));
+
+        assertThrows(IllegalArgumentException.class, () -> service.confirmReceive(1L, 2L, 5L, req));
+    }
+
+    @Test
+    @DisplayName("Phiếu đã nhận rồi -> Lỗi IllegalStateException chống nhận 2 lần")
+    void confirmReceive_AlreadyReceived_ThrowsException() {
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+        when(receiveRepository.findReceiveByTransferId(1L)).thenReturn(Optional.of(new TransferReceive()));
+
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setItems(Arrays.asList(
+                new TransferReceiveItemRequest(101L, 1001L, 100),
+                new TransferReceiveItemRequest(102L, 1002L, 40)
+        ));
+
+        assertThrows(IllegalStateException.class, () -> service.confirmReceive(1L, 2L, 5L, req));
+    }
+
+    @Test
+    @DisplayName("Sai chi nhánh nhận -> Lỗi IllegalArgumentException")
+    void confirmReceive_WrongBranch_ThrowsException() {
+        when(receiveRepository.findTransferSnapshotById(1L)).thenReturn(Optional.of(sampleTransfer));
+
+        TransferReceiveRequest req = new TransferReceiveRequest();
+        req.setItems(Collections.singletonList(new TransferReceiveItemRequest(101L, 1001L, 100)));
+
+        // Phiếu gửi tới chi nhánh 2 nhưng chi nhánh 99 gọi xác nhận nhận hàng
+        assertThrows(IllegalArgumentException.class, () -> service.confirmReceive(1L, 99L, 5L, req));
+    }
+}

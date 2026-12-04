@@ -1,0 +1,199 @@
+package seed;
+
+import clients.BranchLookupClient;
+import com.typesafe.config.Config;
+import domain.Role;
+import domain.RoleCodes;
+import domain.User;
+import play.Environment;
+import play.Mode;
+import repositories.RoleRepository;
+import repositories.UserBranchRepository;
+import repositories.UserRepository;
+import security.PasswordHasher;
+
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Seeder tạo tài khoản admin/warehouse/pharmacist cho môi trường dev/test
+ * Chạy trong Dev/Test theo mặc định, trừ khi seed.enableDevAdmin=false.
+ * Production không chạy seeder này.
+ */
+@Singleton
+public class AdminDevSeeder {
+    private static final String PLACEHOLDER_HASH = "REPLACE_WITH_BCRYPT_HASH";
+    
+    private final UserRepository userRepository;
+    private final RoleRepository roleRepository;
+    private final UserBranchRepository userBranchRepository;
+    private final BranchLookupClient branchLookupClient;
+    private final PasswordHasher passwordHasher;
+    private final Config config;
+    private final Environment environment;
+
+    @Inject
+    public AdminDevSeeder(
+            UserRepository userRepository,
+            RoleRepository roleRepository,
+            UserBranchRepository userBranchRepository,
+            BranchLookupClient branchLookupClient,
+            PasswordHasher passwordHasher,
+            Config config,
+            Environment environment) {
+        this.userRepository = userRepository;
+        this.roleRepository = roleRepository;
+        this.userBranchRepository = userBranchRepository;
+        this.branchLookupClient = branchLookupClient;
+        this.passwordHasher = passwordHasher;
+        this.config = config;
+        this.environment = environment;
+        
+        // Chạy seed ngay khi khởi tạo
+        seed();
+    }
+
+    /**
+     * Chạy seed nếu điều kiện thỏa mãn
+     */
+    private void seed() {
+        if (environment.isProd()) {
+            System.out.println("[AdminDevSeeder] Skipping seeder in Production mode");
+            return;
+        }
+
+        boolean shouldSeed = config.hasPath("seed.enableDevAdmin")
+                ? config.getBoolean("seed.enableDevAdmin")
+                : environment.mode() == Mode.DEV || environment.mode() == Mode.TEST;
+        if (!shouldSeed) {
+            System.out.println("[AdminDevSeeder] Dev seeding is disabled");
+            return;
+        }
+        
+        System.out.println("[AdminDevSeeder] Starting dev account seeding...");
+        
+        try {
+            // Lấy tất cả branch IDs đang hoạt động
+            List<Integer> allBranchIds = branchLookupClient.getAllActiveBranchIds()
+                    .toCompletableFuture()
+                    .join();
+            
+            // Seed admin
+            seedUser(
+                config.getString("seed.admin.username"),
+                config.getString("seed.admin.email"),
+                config.getString("seed.admin.password"),
+                "Quản trị hệ thống",
+                RoleCodes.ADMIN,
+                allBranchIds  // Admin có quyền tất cả branches
+            );
+            
+            // Seed warehouse (nếu có cấu hình)
+            if (config.hasPath("seed.warehouse.username")) {
+                // Warehouse chỉ có CN000 và CN001
+                List<Integer> warehouseBranches = allBranchIds.stream()
+                        .limit(2)
+                        .toList();
+                seedUser(
+                    config.getString("seed.warehouse.username"),
+                    config.getString("seed.warehouse.email"),
+                    config.getString("seed.warehouse.password"),
+                    "Nhân viên kho",
+                    RoleCodes.WAREHOUSE,
+                    warehouseBranches
+                );
+            }
+            
+            // Seed pharmacist (nếu có cấu hình)
+            if (config.hasPath("seed.pharmacist.username")) {
+                // Pharmacist chỉ có CN001
+                List<Integer> pharmacistBranches = allBranchIds.stream()
+                        .skip(1)
+                        .limit(1)
+                        .toList();
+                seedUser(
+                    config.getString("seed.pharmacist.username"),
+                    config.getString("seed.pharmacist.email"),
+                    config.getString("seed.pharmacist.password"),
+                    "Dược sĩ bán hàng",
+                    RoleCodes.SALES_PHARMACIST,
+                    pharmacistBranches
+                );
+            }
+            
+            System.out.println("[AdminDevSeeder] Dev account seeding completed successfully");
+            
+        } catch (Exception e) {
+            System.err.println("[AdminDevSeeder] Error during seeding: " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+
+    /**
+     * Seed một user (idempotent)
+     */
+    private void seedUser(String username, String email, String password, 
+                         String fullName, String roleCode, List<Integer> branchIds) {
+        try {
+            // Lấy role
+            Optional<Role> roleOpt = roleRepository.getByCode(roleCode);
+            if (roleOpt.isEmpty()) {
+                System.err.println("[AdminDevSeeder] Role not found: " + roleCode);
+                return;
+            }
+            Role role = roleOpt.get();
+            
+            // Kiểm tra user đã tồn tại chưa
+            Optional<User> existingUser = userRepository.getByUsername(username);
+            
+            if (existingUser.isPresent()) {
+                User user = existingUser.get();
+                
+                // Chỉ cập nhật mật khẩu cấu hình nếu cơ sở dữ liệu còn dùng hash giữ chỗ.
+                if (PLACEHOLDER_HASH.equals(user.getPasswordHash()) || 
+                    user.getPasswordHash() == null || 
+                    user.getPasswordHash().trim().isEmpty()) {
+                    userRepository.updatePasswordHash(user.getUserId(), passwordHasher.hash(password));
+                }
+
+                // Tài khoản demo là dữ liệu kiểm thử cố định; trạng thái khóa, vai trò và
+                // chi nhánh được khôi phục khi khởi động lại sau các lần kiểm thử.
+                user.setRoleId(role.getRoleId());
+                userRepository.update(user);
+                userRepository.setLocked(user.getUserId(), false);
+                userRepository.setActive(user.getUserId(), true);
+                userRepository.resetFailedLogin(user.getUserId());
+                userBranchRepository.replaceBranches(user.getUserId(), branchIds);
+
+                System.out.println("[AdminDevSeeder] Refreshed demo account state: " + username);
+                
+            } else {
+                // Tạo user mới
+                User newUser = new User();
+                newUser.setRoleId(role.getRoleId());
+                newUser.setUsername(username);
+                newUser.setPasswordHash(passwordHasher.hash(password));
+                newUser.setFullName(fullName);
+                newUser.setEmail(email);
+                newUser.setPhone(null);
+                newUser.setLocked(false);
+                newUser.setFailedLoginCount(0);
+                newUser.setActive(true);
+                
+                Integer userId = userRepository.create(newUser);
+                
+                // Gán branches
+                userBranchRepository.replaceBranches(userId, branchIds);
+                
+                System.out.println("[AdminDevSeeder] Created new user: " + username + " (ID: " + userId + ")");
+            }
+            
+        } catch (Exception e) {
+            System.err.println("[AdminDevSeeder] Error seeding user " + username + ": " + e.getMessage());
+            e.printStackTrace();
+        }
+    }
+}
