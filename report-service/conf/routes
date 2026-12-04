@@ -27,3 +27,6 @@ GET     /assets/*file               controllers.Assets.versioned(path="/public",
 # REPORT SERVICE ENDPOINTS (BE-99)
 # ============================================================================
 GET     /api/v1/reports/inventory             controllers.reports.InventoryReportController.getInventoryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, fromDate: String ?= null, toDate: String ?= null, groupByLot: Boolean ?= false)
+
+# BE-102: Bao cao thuoc het han, can date va gia tri ton that
+GET     /api/v1/reports/expiry                controllers.reports.ExpiryReportController.getExpiryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, asOfDate: String ?= null, nearExpiryDays: Integer ?= null, status: String ?= null)
