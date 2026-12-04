@@ -1,6 +1,8 @@
 package services;
 
 import models.common.PagedResponse;
+import models.stockTransfers.ApproveStockTransferRequestPayload;
+import models.stockTransfers.ApproveStockTransferRequestResult;
 import models.stockTransfers.StockTransferRequestDto;
 import models.stockTransfers.StockTransferRequestEntity;
 import models.stockTransfers.StockTransferRequestItem;
@@ -17,8 +19,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Service xử lý nghiệp vụ Yêu cầu bổ sung hàng (Stock Transfer Requests - BE-70).
- * Kiểm tra ràng buộc chi nhánh, danh sách thuốc, số lượng yêu cầu và phân trang.
+ * Service xử lý nghiệp vụ Yêu cầu bổ sung hàng (BE-70) và Duyệt yêu cầu + sinh phiếu chuyển kho (BE-71).
+ * Kiểm tra ràng buộc chi nhánh, danh sách thuốc, số lượng, trạng thái xử lý và phân trang.
  */
 @Singleton
 public class StockTransferRequestService {
@@ -38,7 +40,7 @@ public class StockTransferRequestService {
     }
 
     /**
-     * Tạo mới phiếu yêu cầu bổ sung hàng cho chi nhánh hiện hành (requestingBranchId).
+     * [BE-70] Tạo mới phiếu yêu cầu bổ sung hàng cho chi nhánh hiện hành (requestingBranchId).
      */
     public CompletionStage<StockTransferRequestDto> createRequest(
             int requestingBranchId,
@@ -47,9 +49,11 @@ public class StockTransferRequestService {
             int userId,
             List<StockTransferRequestItem> items
     ) {
+        // Kiểm tra chi nhánh yêu cầu bổ sung hợp lệ
         if (requestingBranchId <= 0) {
             throw new IllegalArgumentException("Chi nhánh yêu cầu bổ sung (requestingBranchId) không hợp lệ");
         }
+        // Nếu có chỉ định chi nhánh nguồn dự kiến thì phải hợp lệ và khác chi nhánh yêu cầu
         if (sourceBranchId != null) {
             if (sourceBranchId <= 0) {
                 throw new IllegalArgumentException("Chi nhánh nguồn dự kiến (sourceBranchId) không hợp lệ");
@@ -58,6 +62,7 @@ public class StockTransferRequestService {
                 throw new IllegalArgumentException("Chi nhánh nguồn và chi nhánh yêu cầu bổ sung phải khác nhau");
             }
         }
+        // Kiểm tra danh sách thuốc không rỗng và từng dòng thuốc hợp lệ
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("Yêu cầu bổ sung hàng phải có ít nhất 1 dòng thuốc");
         }
@@ -110,7 +115,7 @@ public class StockTransferRequestService {
     }
 
     /**
-     * Tra cứu danh sách yêu cầu bổ sung hàng có phân trang.
+     * [BE-70] Tra cứu danh sách yêu cầu bổ sung hàng có phân trang.
      */
     public CompletionStage<PagedResponse> listRequests(
             int branchId,
@@ -141,7 +146,7 @@ public class StockTransferRequestService {
     }
 
     /**
-     * Lấy chi tiết yêu cầu bổ sung hàng theo ID.
+     * [BE-70] Lấy chi tiết yêu cầu bổ sung hàng theo ID.
      */
     public CompletionStage<Optional<StockTransferRequestDto>> getRequestById(long id) {
         if (id <= 0) {
@@ -160,7 +165,7 @@ public class StockTransferRequestService {
     }
 
     /**
-     * Từ chối yêu cầu bổ sung hàng (chuyển sang trạng thái REJECTED).
+     * [BE-70] Từ chối yêu cầu bổ sung hàng (chuyển sang trạng thái REJECTED).
      */
     public CompletionStage<Optional<StockTransferRequestDto>> rejectRequest(int branchId, long id, String reason) {
         if (branchId <= 0 || id <= 0) {
@@ -178,6 +183,74 @@ public class StockTransferRequestService {
         }, httpExecutionContext.current());
     }
 
+    /**
+     * [BE-71] Duyệt yêu cầu bổ sung hàng và sinh phiếu chuyển kho mới.
+     */
+    public CompletionStage<ApproveStockTransferRequestResult> approveRequestAndCreateTransfer(
+            int actorBranchId,
+            long id,
+            int userId,
+            ApproveStockTransferRequestPayload payload
+    ) {
+        // Kiểm tra tham số định danh cơ bản
+        if (actorBranchId <= 0 || id <= 0) {
+            throw new IllegalArgumentException("Tham số branchId hoặc id không hợp lệ");
+        }
+
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                // 1. Lấy chi tiết yêu cầu bổ sung hàng hiện tại
+                StockTransferRequestDto current = requestRepository.findById(id)
+                        .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu bổ sung hàng với id = " + id));
+
+                // 2. Chỉ cho phép duyệt khi yêu cầu đang ở trạng thái REQUESTED
+                if (!"REQUESTED".equalsIgnoreCase(current.status)) {
+                    throw new IllegalStateException("Chỉ có thể duyệt yêu cầu đang ở trạng thái REQUESTED");
+                }
+
+                // 3. Xác định chi nhánh nguồn xuất hàng (ưu tiên payload nếu có, mặc định lấy từ phiếu yêu cầu)
+                Integer resolvedSourceBranchId = (payload != null && payload.sourceBranchId != null)
+                        ? payload.sourceBranchId
+                        : current.sourceBranchId;
+
+                if (resolvedSourceBranchId == null || resolvedSourceBranchId <= 0) {
+                    throw new IllegalArgumentException("Thiếu thông tin chi nhánh nguồn xuất hàng (sourceBranchId)");
+                }
+                if (current.requestingBranchId != null && resolvedSourceBranchId.equals(current.requestingBranchId)) {
+                    throw new IllegalArgumentException("Chi nhánh nguồn và chi nhánh yêu cầu bổ sung phải khác nhau");
+                }
+
+                // 4. Đảm bảo có danh sách dòng thuốc để sinh phiếu chuyển kho
+                if (current.items == null || current.items.isEmpty()) {
+                    throw new IllegalArgumentException("Yêu cầu bổ sung hàng không có dòng thuốc nào để sinh phiếu chuyển kho");
+                }
+
+                // 5. Sinh mã phiếu chuyển kho và gọi repository lưu giao dịch duyệt + sinh phiếu
+                LocalDateTime now = LocalDateTime.now();
+                String transferCode = "STF-" + now.format(CODE_FORMATTER);
+                String approvalNote = (payload != null && payload.note != null && !payload.note.isBlank())
+                        ? payload.note.trim()
+                        : current.note;
+
+                return requestRepository.approveAndCreateTransfer(
+                        actorBranchId,
+                        userId > 0 ? userId : 1,
+                        id,
+                        resolvedSourceBranchId,
+                        transferCode,
+                        approvalNote
+                );
+            } catch (RuntimeException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new RuntimeException("Lỗi cơ sở dữ liệu khi duyệt yêu cầu và sinh phiếu chuyển kho", e);
+            }
+        }, httpExecutionContext.current());
+    }
+
+    /**
+     * Chuẩn hóa chiều sắp xếp từ tham số query sort (mặc định DESC).
+     */
     private String parseSortDirection(String sort) {
         if (sort == null || sort.isBlank()) {
             return "DESC";

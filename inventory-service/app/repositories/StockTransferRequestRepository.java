@@ -1,6 +1,7 @@
 package repositories;
 
 import models.common.PagedResponse;
+import models.stockTransfers.ApproveStockTransferRequestResult;
 import models.stockTransfers.StockTransferRequestDto;
 import models.stockTransfers.StockTransferRequestEntity;
 import models.stockTransfers.StockTransferRequestItem;
@@ -14,7 +15,7 @@ import java.util.*;
 
 /**
  * Repository thao tác SQL Server cho bảng Yêu cầu bổ sung hàng
- * (YeuCauChuyenKho / ChiTietYeuCauChuyenKho).
+ * (YeuCauChuyenKho / ChiTietYeuCauChuyenKho) và luồng duyệt sinh phiếu chuyển kho (BE-71).
  * Lưu ý: Tạo yêu cầu bổ sung chưa làm thay đổi TonKhoLo hay BienDongKho.
  */
 @Singleton
@@ -28,7 +29,7 @@ public class StockTransferRequestRepository {
     }
 
     /**
-     * Lưu phiếu yêu cầu bổ sung hàng và danh sách dòng thuốc trong một transaction.
+     * [BE-70] Lưu phiếu yêu cầu bổ sung hàng và danh sách dòng thuốc trong một transaction.
      */
     public Long insertRequest(StockTransferRequestEntity entity) throws SQLException {
         String headerSql = "INSERT INTO YeuCauChuyenKho (" +
@@ -104,7 +105,7 @@ public class StockTransferRequestRepository {
     }
 
     /**
-     * Truy vấn danh sách yêu cầu bổ sung hàng liên quan tới chi nhánh, có phân trang chuẩn PagedResponse.
+     * [BE-70] Truy vấn danh sách yêu cầu bổ sung hàng liên quan tới chi nhánh, có phân trang chuẩn PagedResponse.
      */
     public PagedResponse findRequests(
             int branchId,
@@ -182,7 +183,7 @@ public class StockTransferRequestRepository {
     }
 
     /**
-     * Lấy chi tiết một yêu cầu bổ sung hàng theo ID.
+     * [BE-70] Lấy chi tiết một yêu cầu bổ sung hàng theo ID.
      */
     public Optional<StockTransferRequestDto> findById(long id) throws SQLException {
         String sql = "SELECT id, ma_yeu_cau, chi_nhanh_yeu_cau_id, chi_nhanh_nguon_id, " +
@@ -205,7 +206,7 @@ public class StockTransferRequestRepository {
     }
 
     /**
-     * Cập nhật trạng thái yêu cầu bổ sung hàng (ví dụ: REJECTED / CANCELLED).
+     * [BE-70] Cập nhật trạng thái yêu cầu bổ sung hàng (ví dụ: REJECTED / CANCELLED).
      */
     public Optional<StockTransferRequestDto> updateStatus(
             int branchId,
@@ -285,6 +286,126 @@ public class StockTransferRequestRepository {
                     throw (SQLException) ex;
                 }
                 throw new RuntimeException("Lỗi khi cập nhật trạng thái yêu cầu bổ sung hàng", ex);
+            }
+        }
+    }
+
+    /**
+     * [BE-71] Duyệt yêu cầu bổ sung hàng và sinh phiếu chuyển kho trong cùng một transaction SQL Server.
+     */
+    public ApproveStockTransferRequestResult approveAndCreateTransfer(
+            int actorBranchId,
+            int userId,
+            long requestId,
+            Integer sourceBranchId,
+            String transferCode,
+            String approvalNote
+    ) throws SQLException {
+        String selectSql = "SELECT id, ma_yeu_cau, chi_nhanh_yeu_cau_id, chi_nhanh_nguon_id, " +
+                "trang_thai, ghi_chu, nguoi_tao, ngay_tao " +
+                "FROM YeuCauChuyenKho WHERE id = ?";
+
+        String updateRequestSql = "UPDATE YeuCauChuyenKho " +
+                "SET chi_nhanh_nguon_id = ?, trang_thai = ?, ghi_chu = ? WHERE id = ?";
+
+        // TODO: Khi nối bảng Phiếu Chuyển Kho thật trong DB, đối chiếu đúng tên bảng & cột:
+        // INSERT INTO PhieuChuyenKho (ma_phieu, chi_nhanh_xuat_id, chi_nhanh_nhap_id, trang_thai, ghi_chu, nguoi_tao, ngay_tao)
+        // VALUES (?, ?, ?, ?, ?, ?, ?)
+
+        try (Connection conn = db.getConnection()) {
+            boolean prevAutoCommit = conn.getAutoCommit();
+            conn.setAutoCommit(false);
+
+            try {
+                StockTransferRequestDto currentDto;
+                try (PreparedStatement ps = conn.prepareStatement(selectSql)) {
+                    ps.setLong(1, requestId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        if (!rs.next()) {
+                            throw new IllegalArgumentException("Không tìm thấy yêu cầu bổ sung hàng #" + requestId);
+                        }
+                        currentDto = mapRowToDto(rs);
+                    }
+                }
+
+                // Kiểm tra trạng thái hiện tại: chỉ cho phép duyệt khi đang là REQUESTED
+                if (!"REQUESTED".equalsIgnoreCase(currentDto.status)) {
+                    throw new IllegalStateException(
+                            "Chỉ có thể duyệt yêu cầu ở trạng thái REQUESTED (hiện tại: " + currentDto.status + ")"
+                    );
+                }
+
+                // Xác định chi nhánh nguồn và kiểm tra tính hợp lệ
+                int effectiveSourceBranchId = (sourceBranchId != null && sourceBranchId > 0)
+                        ? sourceBranchId
+                        : (currentDto.sourceBranchId != null ? currentDto.sourceBranchId : actorBranchId);
+
+                if (effectiveSourceBranchId <= 0) {
+                    throw new IllegalArgumentException("Chi nhánh nguồn xuất hàng không hợp lệ");
+                }
+                if (effectiveSourceBranchId == currentDto.requestingBranchId) {
+                    throw new IllegalArgumentException("Chi nhánh nguồn và chi nhánh yêu cầu bổ sung phải khác nhau");
+                }
+
+                // Lấy danh sách dòng thuốc của yêu cầu để chuẩn bị sinh chi tiết phiếu chuyển kho
+                List<StockTransferRequestItem> items = findItemsByRequestIds(conn, List.of(requestId))
+                        .getOrDefault(requestId, Collections.emptyList());
+                if (items.isEmpty()) {
+                    throw new IllegalArgumentException("Yêu cầu bổ sung hàng #" + requestId + " không có dòng thuốc nào");
+                }
+
+                // Gộp ghi chú cũ với ghi chú duyệt mới nếu có
+                String mergedNote = (approvalNote != null && !approvalNote.isBlank())
+                        ? (currentDto.note != null && !currentDto.note.isBlank()
+                        ? currentDto.note + " | " + approvalNote.trim()
+                        : approvalNote.trim())
+                        : currentDto.note;
+
+                // 1. Cập nhật trạng thái yêu cầu bổ sung hàng sang APPROVED
+                try (PreparedStatement upPs = conn.prepareStatement(updateRequestSql)) {
+                    upPs.setInt(1, effectiveSourceBranchId);
+                    upPs.setString(2, "APPROVED");
+                    upPs.setString(3, mergedNote);
+                    upPs.setLong(4, requestId);
+                    upPs.executeUpdate();
+                }
+
+                // 2. Sinh bản ghi phiếu chuyển kho mới (chờ nối INSERT bảng phiếu chuyển kho khi có schema đầy đủ)
+                Long generatedTransferId = null;
+
+                // Lấy lại bản ghi yêu cầu sau khi cập nhật trạng thái trong cùng transaction
+                StockTransferRequestDto updatedDto;
+                try (PreparedStatement afterPs = conn.prepareStatement(selectSql)) {
+                    afterPs.setLong(1, requestId);
+                    try (ResultSet rs = afterPs.executeQuery()) {
+                        rs.next();
+                        updatedDto = mapRowToDto(rs);
+                        updatedDto.items = items;
+                    }
+                }
+
+                conn.commit();
+                conn.setAutoCommit(prevAutoCommit);
+
+                ApproveStockTransferRequestResult result = new ApproveStockTransferRequestResult();
+                result.request = updatedDto;
+                result.generatedTransferCode = transferCode;
+                result.generatedTransferId = generatedTransferId;
+                return result;
+            } catch (Exception ex) {
+                try {
+                    conn.rollback();
+                    conn.setAutoCommit(prevAutoCommit);
+                } catch (SQLException rollbackEx) {
+                    ex.addSuppressed(rollbackEx);
+                }
+                if (ex instanceof RuntimeException) {
+                    throw (RuntimeException) ex;
+                }
+                if (ex instanceof SQLException) {
+                    throw (SQLException) ex;
+                }
+                throw new RuntimeException("Lỗi khi duyệt yêu cầu bổ sung hàng và sinh phiếu chuyển kho", ex);
             }
         }
     }
