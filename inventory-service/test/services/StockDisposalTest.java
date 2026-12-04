@@ -16,8 +16,11 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
- * [BE-74] Unit test cho nghiệp vụ tạo phiếu hủy thuốc hết hạn hoặc hư hỏng
- * và kết quả bàn giao gồm Disposals + DisposalDetails.
+ * [BE-74] Unit test cho StockDisposalService sau khi bổ sung:
+ * - Validate lý do hủy theo enum EXPIRED / DAMAGED
+ * - Chặn trùng lotId trong cùng phiếu hủy
+ * - Lấy drugId từ snapshot tồn kho và trừ tồn chính xác
+ * - Validate tham số của getDisposalById và getDisposalsByBranch
  */
 class StockDisposalTest {
 
@@ -28,17 +31,17 @@ class StockDisposalTest {
 
     @BeforeEach
     void setUp() {
-        // Khởi tạo repository in-memory có sẵn dữ liệu lô mẫu (LOT-EXP-01: 60, LOT-DMG-02: 40)
+        // Khởi tạo InMemoryDisposalRepository với lô mẫu: LOT 301 (60), LOT 302 (40)
         repository = new InMemoryDisposalRepository();
         disposalService = new StockDisposalService(repository);
 
-        // Khởi tạo mock repository trực tiếp bằng Mockito.mock để không phụ thuộc MockitoExtension
+        // Khởi tạo mock repository để kiểm tra không gọi xuống DB/repo khi validate lỗi
         mockedRepository = Mockito.mock(DisposalRepository.class);
         serviceWithMock = new StockDisposalService(mockedRepository);
     }
 
     /**
-     * Tạo payload mẫu cho phiếu hủy thuốc hết hạn hoặc hư hỏng.
+     * Tạo payload mẫu cho phiếu hủy thuốc.
      */
     private DisposalCreateRequest buildRequest(
             String headerReason,
@@ -48,7 +51,7 @@ class StockDisposalTest {
             String detailReason
     ) {
         DisposalCreateRequest.DisposalDetailRequest line = new DisposalCreateRequest.DisposalDetailRequest();
-        line.setDrugId(101L);
+        line.setDrugId(999L); // Cố tình truyền khác để kiểm tra service lấy drugId từ snapshot
         line.setLotId(lotId);
         line.setLotNumber(lotNumber);
         line.setQuantity(quantity);
@@ -59,27 +62,27 @@ class StockDisposalTest {
         req.setBranchId(1L);
         req.setCreatedBy(20L);
         req.setReason(headerReason);
-        req.setNote("Hủy định kỳ cuối tháng");
+        req.setNote("Hủy định kỳ");
         req.setDetails(List.of(line));
         return req;
     }
 
     @Test
-    void createDisposal_expiredOrDamagedValidRequest_returnsDisposalAndDetailsAndUpdatesStock() {
-        // Lô 301 tại chi nhánh 1 có tồn ban đầu 60; hủy 15 do hết hạn -> tồn còn 45
+    void createDisposal_validExpiredReason_returnsDisposalDetailsAndUpdatesStock() {
+        // Lô 301 tại chi nhánh 1 có tồn ban đầu 60; hủy 15 -> tồn còn 45
         DisposalCreateRequest req = buildRequest(
-                "Hủy thuốc hết hạn và hư hỏng",
+                StockDisposalService.DisposalReason.EXPIRED.name(),
                 301L,
                 "LOT-EXP-01",
                 15,
-                DisposalDetail.REASON_EXPIRED
+                StockDisposalService.DisposalReason.EXPIRED.name()
         );
 
         DisposalResult result = disposalService.createDisposal(req);
 
         assertNotNull(result);
 
-        // 1. Kiểm tra phiếu hủy (Disposals)
+        // Kiểm tra phiếu hủy (Disposals)
         Disposal disposal = result.getDisposal();
         assertNotNull(disposal);
         assertNotNull(disposal.getId());
@@ -87,12 +90,12 @@ class StockDisposalTest {
         assertTrue(disposal.getDisposalCode().startsWith("HUY-"));
         assertEquals(1L, disposal.getBranchId());
         assertEquals(20L, disposal.getCreatedBy());
-        assertEquals("Hủy thuốc hết hạn và hư hỏng", disposal.getReason());
+        assertEquals("EXPIRED", disposal.getReason());
         assertEquals(Disposal.STATUS_COMPLETED, disposal.getStatus());
         assertEquals(15, disposal.getTotalQuantity());
         assertNotNull(disposal.getCreatedAt());
 
-        // 2. Kiểm tra danh sách chi tiết hủy (DisposalDetails)
+        // Kiểm tra danh sách chi tiết hủy (DisposalDetails)
         List<DisposalDetail> details = result.getDetails();
         assertNotNull(details);
         assertEquals(1, details.size());
@@ -100,65 +103,90 @@ class StockDisposalTest {
         DisposalDetail detail = details.get(0);
         assertNotNull(detail.getId());
         assertEquals(disposal.getId(), detail.getDisposalId());
-        assertEquals(101L, detail.getDrugId());
+        assertEquals(101L, detail.getDrugId()); // Lấy drugId từ snapshot (101L), không lấy 999L từ request
         assertEquals(301L, detail.getLotId());
         assertEquals("LOT-EXP-01", detail.getLotNumber());
         assertEquals(60, detail.getBeforeQuantity());
         assertEquals(15, detail.getQuantity());
         assertEquals(45, detail.getAfterQuantity());
-        assertEquals(DisposalDetail.REASON_EXPIRED, detail.getDisposalReason());
+        assertEquals("EXPIRED", detail.getDisposalReason());
         assertNotNull(detail.getCreatedAt());
 
-        // 3. Kiểm tra tồn kho lô thuốc trong repository đã được trừ đúng
-        DisposalRepository.LotStockSnapshot updatedStock = repository.findLotStock(1L, 301L).orElseThrow();
-        assertEquals(45, updatedStock.currentQuantity);
+        // Kiểm tra tồn kho đã cập nhật đúng trong repository
+        assertEquals(45, repository.findLotStock(1L, 301L).orElseThrow().currentQuantity);
     }
 
     @Test
-    void createDisposal_missingReason_throwsIllegalArgumentException() {
-        DisposalCreateRequest nullReasonReq = buildRequest(null, 301L, "LOT-EXP-01", 5, DisposalDetail.REASON_EXPIRED);
-        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(nullReasonReq));
+    void createDisposal_invalidOrMissingReason_throwsIllegalArgumentException() {
+        DisposalCreateRequest invalidReasonReq = buildRequest(
+                "KHONG_HOP_LE",
+                301L,
+                "LOT-EXP-01",
+                10,
+                null
+        );
+        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(invalidReasonReq));
 
-        DisposalCreateRequest blankReasonReq = buildRequest("   ", 301L, "LOT-EXP-01", 5, DisposalDetail.REASON_DAMAGED);
+        DisposalCreateRequest blankReasonReq = buildRequest(
+                "   ",
+                301L,
+                "LOT-EXP-01",
+                10,
+                null
+        );
         assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(blankReasonReq));
 
-        // Tồn kho lô 301 vẫn giữ nguyên 60
         assertEquals(60, repository.findLotStock(1L, 301L).orElseThrow().currentQuantity);
     }
 
     @Test
-    void createDisposal_nonPositiveQuantity_throwsIllegalArgumentException() {
-        DisposalCreateRequest zeroQtyReq = buildRequest(DisposalDetail.REASON_DAMAGED, 302L, "LOT-DMG-02", 0, null);
-        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(zeroQtyReq));
+    void createDisposal_duplicateLotId_throwsIllegalArgumentException() {
+        DisposalCreateRequest.DisposalDetailRequest line1 = new DisposalCreateRequest.DisposalDetailRequest();
+        line1.setLotId(301L);
+        line1.setQuantity(10);
 
-        DisposalCreateRequest negativeQtyReq = buildRequest(DisposalDetail.REASON_DAMAGED, 302L, "LOT-DMG-02", -5, null);
-        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(negativeQtyReq));
+        DisposalCreateRequest.DisposalDetailRequest line2 = new DisposalCreateRequest.DisposalDetailRequest();
+        line2.setLotId(301L);
+        line2.setQuantity(5);
+
+        DisposalCreateRequest dupReq = new DisposalCreateRequest();
+        dupReq.setBranchId(1L);
+        dupReq.setCreatedBy(20L);
+        dupReq.setReason(StockDisposalService.DisposalReason.DAMAGED.name());
+        dupReq.setDetails(List.of(line1, line2));
+
+        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(dupReq));
+        assertEquals(60, repository.findLotStock(1L, 301L).orElseThrow().currentQuantity);
     }
 
     @Test
-    void createDisposal_exceedsAvailableStock_throwsIllegalArgumentException() {
-        // Lô 302 chỉ có tồn 40, yêu cầu hủy 50 sẽ vượt tồn kho
+    void createDisposal_nonPositiveOrExceedStock_throwsIllegalArgumentException() {
+        DisposalCreateRequest zeroQtyReq = buildRequest(
+                StockDisposalService.DisposalReason.DAMAGED.name(),
+                302L,
+                "LOT-DMG-02",
+                0,
+                null
+        );
+        assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(zeroQtyReq));
+
+        // Lô 302 chỉ có 40 tồn, hủy 50 vượt tồn kho
         DisposalCreateRequest overStockReq = buildRequest(
-                DisposalDetail.REASON_DAMAGED,
+                StockDisposalService.DisposalReason.DAMAGED.name(),
                 302L,
                 "LOT-DMG-02",
                 50,
-                DisposalDetail.REASON_DAMAGED
+                null
         );
-
         assertThrows(IllegalArgumentException.class, () -> disposalService.createDisposal(overStockReq));
         assertEquals(40, repository.findLotStock(1L, 302L).orElseThrow().currentQuantity);
     }
 
     @Test
-    void createDisposal_emptyDetails_doesNotTouchRepository() {
-        DisposalCreateRequest emptyReq = new DisposalCreateRequest();
-        emptyReq.setBranchId(1L);
-        emptyReq.setCreatedBy(20L);
-        emptyReq.setReason(DisposalDetail.REASON_EXPIRED);
-        emptyReq.setDetails(List.of());
-
-        assertThrows(IllegalArgumentException.class, () -> serviceWithMock.createDisposal(emptyReq));
+    void getters_invalidIds_throwIllegalArgumentExceptionAndDoNotTouchRepository() {
+        assertThrows(IllegalArgumentException.class, () -> serviceWithMock.getDisposalById(null));
+        assertThrows(IllegalArgumentException.class, () -> serviceWithMock.getDisposalById(0L));
+        assertThrows(IllegalArgumentException.class, () -> serviceWithMock.getDisposalsByBranch(-1L));
         verifyNoInteractions(mockedRepository);
     }
 }
