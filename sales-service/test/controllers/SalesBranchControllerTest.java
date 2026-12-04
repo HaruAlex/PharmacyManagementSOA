@@ -9,6 +9,7 @@ import play.mvc.Result;
 import play.test.Helpers;
 import security.JwtIdentity;
 import services.InvoiceService;
+import services.InvoicePdfService;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,14 +20,16 @@ import static org.mockito.Mockito.*;
 
 class SalesBranchControllerTest {
     private InvoiceService invoiceService;
+    private InvoicePdfService invoicePdfService;
     private AuditLogClient auditLogClient;
     private SalesInvoiceController controller;
 
     @BeforeEach
     void setUp() {
         invoiceService = mock(InvoiceService.class);
+        invoicePdfService = mock(InvoicePdfService.class);
         auditLogClient = mock(AuditLogClient.class);
-        controller = new SalesInvoiceController(invoiceService, auditLogClient);
+        controller = new SalesInvoiceController(invoiceService, auditLogClient, invoicePdfService);
     }
 
     @Test
@@ -69,6 +72,20 @@ class SalesBranchControllerTest {
 
         assertEquals(Http.Status.NOT_FOUND, result.status());
         verify(invoiceService).getInvoiceById(41L, null);
+    }
+
+    @Test
+    void invoiceCompletionRejectsUnknownPaymentMethod() {
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("POST", "/api/v1/sales/invoices/41/complete")
+                        .header("X-Branch-Id", "2")
+                        .bodyJson(Json.parse("{\"paymentMethod\":\"CRYPTO\"}")),
+                "SP", 7, List.of(2));
+
+        Result result = controller.completeInvoice(request, 41L);
+
+        assertEquals(Http.Status.BAD_REQUEST, result.status());
+        verifyNoInteractions(invoiceService);
     }
 
     @Test

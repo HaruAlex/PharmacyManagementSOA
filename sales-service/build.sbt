@@ -33,6 +33,7 @@ libraryDependencies += "com.ecwid.consul" % "consul-api" % "1.4.5"
 // Database
 libraryDependencies += "com.microsoft.sqlserver" % "mssql-jdbc" % "12.2.0.jre11"
 libraryDependencies += javaJdbc
+libraryDependencies += "com.itextpdf" % "itextpdf" % "5.5.13.3"
 
 // Đợt 1: Cổng mặc định cho sales-service (9005, instance 1), instance 2 chạy 9015
 PlayKeys.playDefaultPort := 9005

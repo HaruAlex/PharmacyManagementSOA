@@ -59,7 +59,7 @@ public class InvoiceDetailRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access invoice details", e);
         }
         return Optional.empty();
     }
@@ -105,12 +105,11 @@ public class InvoiceDetailRepository {
     }
 
     public Long create(InvoiceDetail detail, Long branchScope) {
-        if (branchScope != null && !invoiceBelongsToBranch(detail.getInvoiceId(), branchScope)) {
-            return null;
-        }
         String sql = "INSERT INTO sales.InvoiceDetails " +
                 "(InvoiceId, DrugId, UnitId, Quantity, QuantityBase, UnitPrice, DiscountAmount, LineTotal) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                "SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS " +
+                "(SELECT 1 FROM sales.Invoices WHERE InvoiceId = ? AND Status = 'DRAFT'" +
+                (branchScope == null ? "" : " AND BranchId = ?") + ")";
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -123,6 +122,10 @@ public class InvoiceDetailRepository {
             stmt.setBigDecimal(6, detail.getUnitPrice());
             stmt.setBigDecimal(7, detail.getDiscountAmount() != null ? detail.getDiscountAmount() : BigDecimal.ZERO);
             stmt.setBigDecimal(8, detail.getLineTotal());
+            stmt.setLong(9, detail.getInvoiceId());
+            if (branchScope != null) {
+                stmt.setLong(10, branchScope);
+            }
             
             stmt.executeUpdate();
             
@@ -132,7 +135,7 @@ public class InvoiceDetailRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to create invoice detail", e);
         }
         return null;
     }
@@ -147,9 +150,9 @@ public class InvoiceDetailRepository {
     public boolean update(InvoiceDetail detail, Long branchScope) {
         String sql = "UPDATE d SET " +
                 "Quantity = ?, QuantityBase = ?, UnitPrice = ?, DiscountAmount = ?, LineTotal = ? " +
-                "FROM sales.InvoiceDetails d WHERE d.InvoiceDetailId = ?" +
-                (branchScope == null ? "" : " AND EXISTS (SELECT 1 FROM sales.Invoices i " +
-                        "WHERE i.InvoiceId = d.InvoiceId AND i.BranchId = ?)");
+                "FROM sales.InvoiceDetails d JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                "WHERE d.InvoiceDetailId = ? AND i.Status = 'DRAFT'" +
+                (branchScope == null ? "" : " AND i.BranchId = ?");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -167,9 +170,8 @@ public class InvoiceDetailRepository {
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to update invoice detail", e);
         }
-        return false;
     }
     
     /**
@@ -180,9 +182,10 @@ public class InvoiceDetailRepository {
     }
 
     public boolean delete(Long invoiceDetailId, Long branchScope) {
-        String sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceDetailId = ?" +
-                (branchScope == null ? "" : " AND EXISTS (SELECT 1 FROM sales.Invoices i " +
-                        "WHERE i.InvoiceId = d.InvoiceId AND i.BranchId = ?)");
+        String sql = "DELETE d FROM sales.InvoiceDetails d " +
+                "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                "WHERE d.InvoiceDetailId = ? AND i.Status = 'DRAFT'" +
+                (branchScope == null ? "" : " AND i.BranchId = ?");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -194,9 +197,8 @@ public class InvoiceDetailRepository {
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to delete invoice detail", e);
         }
-        return false;
     }
     
     /**
@@ -227,7 +229,7 @@ public class InvoiceDetailRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to load invoice detail total", e);
         }
         return BigDecimal.ZERO;
     }
@@ -260,7 +262,7 @@ public class InvoiceDetailRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to count invoice details", e);
         }
         return 0;
     }
@@ -273,12 +275,10 @@ public class InvoiceDetailRepository {
     }
 
     public int deleteByInvoiceId(Long invoiceId, Long branchScope) {
-        String sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceId = ?";
-        if (branchScope != null) {
-            sql = "DELETE d FROM sales.InvoiceDetails d WHERE d.InvoiceId = ? AND EXISTS " +
-                    "(SELECT 1 FROM sales.Invoices i WHERE i.InvoiceId = d.InvoiceId " +
-                    "AND i.BranchId = ?)";
-        }
+        String sql = "DELETE d FROM sales.InvoiceDetails d " +
+                "JOIN sales.Invoices i ON i.InvoiceId = d.InvoiceId " +
+                "WHERE d.InvoiceId = ? AND i.Status = 'DRAFT'" +
+                (branchScope == null ? "" : " AND i.BranchId = ?");
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -289,9 +289,8 @@ public class InvoiceDetailRepository {
             }
             return stmt.executeUpdate();
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to delete invoice details", e);
         }
-        return 0;
     }
 
     public boolean invoiceBelongsToBranch(Long invoiceId, Long branchId) {
@@ -308,6 +307,26 @@ public class InvoiceDetailRepository {
             }
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to verify invoice branch for invoice " + invoiceId, e);
+        }
+    }
+
+    public boolean invoiceIsDraftInBranch(Long invoiceId, Long branchId) {
+        if (invoiceId == null) {
+            return false;
+        }
+        String sql = "SELECT 1 FROM sales.Invoices WHERE InvoiceId = ? AND Status = 'DRAFT'" +
+                (branchId == null ? "" : " AND BranchId = ?");
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setLong(1, invoiceId);
+            if (branchId != null) {
+                stmt.setLong(2, branchId);
+            }
+            try (ResultSet rs = stmt.executeQuery()) {
+                return rs.next();
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to verify draft invoice " + invoiceId, e);
         }
     }
     

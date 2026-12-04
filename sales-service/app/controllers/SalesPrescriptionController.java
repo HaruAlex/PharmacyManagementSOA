@@ -1,10 +1,12 @@
 package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import models.Prescription;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import play.libs.Json;
 import services.PrescriptionService;
 import clients.InventoryClient;
 import security.BranchContext;
@@ -13,6 +15,7 @@ import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.*;
 
 import static play.mvc.Results.*;
@@ -97,6 +100,8 @@ public class SalesPrescriptionController extends Controller {
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
+        } catch (DateTimeParseException e) {
+            return badRequest("{\"error\": \"Invalid prescriptionDate; use YYYY-MM-DD\"}");
         } catch (IllegalArgumentException e) {
             return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
         } catch (Exception e) {
@@ -184,6 +189,8 @@ public class SalesPrescriptionController extends Controller {
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
+        } catch (DateTimeParseException e) {
+            return badRequest("{\"error\": \"Invalid date; use YYYY-MM-DD\"}");
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
         }
@@ -301,17 +308,29 @@ public class SalesPrescriptionController extends Controller {
      * Convert Prescription to JSON string
      */
     private String toJson(Prescription prescription) {
-        return "{" +
-                "\"prescriptionId\": " + prescription.getPrescriptionId() + "," +
-                "\"prescriptionCode\": \"" + prescription.getPrescriptionCode() + "\"," +
-                "\"customerId\": " + (prescription.getCustomerId() != null ? prescription.getCustomerId() : "null") + "," +
-                "\"prescriberName\": \"" + prescription.getPrescriberName() + "\"," +
-                "\"facilityName\": \"" + (prescription.getFacilityName() != null ? prescription.getFacilityName() : "") + "\"," +
-                "\"prescriptionDate\": \"" + prescription.getPrescriptionDate() + "\"," +
-                "\"notes\": \"" + (prescription.getNotes() != null ? prescription.getNotes() : "") + "\"," +
-                "\"createdBy\": " + prescription.getCreatedBy() + "," +
-                "\"createdAt\": \"" + prescription.getCreatedAt() + "\"" +
-                "}";
+        ObjectNode json = Json.newObject();
+        json.put("prescriptionId", prescription.getPrescriptionId());
+        json.put("prescriptionCode", prescription.getPrescriptionCode());
+        if (prescription.getCustomerId() == null) {
+            json.putNull("customerId");
+        } else {
+            json.put("customerId", prescription.getCustomerId());
+        }
+        json.put("prescriberName", prescription.getPrescriberName());
+        if (prescription.getFacilityName() == null) {
+            json.putNull("facilityName");
+        } else {
+            json.put("facilityName", prescription.getFacilityName());
+        }
+        json.put("prescriptionDate", prescription.getPrescriptionDate().toString());
+        if (prescription.getNotes() == null) {
+            json.putNull("notes");
+        } else {
+            json.put("notes", prescription.getNotes());
+        }
+        json.put("createdBy", prescription.getCreatedBy());
+        json.put("createdAt", prescription.getCreatedAt().toString());
+        return Json.stringify(json);
     }
     
     /**

@@ -7,8 +7,11 @@ import models.InvoiceDetailLot;
 import repositories.InvoiceDetailLotRepository;
 import repositories.InvoiceDetailRepository;
 import repositories.InvoiceRepository;
+import repositories.PrescriptionRepository;
+import repositories.PromotionRepository;
 import clients.InventoryClient;
 import clients.InventoryClientException;
+import clients.CatalogClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import play.mvc.Http;
 import java.time.LocalDate;
@@ -41,17 +44,26 @@ public class InvoiceService {
     private final InvoiceDetailRepository invoiceDetailRepository;
     private final InvoiceDetailLotRepository invoiceDetailLotRepository;
     private final InventoryClient inventoryClient;
+    private final PrescriptionRepository prescriptionRepository;
+    private final PromotionRepository promotionRepository;
+    private final CatalogClient catalogClient;
     
     @Inject
     public InvoiceService(
             InvoiceRepository invoiceRepository,
             InvoiceDetailRepository invoiceDetailRepository,
             InvoiceDetailLotRepository invoiceDetailLotRepository,
-            InventoryClient inventoryClient) {
+            InventoryClient inventoryClient,
+            PrescriptionRepository prescriptionRepository,
+            PromotionRepository promotionRepository,
+            CatalogClient catalogClient) {
         this.invoiceRepository = invoiceRepository;
         this.invoiceDetailRepository = invoiceDetailRepository;
         this.invoiceDetailLotRepository = invoiceDetailLotRepository;
         this.inventoryClient = inventoryClient;
+        this.prescriptionRepository = prescriptionRepository;
+        this.promotionRepository = promotionRepository;
+        this.catalogClient = catalogClient;
     }
     
     /**
@@ -151,7 +163,15 @@ public class InvoiceService {
     }
 
     public JsonNode deductInvoiceStock(
-            Long invoiceId, Long branchScope, Http.RequestHeader originalRequest) {
+            Long invoiceId, Long branchScope, Http.RequestHeader originalRequest) throws Exception {
+        return deductInvoiceStock(invoiceId, branchScope, originalRequest, null);
+    }
+
+    public JsonNode deductInvoiceStock(
+            Long invoiceId,
+            Long branchScope,
+            Http.RequestHeader originalRequest,
+            Invoice.PaymentMethod paymentMethod) throws Exception {
         Invoice invoice = invoiceRepository.findById(invoiceId, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId));
         if (invoice.getStatus() == InvoiceStatus.CANCELLED
@@ -164,6 +184,7 @@ public class InvoiceService {
             throw new IllegalArgumentException("Hóa đơn chưa có chi tiết thuốc");
         }
         validateInvoiceDetails(invoiceId, details);
+        validatePrescriptionRequirements(invoice, details, originalRequest);
 
         if (invoice.getStatus() == InvoiceStatus.DRAFT
                 && !invoiceRepository.beginProcessing(invoiceId, branchScope)) {
@@ -184,7 +205,7 @@ public class InvoiceService {
 
             List<InvoiceDetailLot> allocations = parseAllocations(response, invoiceId, details);
             invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, allocations);
-            if (!invoiceRepository.completeProcessing(invoiceId, branchScope)) {
+            if (!invoiceRepository.completeProcessing(invoiceId, branchScope, paymentMethod)) {
                 Invoice current = invoiceRepository.findById(invoiceId, branchScope)
                         .orElseThrow(() -> new IllegalStateException("Invoice disappeared during processing"));
                 if (current.getStatus() != InvoiceStatus.COMPLETED) {
@@ -212,6 +233,64 @@ public class InvoiceService {
                 throw new IllegalStateException("Invoice contains an invalid stock detail");
             }
         }
+    }
+
+    private void validatePrescriptionRequirements(
+            Invoice invoice, List<InvoiceDetail> details, Http.RequestHeader originalRequest) throws Exception {
+        models.Prescription prescription = null;
+        if (invoice.getPrescriptionId() != null) {
+            prescription = prescriptionRepository.findById(invoice.getPrescriptionId())
+                    .orElseThrow(() -> new IllegalArgumentException("Đơn thuốc không tồn tại"));
+        }
+
+        for (InvoiceDetail detail : details) {
+            CatalogClient.DrugInfo drug;
+            try {
+                drug = catalogClient.getDrug(detail.getDrugId(), invoice.getBranchId(), originalRequest);
+            } catch (CatalogClient.CatalogClientException e) {
+                if (e.getStatusCode() == 404) {
+                    throw new IllegalArgumentException("Thuốc không tồn tại trong danh mục: " + detail.getDrugId());
+                }
+                throw e;
+            }
+            if (drug.getId() != detail.getDrugId()) {
+                throw new IllegalStateException("Catalog Service returned a mismatched drug");
+            }
+            PrescriptionSalePolicy.validate(
+                    prescription,
+                    drug.isPrescriptionRequired(),
+                    drug.isControlledDrug(),
+                    invoice.getCustomerId());
+        }
+    }
+
+    public List<Invoice> getDraftInvoices(Long userId, Long branchId) {
+        if (userId == null || userId <= 0 || branchId == null || branchId <= 0) {
+            throw new IllegalArgumentException("UserId and BranchId must be positive");
+        }
+        return invoiceRepository.findDraftsByUserAndBranch(userId, branchId);
+    }
+
+    public Invoice applyPromotion(Long invoiceId, Long branchScope, String promotionCode) {
+        if (promotionCode == null || promotionCode.trim().isEmpty()) {
+            throw new IllegalArgumentException("PromotionCode cannot be empty");
+        }
+        Invoice invoice = invoiceRepository.findById(invoiceId, branchScope)
+                .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại"));
+        if (invoice.getStatus() != InvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Chỉ có thể áp dụng khuyến mãi cho hóa đơn DRAFT");
+        }
+
+        models.Promotion promotion = promotionRepository
+                .findActiveByCode(promotionCode.trim(), LocalDate.now())
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Mã khuyến mãi không hợp lệ, chưa kích hoạt hoặc ngoài thời gian áp dụng"));
+        if (!invoiceRepository.applyPromotion(
+                invoiceId, branchScope, promotion.getCode(), promotion.getDiscountPercent())) {
+            throw new IllegalStateException("Không thể cập nhật khuyến mãi cho hóa đơn");
+        }
+        return invoiceRepository.findById(invoiceId, branchScope)
+                .orElseThrow(() -> new IllegalStateException("Hóa đơn không tồn tại sau khi cập nhật"));
     }
 
     private List<InvoiceDetailLot> parseAllocations(

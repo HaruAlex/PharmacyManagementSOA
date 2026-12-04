@@ -2,6 +2,7 @@ package services;
 
 import models.InvoiceDetail;
 import repositories.InvoiceDetailRepository;
+import repositories.InvoiceRepository;
 
 import javax.inject.Inject;
 import java.math.BigDecimal;
@@ -21,10 +22,14 @@ import java.util.*;
 public class InvoiceDetailService {
     
     private final InvoiceDetailRepository invoiceDetailRepository;
+    private final InvoiceRepository invoiceRepository;
     
     @Inject
-    public InvoiceDetailService(InvoiceDetailRepository invoiceDetailRepository) {
+    public InvoiceDetailService(
+            InvoiceDetailRepository invoiceDetailRepository,
+            InvoiceRepository invoiceRepository) {
         this.invoiceDetailRepository = invoiceDetailRepository;
+        this.invoiceRepository = invoiceRepository;
     }
     
     /**
@@ -83,6 +88,9 @@ public class InvoiceDetailService {
                 && !invoiceDetailRepository.invoiceBelongsToBranch(detail.getInvoiceId(), branchScope)) {
             throw new IllegalArgumentException("Invoice not found in the selected branch");
         }
+        if (!invoiceDetailRepository.invoiceIsDraftInBranch(detail.getInvoiceId(), branchScope)) {
+            throw new IllegalArgumentException("Only a DRAFT invoice can be changed");
+        }
         if (detail.getDrugId() == null || detail.getDrugId() <= 0) {
             throw new IllegalArgumentException("DrugId must be > 0");
         }
@@ -106,6 +114,9 @@ public class InvoiceDetailService {
         Long id = invoiceDetailRepository.create(detail, branchScope);
         if (id != null) {
             detail.setInvoiceDetailId(id);
+            if (!invoiceRepository.recalculateDraftAmounts(detail.getInvoiceId(), branchScope)) {
+                throw new IllegalStateException("Could not recalculate totals for the draft invoice");
+            }
             return detail;
         }
         
@@ -149,6 +160,9 @@ public class InvoiceDetailService {
         if (!existing.isPresent()) {
             throw new IllegalArgumentException("InvoiceDetail not found with id: " + detail.getInvoiceDetailId());
         }
+        if (!invoiceDetailRepository.invoiceIsDraftInBranch(existing.get().getInvoiceId(), branchScope)) {
+            throw new IllegalArgumentException("Only a DRAFT invoice can be changed");
+        }
         
         // Tính lại lineTotal
         detail.calculateLineTotal();
@@ -157,6 +171,9 @@ public class InvoiceDetailService {
         boolean updated = invoiceDetailRepository.update(detail, branchScope);
         if (!updated) {
             throw new RuntimeException("Failed to update InvoiceDetail");
+        }
+        if (!invoiceRepository.recalculateDraftAmounts(detail.getInvoiceId(), branchScope)) {
+            throw new IllegalStateException("Could not recalculate totals for the draft invoice");
         }
         
         return detail;
@@ -179,8 +196,15 @@ public class InvoiceDetailService {
         if (!detail.isPresent()) {
             throw new IllegalArgumentException("InvoiceDetail not found with id: " + invoiceDetailId);
         }
-        
-        return invoiceDetailRepository.delete(invoiceDetailId, branchScope);
+        if (!invoiceDetailRepository.invoiceIsDraftInBranch(detail.get().getInvoiceId(), branchScope)) {
+            throw new IllegalArgumentException("Only a DRAFT invoice can be changed");
+        }
+
+        boolean deleted = invoiceDetailRepository.delete(invoiceDetailId, branchScope);
+        if (deleted && !invoiceRepository.recalculateDraftAmounts(detail.get().getInvoiceId(), branchScope)) {
+            throw new IllegalStateException("Could not recalculate totals for the draft invoice");
+        }
+        return deleted;
     }
     
     /**
@@ -224,7 +248,14 @@ public class InvoiceDetailService {
         if (invoiceId == null || invoiceId <= 0) {
             throw new IllegalArgumentException("InvoiceId must be > 0");
         }
-        return invoiceDetailRepository.deleteByInvoiceId(invoiceId, branchScope);
+        if (!invoiceDetailRepository.invoiceIsDraftInBranch(invoiceId, branchScope)) {
+            throw new IllegalArgumentException("Only a DRAFT invoice can be changed");
+        }
+        int deleted = invoiceDetailRepository.deleteByInvoiceId(invoiceId, branchScope);
+        if (!invoiceRepository.recalculateDraftAmounts(invoiceId, branchScope)) {
+            throw new IllegalStateException("Could not recalculate totals for the draft invoice");
+        }
+        return deleted;
     }
     
     /**

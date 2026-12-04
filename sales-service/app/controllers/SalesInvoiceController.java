@@ -3,6 +3,7 @@ package controllers;
 import integration.audit.AuditLogClient;
 import models.Invoice;
 import models.Invoice.InvoiceStatus;
+import services.InvoicePdfService;
 import services.InvoiceService;
 import play.mvc.Controller;
 import play.mvc.Result;
@@ -27,17 +28,8 @@ import java.util.Optional;
  * 
  * Base Path: /api/v1/sales/invoices
  * 
- * Endpoints (10 total):
- * 1. GET /:invoiceId - Lấy hóa đơn theo ID
- * 2. GET /code/:code - Lấy hóa đơn theo code
- * 3. GET /by-customer/:customerId - Lấy lịch sử hóa đơn của customer
- * 4. GET /by-status/:status - Lấy hóa đơn theo status (COMPLETED, CANCELLED, etc)
- * 5. GET /by-branch/:branchId/date/:date - Lấy hóa đơn theo chi nhánh & ngày
- * 6. POST /:invoiceId/cancel - Hủy hóa đơn (CANCEL INVOICE API)
- * 7. GET /:invoiceId/can-cancel - Kiểm tra có thể hủy hóa đơn không
- * 8. GET /:invoiceId/can-return - Kiểm tra có thể trả hàng không
- * 9. GET /branch/:branchId/revenue/date/:date - Doanh thu theo ngày
- * 10. GET /status/:status/list - Danh sách hóa đơn theo status (phân trang)
+ * Supports invoice lookup, draft continuation, promotion application, PDF export,
+ * cancellation, returns eligibility, and invoice-based revenue queries.
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
@@ -45,11 +37,109 @@ public class SalesInvoiceController extends Controller {
     
     private final InvoiceService invoiceService;
     private final AuditLogClient auditLogClient;
+    private final InvoicePdfService invoicePdfService;
     
     @Inject
-    public SalesInvoiceController(InvoiceService invoiceService, AuditLogClient auditLogClient) {
+    public SalesInvoiceController(
+            InvoiceService invoiceService,
+            AuditLogClient auditLogClient,
+            InvoicePdfService invoicePdfService) {
         this.invoiceService = invoiceService;
         this.auditLogClient = auditLogClient;
+        this.invoicePdfService = invoicePdfService;
+    }
+
+    public Result getDraftInvoices(Http.Request request) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            List<Invoice> invoices = invoiceService.getDraftInvoices((long) context.userId(), branchId);
+            ArrayNode data = Json.newArray();
+            for (Invoice invoice : invoices) {
+                data.add(invoiceToJson(invoice));
+            }
+            return ok(data);
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (IllegalArgumentException e) {
+            return badRequest(errorResponse(e.getMessage()));
+        } catch (Exception e) {
+            return internalServerError(errorResponse("Lỗi tải hóa đơn nháp: " + e.getMessage()));
+        }
+    }
+
+    public Result applyPromotion(Http.Request request, Long invoiceId) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.hasNonNull("promotionCode")
+                    || !body.get("promotionCode").isTextual()) {
+                return badRequest(errorResponse("promotionCode is required"));
+            }
+            Invoice invoice = invoiceService.applyPromotion(
+                    invoiceId, branchId, body.get("promotionCode").asText());
+            return ok(invoiceToJson(invoice));
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (IllegalArgumentException e) {
+            return badRequest(errorResponse(e.getMessage()));
+        } catch (Exception e) {
+            return internalServerError(errorResponse("Lỗi áp dụng khuyến mãi: " + e.getMessage()));
+        }
+    }
+
+    public Result completeInvoice(Http.Request request, Long invoiceId) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.hasNonNull("paymentMethod")
+                    || !body.get("paymentMethod").isTextual()) {
+                return badRequest(errorResponse("paymentMethod is required"));
+            }
+
+            Invoice.PaymentMethod paymentMethod = Invoice.PaymentMethod.valueOf(
+                    body.get("paymentMethod").asText().trim().toUpperCase(java.util.Locale.ROOT));
+            invoiceService.deductInvoiceStock(invoiceId, branchId, request, paymentMethod);
+            Invoice completed = invoiceService.getInvoiceById(invoiceId, branchId)
+                    .orElseThrow(() -> new IllegalStateException("Completed invoice could not be reloaded"));
+            return ok(invoiceToJson(completed));
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (IllegalArgumentException e) {
+            return badRequest(errorResponse(e.getMessage()));
+        } catch (Exception e) {
+            play.Logger.error("Failed to complete invoice " + invoiceId, e);
+            return internalServerError(errorResponse("Lỗi hoàn tất hóa đơn"));
+        }
+    }
+
+    public Result getInvoicePdf(Http.Request request, Long invoiceId) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Optional<Invoice> invoice = invoiceService.getInvoiceById(
+                    invoiceId, SalesBranchSupport.readScope(request));
+            if (invoice.isEmpty()) {
+                return notFound(errorResponse("Hóa đơn không tồn tại"));
+            }
+            if (invoice.get().getStatus() != InvoiceStatus.COMPLETED) {
+                return status(409, errorResponse("Chỉ có thể xuất PDF cho hóa đơn đã hoàn tất"));
+            }
+            byte[] pdf = invoicePdfService.generate(invoice.get(), request);
+            return ok(pdf).as("application/pdf")
+                    .withHeader("Content-Disposition",
+                            "inline; filename=\"invoice-" + invoice.get().getInvoiceCode() + ".pdf\"");
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (Exception e) {
+            play.Logger.error("Failed to generate PDF for invoice " + invoiceId, e);
+            return internalServerError(errorResponse("Lỗi xuất PDF hóa đơn"));
+        }
     }
     
     /**
@@ -496,6 +586,10 @@ public class SalesInvoiceController extends Controller {
         json.put("subtotal", invoice.getSubtotal());
         json.put("discountAmount", invoice.getDiscountAmount());
         json.put("totalAmount", invoice.getTotalAmount());
+        if (invoice.getPromotionCode() != null) {
+            json.put("promotionCode", invoice.getPromotionCode());
+            json.put("promotionPercent", invoice.getPromotionPercent());
+        }
         
         if (invoice.getPaymentMethod() != null) {
             json.put("paymentMethod", invoice.getPaymentMethod().name());

@@ -456,6 +456,8 @@ CREATE TABLE sales.Invoices (
     Subtotal DECIMAL(18,2) NOT NULL CONSTRAINT DF_Invoices_Subtotal DEFAULT 0,
     DiscountAmount DECIMAL(18,2) NOT NULL CONSTRAINT DF_Invoices_Discount DEFAULT 0,
     TotalAmount DECIMAL(18,2) NOT NULL CONSTRAINT DF_Invoices_Total DEFAULT 0,
+    PromotionCode VARCHAR(30) NULL,
+    PromotionPercent DECIMAL(5,2) NULL,
     PaymentMethod VARCHAR(20) NULL,
     Note NVARCHAR(300) NULL,
     CONSTRAINT FK_Invoices_Users FOREIGN KEY (UserId) REFERENCES auth.Users(UserId),
@@ -463,6 +465,10 @@ CREATE TABLE sales.Invoices (
     CONSTRAINT FK_Invoices_Prescriptions FOREIGN KEY (PrescriptionId) REFERENCES sales.Prescriptions(PrescriptionId),
     CONSTRAINT CK_Invoices_Status CHECK (Status IN ('DRAFT','PROCESSING','COMPLETED','CANCELLED')),
     CONSTRAINT CK_Invoices_Amounts CHECK (Subtotal >= 0 AND DiscountAmount >= 0 AND TotalAmount >= 0 AND DiscountAmount <= Subtotal),
+    CONSTRAINT CK_Invoices_Promotion CHECK (
+        (PromotionCode IS NULL AND PromotionPercent IS NULL) OR
+        (PromotionCode IS NOT NULL AND PromotionPercent BETWEEN 0 AND 100)
+    ),
     CONSTRAINT CK_Invoices_Payment CHECK (PaymentMethod IS NULL OR PaymentMethod IN ('CASH','BANK_TRANSFER','CARD'))
 );
 
