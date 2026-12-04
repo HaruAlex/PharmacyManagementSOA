@@ -8,11 +8,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Giao diện lưu trữ cho phiếu điều chỉnh tồn kho (BE-34) và tồn kho lô theo chi nhánh.
- * Dùng @ImplementedBy để Guice tự động trỏ tới InMemoryStockAdjustmentRepository
- * mà không cần tạo thêm file module cấu hình riêng.
+ * Giao diện lưu trữ cho phiếu điều chỉnh tồn kho và tồn kho lô theo chi nhánh.
  */
-@ImplementedBy(InMemoryStockAdjustmentRepository.class)
+@ImplementedBy(SqlStockAdjustmentRepository.class)
 public interface StockAdjustmentRepository {
 
     /**
@@ -61,4 +59,50 @@ public interface StockAdjustmentRepository {
 
     // [BE-73] Lấy danh sách bản ghi lưu vết Stock Ledger theo ID phiếu điều chỉnh
     List<StockAdjustmentLedgerResponse.StockLedgerRecord> findLedgerByAdjustmentId(Long adjustmentId);
+
+    /**
+     * Duyệt phiếu, cập nhật tồn kho và ghi ledger trong một đơn vị nghiệp vụ.
+     */
+    default StockAdjustment approveAtomically(StockAdjustment adjustment, Long actorId) {
+        for (models.adjustments.StockAdjustmentItem item : adjustment.getItems()) {
+            BranchLotStock stock = findBranchLotStock(adjustment.getBranchId(), item.getLotId())
+                    .orElseThrow(() -> new IllegalStateException("Không tìm thấy lô #" + item.getLotId()));
+            int after;
+            try {
+                after = Math.addExact(stock.currentQuantity, item.getAdjustmentQuantity());
+            } catch (ArithmeticException overflow) {
+                throw new IllegalStateException("Số lượng sau điều chỉnh vượt giới hạn", overflow);
+            }
+            if (after < 0) {
+                throw new IllegalStateException("Không đủ tồn kho để áp dụng điều chỉnh cho lô #" + item.getLotId());
+            }
+            item.setBeforeQuantity(stock.currentQuantity);
+            item.setAfterQuantity(after);
+            updateBranchLotQuantity(adjustment.getBranchId(), item.getLotId(), after);
+            recordAdjustmentLedger(
+                    adjustment.getId(), adjustment.getBranchId(), item.getDrugId(), item.getLotId(),
+                    item.getAdjustmentQuantity(), item.getReason());
+
+            StockAdjustmentLedgerResponse.StockLedgerRecord record =
+                    new StockAdjustmentLedgerResponse.StockLedgerRecord();
+            record.setAdjustmentId(adjustment.getId());
+            record.setAdjustmentCode(adjustment.getAdjustmentCode());
+            record.setBranchId(adjustment.getBranchId());
+            record.setDrugId(item.getDrugId());
+            record.setLotId(item.getLotId());
+            record.setLotNumber(item.getLotNumber());
+            record.setMovementType(StockAdjustmentLedgerResponse.StockLedgerRecord.MOVEMENT_TYPE_ADJUSTMENT);
+            record.setReferenceType(StockAdjustmentLedgerResponse.StockLedgerRecord.REFERENCE_TYPE_ADJUSTMENT);
+            record.setDeltaQuantity(item.getAdjustmentQuantity());
+            record.setBalanceAfter(after);
+            record.setReason(item.getReason());
+            record.setCreatedBy(actorId);
+            record.setCreatedAt(java.time.Instant.now());
+            saveLedgerRecord(record);
+        }
+        adjustment.setStatus(models.adjustments.StockAdjustment.STATUS_APPROVED);
+        adjustment.setApprovedBy(actorId);
+        adjustment.setApprovedAt(java.time.Instant.now());
+        return save(adjustment);
+    }
 }

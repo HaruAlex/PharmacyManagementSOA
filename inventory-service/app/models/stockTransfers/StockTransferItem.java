@@ -7,7 +7,7 @@ public class StockTransferItem {
     private Long id;
     private Long transferId;      // ID phiếu chuyển kho cha
     private Integer drugId;         // Mã thuốc
-    private Integer lotId;          // Mã lô thuốc (LoThuoc)
+    private Integer lotId;          // Mã lô nguồn trong inventory.DrugLots
     private String lotNumber;       // Số lô (hiển thị khi tra cứu)
     private Integer quantity;       // Số lượng chuyển theo đơn vị cơ sở (> 0)
 

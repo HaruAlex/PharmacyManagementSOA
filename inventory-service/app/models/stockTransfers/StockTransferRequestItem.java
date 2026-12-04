@@ -10,6 +10,7 @@ public class StockTransferRequestItem {
     private Integer lotId;              // Mã lô thuốc cụ thể nếu có (tùy chọn)
     private String lotNumber;           // Số lô hiển thị khi tra cứu
     private Integer requestedQuantity;  // Số lượng yêu cầu bổ sung theo đơn vị cơ sở (> 0)
+    private Integer approvedQuantity;  // Số lượng được duyệt, null khi yêu cầu chưa được xử lý
 
     public StockTransferRequestItem() {}
 
@@ -30,4 +31,7 @@ public class StockTransferRequestItem {
 
     public Integer getRequestedQuantity() { return requestedQuantity; }
     public void setRequestedQuantity(Integer requestedQuantity) { this.requestedQuantity = requestedQuantity; }
+
+    public Integer getApprovedQuantity() { return approvedQuantity; }
+    public void setApprovedQuantity(Integer approvedQuantity) { this.approvedQuantity = approvedQuantity; }
 }

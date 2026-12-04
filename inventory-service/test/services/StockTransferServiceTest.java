@@ -22,7 +22,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * Unit Test cho StockTransferService (BE-31 / Stock Transfers).
- * Kiểm thử quy tắc chuyển kho, trừ/cộng tồn lô, ghi thẻ kho 2 đầu CHUYEN_XUAT / CHUYEN_NHAN
+ * Kiểm thử quy tắc xuất chuyển kho, trừ tồn nguồn và ghi thẻ kho TRANSFER_OUT
  * và rollback giao dịch khi xảy ra lỗi.
  */
 public class StockTransferServiceTest {
@@ -52,8 +52,8 @@ public class StockTransferServiceTest {
     }
 
     /**
-     * Tạo phiếu chuyển kho hợp lệ: lưu phiếu, trừ tồn chi nhánh xuất, cộng tồn chi nhánh nhận,
-     * ghi 2 biến động thẻ kho (CHUYEN_XUAT và CHUYEN_NHAN) và commit transaction.
+     * Tạo phiếu chuyển kho hợp lệ: lưu phiếu IN_TRANSIT, trừ tồn nguồn,
+     * ghi biến động TRANSFER_OUT và commit transaction.
      */
     @Test
     public void createTransfer_shouldTransferStockAndRecordLedger_whenValid() throws Exception {
@@ -64,7 +64,6 @@ public class StockTransferServiceTest {
 
         when(mockRepo.insertTransfer(eq(mockConn), any())).thenReturn(88L);
         when(mockRepo.upsertLotStock(eq(mockConn), eq(2), eq(1), eq(10), eq(-25))).thenReturn(75);
-        when(mockRepo.upsertLotStock(eq(mockConn), eq(3), eq(1), eq(10), eq(25))).thenReturn(25);
 
         CompletionStage<StockTransferDto> stage = service.createTransfer(
                 2, 3, "Chuyển hàng nhánh 3", 5, List.of(item)
@@ -76,21 +75,20 @@ public class StockTransferServiceTest {
         assertEquals(Long.valueOf(88L), result.id);
         assertEquals(Integer.valueOf(2), result.sourceBranchId);
         assertEquals(Integer.valueOf(3), result.targetBranchId);
-        assertEquals("COMPLETED", result.status);
+        assertEquals("IN_TRANSIT", result.status);
         assertEquals(1, result.items.size());
 
-        // Kiểm tra commit giao dịch và ghi biến động thẻ kho cho cả 2 chi nhánh
+        // Kiểm tra commit và ghi biến động xuất kho ở chi nhánh nguồn.
         verify(mockConn, times(1)).commit();
         verify(mockLedgerService, times(1)).recordMovement(
-                eq(mockConn), eq(2), eq(1), eq(10), eq("CHUYEN_XUAT"),
+                eq(mockConn), eq(2), eq(1), eq(10), eq("TRANSFER_OUT"),
                 eq(-25), eq(75), isNull(), eq("TRANSFER"), eq(88L),
                 anyString(), anyString(), eq(5)
         );
         verify(mockLedgerService, times(1)).recordMovement(
-                eq(mockConn), eq(3), eq(1), eq(10), eq("CHUYEN_NHAN"),
-                eq(25), eq(25), isNull(), eq("TRANSFER"), eq(88L),
-                anyString(), anyString(), eq(5)
-        );
+                eq(mockConn), anyInt(), anyInt(), anyInt(), anyString(),
+                anyInt(), anyInt(), any(), anyString(), anyLong(), anyString(), anyString(), anyInt());
+        verify(mockRepo, never()).upsertLotStock(eq(mockConn), eq(3), eq(1), eq(10), anyInt());
     }
 
     /**

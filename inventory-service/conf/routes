@@ -23,7 +23,7 @@ GET     /api/drug-lots                      controllers.DrugLotController.getLot
 GET     /api/drug-lots/:id                  controllers.DrugLotController.getLotDetail(request: Request, id: Long)
 
 # Stock Ledger (BE-30 / BE-68 / FR-KH-03)
-GET     /api/v1/inventory/ledger            controllers.StockLedgerController.getLedger(request: Request, drugId: Integer ?= null, lotId: Integer ?= null, type: String ?= null, from: String ?= null, to: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
+GET     /api/v1/inventory/ledger            controllers.StockLedgerController.getLedger(request: Request, drugId: Integer ?= null, lotId: java.lang.Long ?= null, type: String ?= null, from: String ?= null, to: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 
 # Sales stock operations use the canonical inventory tables and are idempotent per invoice.
 POST    /api/v1/inventory/sales/deduct                   controllers.SalesStockController.deductInvoice(request: Request)
@@ -43,13 +43,20 @@ GET     /api/v1/inventory/stocktakes                      controllers.StocktakeC
 GET     /api/v1/inventory/stocktakes/:id                  controllers.StocktakeController.getById(request: Request, id: Long)
 PUT     /api/v1/inventory/stocktakes/:id/items            controllers.StocktakeController.updateItems(id: Long, request: Request)
 POST    /api/v1/inventory/stocktakes/:id/complete         controllers.StocktakeController.complete(id: Long, request: Request)
+POST    /api/v1/inventory/stocktakes/:id/complete-and-compare controllers.StocktakeController.completeAndCompare(id: Long, request: Request)
 
 # BE-34: Stock Adjustment
 POST    /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.create(request: Request)
 GET     /api/v1/inventory/adjustments                  controllers.StockAdjustmentController.list(request: Request)
 GET     /api/v1/inventory/adjustments/:id              controllers.StockAdjustmentController.getById(request: Request, id: Long)
+GET     /api/v1/inventory/adjustments/:id/ledger       controllers.StockAdjustmentController.getLedgerById(request: Request, id: Long)
 POST    /api/v1/inventory/adjustments/:id/approve      controllers.StockAdjustmentController.approve(id: Long, request: Request)
 POST    /api/v1/inventory/adjustments/:id/cancel       controllers.StockAdjustmentController.cancel(id: Long, request: Request)
+
+# BE-74: Disposal
+POST    /api/v1/inventory/disposals                    controllers.StockDisposalController.create(request: Request)
+GET     /api/v1/inventory/disposals                    controllers.StockDisposalController.list(request: Request)
+GET     /api/v1/inventory/disposals/:id                controllers.StockDisposalController.getById(request: Request, id: Long)
 
 # BE-35: Low Stock Alert
 GET     /api/v1/inventory/alerts/low-stock                      controllers.LowStockAlertController.list(request: Request)
@@ -65,4 +72,5 @@ POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowS
 POST    /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.createRequest(request: Request)
 GET     /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.listRequests(request: Request, sourceBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 GET     /api/v1/inventory/transfer-requests/:id            controllers.StockTransferRequestController.getRequestById(request: Request, id: Long)
+POST    /api/v1/inventory/transfer-requests/:id/approve    controllers.StockTransferRequestController.approveRequest(request: Request, id: Long)
 POST    /api/v1/inventory/transfer-requests/:id/reject     controllers.StockTransferRequestController.rejectRequest(request: Request, id: Long)

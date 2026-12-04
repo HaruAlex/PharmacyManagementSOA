@@ -42,7 +42,7 @@ public class StockTransferReceiveServiceTest {
 
     /**
      * Nhận hàng có chênh lệch (thiếu và hỏng) nhưng có đầy đủ lý do hợp lệ:
-     * trả về kết quả bàn giao gồm số thực nhận, thiếu/hỏng, lý do và trạng thái DISCREPANCY.
+     * trả về kết quả bàn giao gồm số thực nhận, thiếu/hỏng, lý do và trạng thái RECEIVED.
      */
     @Test
     public void receiveWithDiscrepancy_shouldSucceed_whenDiscrepancyHasReason() throws Exception {
@@ -63,7 +63,7 @@ public class StockTransferReceiveServiceTest {
         expected.transferCode = "TF-202612030001";
         expected.sourceBranchId = 1;
         expected.targetBranchId = 2;
-        expected.status = "DISCREPANCY";
+        expected.status = "RECEIVED";
         expected.hasDiscrepancy = true;
 
         when(mockReceiveRepo.recordReceiptDiscrepancy(
@@ -76,7 +76,7 @@ public class StockTransferReceiveServiceTest {
 
         assertNotNull(result);
         assertEquals(Long.valueOf(101L), result.transferId);
-        assertEquals("DISCREPANCY", result.status);
+        assertEquals("RECEIVED", result.status);
         assertTrue(result.hasDiscrepancy);
         verify(mockReceiveRepo, times(1))
                 .recordReceiptDiscrepancy(eq(2), eq(101L), eq(5), eq(request), eq(mockLedgerService));

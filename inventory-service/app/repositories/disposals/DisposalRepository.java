@@ -10,7 +10,7 @@ import java.util.Optional;
 /**
  * [BE-74] Hợp đồng lưu trữ cho phiếu hủy thuốc (Disposals) và chi tiết hủy (DisposalDetails).
  */
-@ImplementedBy(InMemoryDisposalRepository.class)
+@ImplementedBy(SqlDisposalRepository.class)
 public interface DisposalRepository {
 
     /**
@@ -37,6 +37,14 @@ public interface DisposalRepository {
     int updateLotStock(Long branchId, Long drugId, Long lotId, int newQuantity);
 
     Disposal saveDisposal(Disposal disposal);
+
+    default Disposal saveDisposalAtomically(Disposal disposal) {
+        Disposal saved = saveDisposal(disposal);
+        for (DisposalDetail detail : saved.getDetails()) {
+            updateLotStock(saved.getBranchId(), detail.getDrugId(), detail.getLotId(), detail.getAfterQuantity());
+        }
+        return saved;
+    }
 
     Optional<Disposal> findById(Long disposalId);
 

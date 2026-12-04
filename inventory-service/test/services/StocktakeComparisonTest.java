@@ -31,6 +31,7 @@ class StocktakeComparisonTest {
         stocktakeRepository = mock(StocktakeRepository.class);
         stocktakeService = new StocktakeService(stocktakeRepository);
         when(stocktakeRepository.save(any(Stocktake.class))).thenAnswer(inv -> inv.getArgument(0));
+        doCallRealMethod().when(stocktakeRepository).completeAtomically(any(Stocktake.class), any());
     }
 
     /**

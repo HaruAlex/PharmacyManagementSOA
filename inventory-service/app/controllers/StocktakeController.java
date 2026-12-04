@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import models.common.ErrorResponse;
 import models.stocktakes.Stocktake;
 import models.stocktakes.StocktakeCompleteRequest;
+import models.stocktakes.StocktakeComparisonResponse;
 import models.stocktakes.StocktakeCreateRequest;
 import models.stocktakes.StocktakeItemCountRequest;
 import play.libs.Json;
@@ -138,6 +139,37 @@ public class StocktakeController extends Controller {
             req.setCompletedBy(actorId);
             Stocktake completed = stocktakeService.completeStocktake(id, branchId, req, actorId);
             return ok(Json.toJson(completed));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
+        } catch (IllegalArgumentException ex) {
+            return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
+        } catch (IllegalStateException ex) {
+            return errorResult(CONFLICT, "INVALID_STATE", ex.getMessage());
+        } catch (Exception ex) {
+            return errorResult(INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", ex.getMessage());
+        }
+    }
+
+    /**
+     * BE-72: Chốt kiểm kê và trả về số liệu so sánh tồn sổ sách/thực tế.
+     */
+    public Result completeAndCompare(Long id, Http.Request request) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
+            Optional<Stocktake> scoped = stocktakeService.getStocktakeById(id, branchId);
+            if (scoped.isEmpty()) {
+                return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu kiểm kê #" + id);
+            }
+            JsonNode body = request.body().asJson();
+            StocktakeCompleteRequest req = (body != null && !body.isNull())
+                    ? objectMapper.treeToValue(body, StocktakeCompleteRequest.class)
+                    : new StocktakeCompleteRequest();
+            InventoryBranchSupport.verifyBodyActor(body, "completedBy", actorId);
+            req.setCompletedBy(actorId);
+            StocktakeComparisonResponse result = stocktakeService.completeAndCompare(id, req);
+            return ok(Json.toJson(result));
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {

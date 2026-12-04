@@ -51,11 +51,11 @@ public class StockLedgerServiceTest {
         item.id = 101L;
         item.branchId = 2;
         item.drugId = 1;
-        item.lotId = 5;
+        item.lotId = 5L;
         item.lotNumber = "LOT-2026-01";
-        item.movementType = "BAN";
-        item.quantityChange = -10;
-        item.balanceAfter = 90;
+        item.movementType = "SALE_OUT";
+        item.quantityChange = BigDecimal.valueOf(-10);
+        item.balanceAfter = BigDecimal.valueOf(90);
         item.unitCost = new BigDecimal("600.00");
         item.referenceType = "INVOICE";
         item.referenceId = 1001L;
@@ -68,8 +68,8 @@ public class StockLedgerServiceTest {
         when(mockRepository.findLedger(
                 eq(2),
                 eq(1),
-                eq(5),
-                eq("BAN"),
+                eq(5L),
+                eq("SALE_OUT"),
                 any(LocalDateTime.class),
                 any(LocalDateTime.class),
                 eq(1),
@@ -79,7 +79,7 @@ public class StockLedgerServiceTest {
 
         // Thực thi phương thức cần test
         CompletionStage<PagedResponse> stage = service.getStockLedger(
-                2, 1, 5, "BAN", "2026-11-01", "2026-11-26", 1, 20, "createdAt,desc"
+                2, 1, 5L, "SALE_OUT", "2026-11-01", "2026-11-26", 1, 20, "createdAt,desc"
         );
         PagedResponse actual = stage.toCompletableFuture().get();
 
@@ -92,7 +92,7 @@ public class StockLedgerServiceTest {
         assertSame(item, actual.getItems().get(0));
 
         verify(mockRepository, times(1)).findLedger(
-                eq(2), eq(1), eq(5), eq("BAN"),
+                eq(2), eq(1), eq(5L), eq("SALE_OUT"),
                 any(LocalDateTime.class), any(LocalDateTime.class),
                 eq(1), eq(20), eq("DESC")
         );

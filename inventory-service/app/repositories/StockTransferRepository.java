@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 import java.util.*;
 
 /**
- * Tầng Repository xử lý giao dịch SQL Server cho phiếu chuyển kho (PhieuChuyenKho / ChiTietChuyenKho)
+ * Tầng Repository xử lý giao dịch SQL Server cho inventory.StockTransfers / StockTransferDetails
  * và cập nhật tồn kho theo lô tại chi nhánh nguồn & chi nhánh đích.
  */
 @Singleton
@@ -37,15 +37,16 @@ public class StockTransferRepository {
      * Lấy tồn kho hiện tại của một lô thuốc tại chi nhánh cụ thể.
      */
     public int getLotStock(Connection conn, int branchId, int drugId, int lotId) throws SQLException {
-        String sql = "SELECT so_luong_ton FROM TonKhoLo " +
-                "WHERE branch_id = ? AND drug_id = ? AND lot_id = ?";
+        String sql = "SELECT s.QuantityBase FROM inventory.StockByLot s " +
+                "JOIN inventory.DrugLots l ON l.LotId = s.LotId " +
+                "WHERE l.BranchId = ? AND l.DrugId = ? AND l.LotId = ?";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, branchId);
             ps.setInt(2, drugId);
             ps.setInt(3, lotId);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    return rs.getInt("so_luong_ton");
+                    return rs.getBigDecimal("QuantityBase").intValueExact();
                 }
             }
         }
@@ -57,8 +58,11 @@ public class StockTransferRepository {
      */
     public int upsertLotStock(Connection conn, int branchId, int drugId, int lotId, int deltaQuantity) throws SQLException {
         // Thử cập nhật trước nếu dòng tồn kho của lô tại chi nhánh đã tồn tại
-        String updateSql = "UPDATE TonKhoLo SET so_luong_ton = so_luong_ton + ? " +
-                "WHERE branch_id = ? AND drug_id = ? AND lot_id = ? AND (so_luong_ton + ?) >= 0";
+        String updateSql = "UPDATE s SET QuantityBase = s.QuantityBase + ?, UpdatedAt = SYSDATETIME() " +
+                "FROM inventory.StockByLot s " +
+                "JOIN inventory.DrugLots l ON l.LotId = s.LotId " +
+                "WHERE l.BranchId = ? AND l.DrugId = ? AND l.LotId = ? " +
+                "AND s.QuantityBase + ? >= 0";
         try (PreparedStatement updatePs = conn.prepareStatement(updateSql)) {
             updatePs.setInt(1, deltaQuantity);
             updatePs.setInt(2, branchId);
@@ -71,16 +75,19 @@ public class StockTransferRepository {
             }
         }
 
-        // Nếu chưa có dòng tồn kho (trường hợp tăng tồn cho chi nhánh nhận mới) thì chèn mới
+        // Chỉ tạo hàng tồn khi lô đã được tạo riêng cho chi nhánh nhận.
         if (deltaQuantity > 0) {
-            String insertSql = "INSERT INTO TonKhoLo (branch_id, drug_id, lot_id, so_luong_ton) VALUES (?, ?, ?, ?)";
+            String insertSql = "INSERT INTO inventory.StockByLot (LotId, QuantityBase) " +
+                    "SELECT LotId, ? FROM inventory.DrugLots " +
+                    "WHERE BranchId = ? AND DrugId = ? AND LotId = ?";
             try (PreparedStatement insertPs = conn.prepareStatement(insertSql)) {
-                insertPs.setInt(1, branchId);
-                insertPs.setInt(2, drugId);
-                insertPs.setInt(3, lotId);
-                insertPs.setInt(4, deltaQuantity);
-                insertPs.executeUpdate();
-                return deltaQuantity;
+                insertPs.setInt(1, deltaQuantity);
+                insertPs.setInt(2, branchId);
+                insertPs.setInt(3, drugId);
+                insertPs.setLong(4, lotId);
+                if (insertPs.executeUpdate() == 1) {
+                    return getLotStock(conn, branchId, drugId, lotId);
+                }
             }
         }
 
@@ -91,21 +98,30 @@ public class StockTransferRepository {
      * Lưu phiếu chuyển kho và toàn bộ danh sách dòng thuốc thuộc phiếu trong cùng transaction.
      */
     public Long insertTransfer(Connection conn, StockTransfer transfer) throws SQLException {
-        String headerSql = "INSERT INTO PhieuChuyenKho (" +
-                "ma_phieu, chi_nhanh_xuat_id, chi_nhanh_nhan_id, trang_thai, ghi_chu, nguoi_tao, ngay_tao) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?)";
+        String headerSql = "INSERT INTO inventory.StockTransfers (" +
+                "TransferCode, FromBranchId, ToBranchId, CreatedBy, ApprovedBy, Status, Note, SentAt) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
 
         Long transferId;
         try (PreparedStatement ps = conn.prepareStatement(headerSql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setString(1, transfer.getTransferCode());
             ps.setInt(2, transfer.getSourceBranchId());
             ps.setInt(3, transfer.getTargetBranchId());
-            ps.setString(4, transfer.getStatus());
-            ps.setString(5, transfer.getNote());
-            ps.setInt(6, transfer.getCreatedBy());
-            ps.setTimestamp(7, Timestamp.valueOf(
-                    transfer.getCreatedAt() != null ? transfer.getCreatedAt() : LocalDateTime.now()
-            ));
+            ps.setInt(4, transfer.getCreatedBy());
+            if ("IN_TRANSIT".equalsIgnoreCase(transfer.getStatus())) {
+                ps.setInt(5, transfer.getCreatedBy());
+            } else {
+                ps.setNull(5, Types.INTEGER);
+            }
+            ps.setString(6, transfer.getStatus());
+            ps.setString(7, transfer.getNote());
+            if ("IN_TRANSIT".equalsIgnoreCase(transfer.getStatus())) {
+                ps.setTimestamp(8, Timestamp.valueOf(
+                        transfer.getCreatedAt() != null ? transfer.getCreatedAt() : LocalDateTime.now()
+                ));
+            } else {
+                ps.setNull(8, Types.TIMESTAMP);
+            }
             ps.executeUpdate();
 
             try (ResultSet rs = ps.getGeneratedKeys()) {
@@ -118,15 +134,14 @@ public class StockTransferRepository {
         }
 
         // Lưu từng dòng chi tiết chuyển kho
-        String itemSql = "INSERT INTO ChiTietChuyenKho (phieu_chuyen_id, drug_id, lot_id, so_luong) " +
-                "VALUES (?, ?, ?, ?)";
+        String itemSql = "INSERT INTO inventory.StockTransferDetails " +
+                "(TransferId, FromLotId, QuantitySent) VALUES (?, ?, ?)";
         try (PreparedStatement itemPs = conn.prepareStatement(itemSql)) {
             for (StockTransferItem item : transfer.getItems()) {
                 item.setTransferId(transferId);
                 itemPs.setLong(1, transferId);
-                itemPs.setInt(2, item.getDrugId());
-                itemPs.setInt(3, item.getLotId());
-                itemPs.setInt(4, item.getQuantity());
+                itemPs.setLong(2, item.getLotId());
+                itemPs.setBigDecimal(3, java.math.BigDecimal.valueOf(item.getQuantity()));
                 itemPs.addBatch();
             }
             itemPs.executeBatch();
@@ -149,28 +164,28 @@ public class StockTransferRepository {
         StringBuilder whereClause = new StringBuilder(" WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
         if (branchId != null) {
-            whereClause.append(" AND (p.chi_nhanh_xuat_id = ? OR p.chi_nhanh_nhan_id = ?) ");
+            whereClause.append(" AND (p.FromBranchId = ? OR p.ToBranchId = ?) ");
             params.add(branchId);
             params.add(branchId);
         }
 
         if (targetBranchId != null) {
-            whereClause.append(" AND p.chi_nhanh_nhan_id = ? ");
+            whereClause.append(" AND p.ToBranchId = ? ");
             params.add(targetBranchId);
         }
         if (status != null && !status.isBlank()) {
-            whereClause.append(" AND p.trang_thai = ? ");
+            whereClause.append(" AND p.Status = ? ");
             params.add(status.trim().toUpperCase());
         }
 
         String direction = "ASC".equalsIgnoreCase(sortOrder) ? "ASC" : "DESC";
         int offset = (page - 1) * size;
 
-        String countSql = "SELECT COUNT(*) FROM PhieuChuyenKho p " + whereClause;
-        String dataSql = "SELECT p.id, p.ma_phieu, p.chi_nhanh_xuat_id, p.chi_nhanh_nhan_id, " +
-                "p.trang_thai, p.ghi_chu, p.nguoi_tao, p.ngay_tao " +
-                "FROM PhieuChuyenKho p " + whereClause +
-                " ORDER BY p.ngay_tao " + direction + ", p.id " + direction +
+        String countSql = "SELECT COUNT(*) FROM inventory.StockTransfers p " + whereClause;
+        String dataSql = "SELECT p.TransferId, p.TransferCode, p.FromBranchId, p.ToBranchId, " +
+                "p.Status, p.Note, p.CreatedBy, COALESCE(p.SentAt, p.ReceivedAt) AS CreatedAt " +
+                "FROM inventory.StockTransfers p " + whereClause +
+                " ORDER BY COALESCE(p.SentAt, p.ReceivedAt) " + direction + ", p.TransferId " + direction +
                 " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
 
         try (Connection conn = db.getConnection()) {
@@ -219,10 +234,10 @@ public class StockTransferRepository {
      * Lấy chi tiết một phiếu chuyển kho theo ID (kèm danh sách dòng thuốc/lô).
      */
     public Optional<StockTransferDto> findById(long transferId, Integer branchScope) throws SQLException {
-        String sql = "SELECT id, ma_phieu, chi_nhanh_xuat_id, chi_nhanh_nhan_id, " +
-                "trang_thai, ghi_chu, nguoi_tao, ngay_tao " +
-                "FROM PhieuChuyenKho WHERE id = ?" +
-                (branchScope == null ? "" : " AND (chi_nhanh_xuat_id = ? OR chi_nhanh_nhan_id = ?)");
+        String sql = "SELECT TransferId, TransferCode, FromBranchId, ToBranchId, " +
+                "Status, Note, CreatedBy, COALESCE(SentAt, ReceivedAt) AS CreatedAt " +
+                "FROM inventory.StockTransfers WHERE TransferId = ?" +
+                (branchScope == null ? "" : " AND (FromBranchId = ? OR ToBranchId = ?)");
 
         try (Connection conn = db.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -231,15 +246,16 @@ public class StockTransferRepository {
                 ps.setInt(2, branchScope);
                 ps.setInt(3, branchScope);
             }
+            StockTransferDto dto;
             try (ResultSet rs = ps.executeQuery()) {
                 if (!rs.next()) {
                     return Optional.empty();
                 }
-                StockTransferDto dto = mapRowToDto(rs);
-                Map<Long, List<StockTransferItem>> itemsMap = findItemsByTransferIds(conn, List.of(transferId));
-                dto.items = itemsMap.getOrDefault(transferId, Collections.emptyList());
-                return Optional.of(dto);
+                dto = mapRowToDto(rs);
             }
+            Map<Long, List<StockTransferItem>> itemsMap = findItemsByTransferIds(conn, List.of(transferId));
+            dto.items = itemsMap.getOrDefault(transferId, Collections.emptyList());
+            return Optional.of(dto);
         }
     }
 
@@ -248,10 +264,11 @@ public class StockTransferRepository {
      */
     private Map<Long, List<StockTransferItem>> findItemsByTransferIds(Connection conn, List<Long> transferIds) throws SQLException {
         String placeholders = String.join(",", Collections.nCopies(transferIds.size(), "?"));
-        String sql = "SELECT c.id, c.phieu_chuyen_id, c.drug_id, c.lot_id, l.so_lo, c.so_luong " +
-                "FROM ChiTietChuyenKho c " +
-                "LEFT JOIN LoThuoc l ON c.lot_id = l.id " +
-                "WHERE c.phieu_chuyen_id IN (" + placeholders + ")";
+        String sql = "SELECT c.TransferDetailId, c.TransferId, l.DrugId, c.FromLotId, " +
+                "l.LotNumber, c.QuantitySent " +
+                "FROM inventory.StockTransferDetails c " +
+                "JOIN inventory.DrugLots l ON c.FromLotId = l.LotId " +
+                "WHERE c.TransferId IN (" + placeholders + ")";
 
         Map<Long, List<StockTransferItem>> result = new HashMap<>();
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -261,12 +278,12 @@ public class StockTransferRepository {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     StockTransferItem item = new StockTransferItem();
-                    item.setId(rs.getLong("id"));
-                    item.setTransferId(rs.getLong("phieu_chuyen_id"));
-                    item.setDrugId(rs.getInt("drug_id"));
-                    item.setLotId(rs.getInt("lot_id"));
-                    item.setLotNumber(rs.getString("so_lo"));
-                    item.setQuantity(rs.getInt("so_luong"));
+                    item.setId(rs.getLong("TransferDetailId"));
+                    item.setTransferId(rs.getLong("TransferId"));
+                    item.setDrugId(rs.getInt("DrugId"));
+                    item.setLotId(Math.toIntExact(rs.getLong("FromLotId")));
+                    item.setLotNumber(rs.getString("LotNumber"));
+                    item.setQuantity(rs.getBigDecimal("QuantitySent").intValueExact());
 
                     result.computeIfAbsent(item.getTransferId(), k -> new ArrayList<>()).add(item);
                 }
@@ -288,14 +305,14 @@ public class StockTransferRepository {
 
     private StockTransferDto mapRowToDto(ResultSet rs) throws SQLException {
         StockTransferDto dto = new StockTransferDto();
-        dto.id = rs.getLong("id");
-        dto.transferCode = rs.getString("ma_phieu");
-        dto.sourceBranchId = rs.getInt("chi_nhanh_xuat_id");
-        dto.targetBranchId = rs.getInt("chi_nhanh_nhan_id");
-        dto.status = rs.getString("trang_thai");
-        dto.note = rs.getString("ghi_chu");
-        dto.createdBy = rs.getInt("nguoi_tao");
-        Timestamp created = rs.getTimestamp("ngay_tao");
+        dto.id = rs.getLong("TransferId");
+        dto.transferCode = rs.getString("TransferCode");
+        dto.sourceBranchId = rs.getInt("FromBranchId");
+        dto.targetBranchId = rs.getInt("ToBranchId");
+        dto.status = rs.getString("Status");
+        dto.note = rs.getString("Note");
+        dto.createdBy = rs.getInt("CreatedBy");
+        Timestamp created = rs.getTimestamp("CreatedAt");
         dto.createdAt = (created != null) ? created.toLocalDateTime() : null;
         return dto;
     }

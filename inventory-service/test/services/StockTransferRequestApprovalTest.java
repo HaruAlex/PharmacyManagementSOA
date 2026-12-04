@@ -87,12 +87,18 @@ class StockTransferRequestApprovalTest {
         mockResult.generatedTransferCode = "STF-20261204141500";
 
         when(requestRepository.approveAndCreateTransfer(
-                eq(1), eq(9), eq(10L), eq(1), anyString(), eq("Duyệt xuất kho")
+                eq(1), eq(9), eq(10L), eq(1), anyString(), eq("Duyệt xuất kho"),
+                eq(java.util.Map.of(100L, 20))
         )).thenReturn(mockResult);
 
         ApproveStockTransferRequestPayload payload = new ApproveStockTransferRequestPayload();
         payload.sourceBranchId = 1;
         payload.note = "Duyệt xuất kho";
+        ApproveStockTransferRequestPayload.ApprovedItemInput approvedItem =
+                new ApproveStockTransferRequestPayload.ApprovedItemInput();
+        approvedItem.requestItemId = 100L;
+        approvedItem.approvedQuantity = 20;
+        payload.items = List.of(approvedItem);
 
         // Thực thi phương thức duyệt yêu cầu
         ApproveStockTransferRequestResult result = requestService
@@ -110,7 +116,8 @@ class StockTransferRequestApprovalTest {
 
         // Kiểm tra repository được gọi đúng 1 lần với mã phiếu chuyển kho tiền tố STF-
         verify(requestRepository, times(1)).approveAndCreateTransfer(
-                eq(1), eq(9), eq(10L), eq(1), startsWith("STF-"), eq("Duyệt xuất kho")
+                eq(1), eq(9), eq(10L), eq(1), startsWith("STF-"), eq("Duyệt xuất kho"),
+                eq(java.util.Map.of(100L, 20))
         );
     }
 
@@ -132,7 +139,7 @@ class StockTransferRequestApprovalTest {
         assertInstanceOf(IllegalStateException.class, cause);
         assertTrue(cause.getMessage().contains("REQUESTED"));
         verify(requestRepository, never()).approveAndCreateTransfer(
-                anyInt(), anyInt(), anyLong(), any(), anyString(), any()
+                anyInt(), anyInt(), anyLong(), any(), anyString(), any(), anyMap()
         );
     }
 
@@ -193,5 +200,26 @@ class StockTransferRequestApprovalTest {
         Throwable cause = unwrapException(ex);
         assertInstanceOf(IllegalArgumentException.class, cause);
         assertTrue(cause.getMessage().contains("dòng thuốc"));
+    }
+
+    @Test
+    void approveRequestAndCreateTransfer_quantityAboveRequested_isRejected() throws Exception {
+        when(requestRepository.findById(10L)).thenReturn(Optional.of(createSampleRequestedDto()));
+        ApproveStockTransferRequestPayload payload = new ApproveStockTransferRequestPayload();
+        payload.sourceBranchId = 1;
+        ApproveStockTransferRequestPayload.ApprovedItemInput input =
+                new ApproveStockTransferRequestPayload.ApprovedItemInput();
+        input.requestItemId = 100L;
+        input.approvedQuantity = 31;
+        payload.items = List.of(input);
+
+        CompletionException ex = assertThrows(
+                CompletionException.class,
+                () -> requestService.approveRequestAndCreateTransfer(1, 10L, 9, payload)
+                        .toCompletableFuture().join());
+
+        assertInstanceOf(IllegalArgumentException.class, unwrapException(ex));
+        verify(requestRepository, never()).approveAndCreateTransfer(
+                anyInt(), anyInt(), anyLong(), any(), anyString(), any(), anyMap());
     }
 }

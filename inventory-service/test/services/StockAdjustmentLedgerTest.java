@@ -49,11 +49,11 @@ class StockAdjustmentLedgerTest {
     }
 
     @Test
-    void createAdjustmentWithLedger_validReason_returnsAdjustmentAndStockLedger() {
+    void createAdjustmentWithLedger_validReason_doesNotRecordMovementBeforeApproval() {
         // Tồn ban đầu của lô 201 tại chi nhánh 1 là 120; giảm 20 -> tồn dự kiến sau điều chỉnh là 100
         StockAdjustmentCreateRequest req = buildValidRequest("Hao hụt vận chuyển", "Vỡ 20 vỉ khi bốc dỡ", -20);
 
-        StockAdjustmentLedgerResponse result = adjustmentService.createAdjustmentWithLedger(req);
+        StockAdjustmentLedgerResponse result = adjustmentService.createAdjustmentWithLedger(req, 1L, 15L);
 
         assertNotNull(result);
 
@@ -73,45 +73,29 @@ class StockAdjustmentLedgerTest {
         assertEquals(100, adjustment.getItems().get(0).getAfterQuantity());
         assertEquals("Vỡ 20 vỉ khi bốc dỡ", adjustment.getItems().get(0).getReason());
 
-        // 2. Kiểm tra bản ghi lưu vết Stock Ledger
+        // Phiếu đang chờ duyệt chưa làm thay đổi tồn và chưa ghi movement thật.
         List<StockAdjustmentLedgerResponse.StockLedgerRecord> ledgers = result.getLedgerEntries();
         assertNotNull(ledgers);
-        assertEquals(1, ledgers.size());
+        assertTrue(ledgers.isEmpty());
+        assertTrue(repository.getLedgerEntries().isEmpty());
 
-        StockAdjustmentLedgerResponse.StockLedgerRecord ledger = ledgers.get(0);
-        assertNotNull(ledger.getId());
-        assertEquals(adjustment.getId(), ledger.getAdjustmentId());
-        assertEquals(adjustment.getAdjustmentCode(), ledger.getAdjustmentCode());
-        assertEquals(1L, ledger.getBranchId());
-        assertEquals(101L, ledger.getDrugId());
-        assertEquals(201L, ledger.getLotId());
-        assertEquals("LOT-PARACETAMOL-01", ledger.getLotNumber());
-        assertEquals(StockAdjustmentLedgerResponse.StockLedgerRecord.MOVEMENT_TYPE_ADJUSTMENT, ledger.getMovementType());
-        assertEquals(StockAdjustmentLedgerResponse.StockLedgerRecord.REFERENCE_TYPE_ADJUSTMENT, ledger.getReferenceType());
-        assertEquals(-20, ledger.getDeltaQuantity());
-        assertEquals(100, ledger.getBalanceAfter());
-        assertEquals("Vỡ 20 vỉ khi bốc dỡ", ledger.getReason());
-        assertEquals(15L, ledger.getCreatedBy());
-        assertNotNull(ledger.getCreatedAt());
-
-        // Kiểm tra truy vấn ngược lại theo adjustmentId
+        // Truy vấn theo adjustmentId cũng chỉ trả movement đã duyệt.
         List<StockAdjustmentLedgerResponse.StockLedgerRecord> queried =
                 adjustmentService.getLedgerByAdjustmentId(adjustment.getId());
-        assertEquals(1, queried.size());
-        assertEquals(ledger.getId(), queried.get(0).getId());
+        assertTrue(queried.isEmpty());
     }
 
     @Test
     void createAdjustmentWithLedger_missingReason_throwsIllegalArgumentException() {
         StockAdjustmentCreateRequest reqNullReason = buildValidRequest(null, null, 10);
         assertThrows(IllegalArgumentException.class,
-                () -> adjustmentService.createAdjustmentWithLedger(reqNullReason));
+                () -> adjustmentService.createAdjustmentWithLedger(reqNullReason, 1L, 15L));
 
         StockAdjustmentCreateRequest reqBlankReason = buildValidRequest("   ", null, 10);
         assertThrows(IllegalArgumentException.class,
-                () -> adjustmentService.createAdjustmentWithLedger(reqBlankReason));
+                () -> adjustmentService.createAdjustmentWithLedger(reqBlankReason, 1L, 15L));
 
-        // Không có bản ghi lưu vết nào được tạo khi thiếu lý do
+        // Không có movement nào được tạo khi thiếu lý do.
         assertTrue(repository.getLedgerEntries().isEmpty());
     }
 
@@ -120,7 +104,7 @@ class StockAdjustmentLedgerTest {
         StockAdjustmentCreateRequest req = buildValidRequest("Điều chỉnh sai lệch", null, 0);
 
         assertThrows(IllegalArgumentException.class,
-                () -> adjustmentService.createAdjustmentWithLedger(req));
+                () -> adjustmentService.createAdjustmentWithLedger(req, 1L, 15L));
     }
 
     @Test
@@ -129,7 +113,7 @@ class StockAdjustmentLedgerTest {
         StockAdjustmentCreateRequest req = buildValidRequest("Xuất hủy lô hỏng", null, -150);
 
         assertThrows(IllegalArgumentException.class,
-                () -> adjustmentService.createAdjustmentWithLedger(req));
+                () -> adjustmentService.createAdjustmentWithLedger(req, 1L, 15L));
     }
 
     @Test

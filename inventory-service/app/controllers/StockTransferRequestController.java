@@ -2,12 +2,14 @@ package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import models.common.ErrorResponse;
+import models.stockTransfers.ApproveStockTransferRequestPayload;
 import models.stockTransfers.CreateStockTransferRequestPayload;
 import models.stockTransfers.StockTransferRequestItem;
 import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import security.BranchContext.BranchContextException;
 import services.StockTransferRequestService;
 
 import javax.inject.Inject;
@@ -122,6 +124,11 @@ public class StockTransferRequestController extends Controller {
         try {
             return requestService.getRequestById(id)
                     .thenApply(opt -> opt
+                            .filter(dto -> {
+                                int branchId = Math.toIntExact(InventoryBranchSupport.requireWriteBranch(request));
+                                return (dto.requestingBranchId != null && dto.requestingBranchId == branchId)
+                                        || (dto.sourceBranchId != null && dto.sourceBranchId == branchId);
+                            })
                             .<Result>map(dto -> ok(Json.toJson(dto)))
                             .orElseGet(() -> notFound(Json.toJson(new ErrorResponse(
                                     "TRANSFER_REQUEST_NOT_FOUND",
@@ -174,6 +181,56 @@ public class StockTransferRequestController extends Controller {
                             Collections.emptyMap()
                     )))
             );
+        }
+    }
+
+    /**
+     * Duyệt yêu cầu tại chi nhánh nguồn, sinh phiếu IN_TRANSIT và xuất tồn trong một transaction.
+     */
+    public CompletionStage<Result> approveRequest(Http.Request request, long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            int branchId = Math.toIntExact(InventoryBranchSupport.requireWriteBranch(request));
+            int userId = Math.toIntExact(InventoryBranchSupport.actorId(request));
+            JsonNode body = request.body().asJson();
+            ApproveStockTransferRequestPayload payload = new ApproveStockTransferRequestPayload();
+            if (body != null && !body.isNull()) {
+                if (body.hasNonNull("sourceBranchId")) {
+                    payload.sourceBranchId = body.get("sourceBranchId").asInt();
+                }
+                if (body.hasNonNull("note")) {
+                    payload.note = body.get("note").asText();
+                }
+                if (body.has("items") && body.get("items").isArray()) {
+                    payload.items = new ArrayList<>();
+                    for (JsonNode node : body.get("items")) {
+                        ApproveStockTransferRequestPayload.ApprovedItemInput input =
+                                new ApproveStockTransferRequestPayload.ApprovedItemInput();
+                        if (node.hasNonNull("requestItemId")) {
+                            input.requestItemId = node.get("requestItemId").asLong();
+                        }
+                        if (node.hasNonNull("drugId")) {
+                            input.drugId = node.get("drugId").asInt();
+                        }
+                        if (node.hasNonNull("lotId")) {
+                            input.lotId = node.get("lotId").asInt();
+                        }
+                        if (node.hasNonNull("approvedQuantity")) {
+                            input.approvedQuantity = node.get("approvedQuantity").asInt();
+                        }
+                        payload.items.add(input);
+                    }
+                }
+                InventoryBranchSupport.verifyBodyActor(body, "userId", userId);
+            }
+            return requestService.approveRequestAndCreateTransfer(branchId, id, userId, payload)
+                    .thenApply(result -> ok(Json.toJson(result)))
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
+        } catch (IllegalArgumentException e) {
+            return CompletableFuture.completedFuture(badRequest(Json.toJson(new ErrorResponse(
+                    "INVALID_PARAMETER", e.getMessage(), Collections.emptyMap()))));
         }
     }
 
@@ -252,14 +309,11 @@ public class StockTransferRequestController extends Controller {
     }
 
     private int resolveUserId(Http.Request request, Integer bodyUserId) {
-        Optional<String> headerUser = request.header("X-User-Id");
-        if (headerUser.isPresent() && !headerUser.get().isBlank()) {
-            try {
-                return Integer.parseInt(headerUser.get().trim());
-            } catch (NumberFormatException ignored) {
-            }
+        int actorId = Math.toIntExact(InventoryBranchSupport.actorId(request));
+        if (bodyUserId != null && bodyUserId != actorId) {
+            throw new IllegalArgumentException("createdBy must match the authenticated user");
         }
-        return (bodyUserId != null && bodyUserId > 0) ? bodyUserId : 1;
+        return actorId;
     }
 
     private Result handleException(Throwable ex) {

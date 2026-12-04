@@ -39,7 +39,7 @@ public class StockLedgerController extends Controller {
     public CompletionStage<Result> getLedger(
             Http.Request request,
             Integer drugId,
-            Integer lotId,
+            Long lotId,
             String type,
             String from,
             String to,

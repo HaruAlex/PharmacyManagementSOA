@@ -86,6 +86,7 @@ public class StockAdjustmentServiceTest {
         assertEquals(99L, approved.getApprovedBy());
         assertEquals(140, repository.findBranchLotStock(1L, 201L).orElseThrow().currentQuantity);
         assertEquals(1, repository.getLedgerEntries().size());
+        assertEquals(1, service.getLedgerByAdjustmentId(created.getId()).size());
     }
 
     /**

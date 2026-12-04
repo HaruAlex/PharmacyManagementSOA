@@ -94,6 +94,22 @@ public class StockAdjustmentController extends Controller {
         }
     }
 
+    public Result getLedgerById(Http.Request request, Long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            Optional<StockAdjustment> found = adjustmentService.getAdjustmentById(
+                    id, InventoryBranchSupport.readScope(request));
+            if (found.isEmpty()) {
+                return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu điều chỉnh #" + id);
+            }
+            return ok(Json.toJson(adjustmentService.getLedgerByAdjustmentId(id)));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
+        } catch (IllegalArgumentException ex) {
+            return errorResult(BAD_REQUEST, "INVALID_PARAMETER", ex.getMessage());
+        }
+    }
+
     public Result approve(Long id, Http.Request request) {
         try {
             InventoryBranchSupport.context(request).requireRole("WH", "AD");

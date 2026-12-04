@@ -12,12 +12,12 @@ public class StockLedgerDto {
     public Long id;
     public Integer branchId;
     public Integer drugId;
-    public Integer lotId;
+    public Long lotId;
     public String lotNumber;          
     public LocalDate expiryDate;      
     public String movementType;       
-    public Integer quantityChange;   
-    public Integer balanceAfter;     
+    public BigDecimal quantityChange;
+    public BigDecimal balanceAfter;
     public BigDecimal unitCost;       
     public String referenceType;      
     public Long referenceId;         

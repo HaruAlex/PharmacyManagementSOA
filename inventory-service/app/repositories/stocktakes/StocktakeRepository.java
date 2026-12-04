@@ -8,9 +8,9 @@ import java.util.Optional;
 
 /**
  * Hợp đồng lưu trữ cho BE-33: Kiểm kê kho (Stocktakes).
- * Gắn @ImplementedBy để Guice tự resolve sang InMemoryStocktakeRepository mà không cần tạo Module riêng.
+ * Gắn SQL repository để API dùng schema inventory thay vì bộ nhớ tạm.
  */
-@ImplementedBy(InMemoryStocktakeRepository.class)
+@ImplementedBy(SqlStocktakeRepository.class)
 public interface StocktakeRepository {
 
     /**
@@ -58,4 +58,25 @@ public interface StocktakeRepository {
             int balanceAfter,
             Long userId,
             String note);
+
+    /**
+     * Chốt tồn kho và phiếu kiểm kê nguyên tử khi repository hỗ trợ transaction.
+     */
+    default Stocktake completeAtomically(Stocktake stocktake, Long userId) {
+        for (models.stocktakes.StocktakeItem item : stocktake.getItems()) {
+            int delta = item.getCountedQuantity() - item.getSystemQuantity();
+            if (delta == 0) {
+                continue;
+            }
+            int balanceAfter = adjustBranchLotStock(
+                    stocktake.getBranchId(), item.getDrugId(), item.getLotId(), item.getCountedQuantity());
+            String note = item.getReason() != null && !item.getReason().isBlank()
+                    ? item.getReason()
+                    : "Điều chỉnh kiểm kê phiếu " + stocktake.getStocktakeCode();
+            recordStocktakeLedger(
+                    stocktake.getBranchId(), item.getDrugId(), item.getLotId(),
+                    stocktake.getId(), delta, balanceAfter, userId, note);
+        }
+        return save(stocktake);
+    }
 }

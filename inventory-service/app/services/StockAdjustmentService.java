@@ -6,7 +6,6 @@ import models.adjustments.StockAdjustmentCreateRequest;
 import models.adjustments.StockAdjustmentItem;
 import models.adjustments.StockAdjustmentItemRequest;
 import models.adjustments.StockAdjustmentLedgerResponse;
-import repositories.adjustments.InMemoryStockAdjustmentRepository;
 import repositories.adjustments.StockAdjustmentRepository;
 
 import javax.inject.Inject;
@@ -17,6 +16,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * Nghiệp vụ điều chỉnh tồn kho (BE-34):
@@ -35,7 +36,7 @@ public class StockAdjustmentService {
     }
 
     public StockAdjustmentService() {
-        this(new InMemoryStockAdjustmentRepository());
+        this(new repositories.adjustments.InMemoryStockAdjustmentRepository());
     }
 
     public StockAdjustment createAdjustment(
@@ -62,9 +63,13 @@ public class StockAdjustmentService {
         adjustment.setCreatedAt(now);
 
         List<StockAdjustmentItem> resultItems = new ArrayList<>();
+        Set<Long> lotIds = new HashSet<>();
         for (StockAdjustmentItemRequest itemReq : req.getItems()) {
             if (itemReq.getLotId() == null) {
                 throw new IllegalArgumentException("lotId không được để trống");
+            }
+            if (!lotIds.add(itemReq.getLotId())) {
+                throw new IllegalArgumentException("Không được lặp lotId trong cùng phiếu điều chỉnh");
             }
             if (itemReq.getAdjustmentQuantity() == 0) {
                 throw new IllegalArgumentException("adjustmentQuantity phải khác 0 cho lô #" + itemReq.getLotId());
@@ -74,17 +79,25 @@ public class StockAdjustmentService {
                     .findBranchLotStock(branchId, itemReq.getLotId())
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Không tìm thấy tồn kho lô #" + itemReq.getLotId() + " tại chi nhánh #" + branchId));
+            if (itemReq.getDrugId() != null && !itemReq.getDrugId().equals(stock.drugId)) {
+                throw new IllegalArgumentException("drugId không khớp với lô #" + itemReq.getLotId());
+            }
 
             int beforeQty = stock.currentQuantity;
             int delta = itemReq.getAdjustmentQuantity();
-            int afterQty = beforeQty + delta;
+            int afterQty;
+            try {
+                afterQty = Math.addExact(beforeQty, delta);
+            } catch (ArithmeticException overflow) {
+                throw new IllegalArgumentException("Số lượng sau điều chỉnh vượt giới hạn", overflow);
+            }
             if (afterQty < 0) {
                 throw new IllegalArgumentException(
                         "Tồn kho sau điều chỉnh không được âm (lô #" + itemReq.getLotId() + ": " + beforeQty + " + " + delta + " = " + afterQty + ")");
             }
 
             StockAdjustmentItem item = new StockAdjustmentItem();
-            item.setDrugId(itemReq.getDrugId() != null ? itemReq.getDrugId() : stock.drugId);
+            item.setDrugId(stock.drugId);
             item.setLotId(itemReq.getLotId());
             item.setLotNumber(itemReq.getLotNumber() != null ? itemReq.getLotNumber() : stock.lotNumber);
             item.setBeforeQuantity(beforeQty);
@@ -117,36 +130,10 @@ public class StockAdjustmentService {
             throw new IllegalStateException("Chỉ có thể duyệt phiếu đang ở trạng thái " + StockAdjustment.STATUS_PENDING);
         }
 
-        Instant now = Instant.now();
         for (StockAdjustmentItem item : adjustment.getItems()) {
-            StockAdjustmentRepository.BranchLotStock stock = repository
-                    .findBranchLotStock(adjustment.getBranchId(), item.getLotId())
-                    .orElseThrow(() -> new IllegalStateException("Không tìm thấy tồn kho lô #" + item.getLotId()));
-
-            int newQty = stock.currentQuantity + item.getAdjustmentQuantity();
-            if (newQty < 0) {
-                throw new IllegalStateException("Không đủ tồn kho để áp dụng điều chỉnh cho lô #" + item.getLotId());
-            }
-
-            item.setBeforeQuantity(stock.currentQuantity);
-            item.setAfterQuantity(newQty);
-            item.setUpdatedAt(now);
-
-            repository.updateBranchLotQuantity(adjustment.getBranchId(), item.getLotId(), newQty);
-            repository.recordAdjustmentLedger(
-                    adjustment.getId(),
-                    adjustment.getBranchId(),
-                    item.getDrugId(),
-                    item.getLotId(),
-                    item.getAdjustmentQuantity(),
-                    item.getReason()
-            );
+            item.setUpdatedAt(Instant.now());
         }
-
-        adjustment.setStatus(StockAdjustment.STATUS_APPROVED);
-        adjustment.setApprovedBy(actorId);
-        adjustment.setApprovedAt(now);
-        return repository.save(adjustment);
+        return repository.approveAtomically(adjustment, actorId);
     }
 
     public StockAdjustment cancelAdjustment(
@@ -169,7 +156,8 @@ public class StockAdjustmentService {
      * [BE-73] Tạo phiếu điều chỉnh tồn có lý do (bắt buộc reason) và trả về kết quả bàn giao
      * gồm Adjustment record (adjustment) + danh sách bản ghi lưu vết Stock Ledger (ledgerEntries).
      */
-    public StockAdjustmentLedgerResponse createAdjustmentWithLedger(StockAdjustmentCreateRequest req) {
+    public StockAdjustmentLedgerResponse createAdjustmentWithLedger(
+            StockAdjustmentCreateRequest req, Long branchId, Long actorId) {
         if (req == null) {
             throw new IllegalArgumentException("Payload điều chỉnh tồn không được để trống");
         }
@@ -178,47 +166,10 @@ public class StockAdjustmentService {
         }
 
         // Tạo phiếu điều chỉnh theo logic chuẩn
-        StockAdjustment savedAdjustment = createAdjustment(req);
+        StockAdjustment savedAdjustment = createAdjustment(req, branchId, actorId);
 
-        String effectiveReason = req.getReason().trim();
-        List<StockAdjustmentLedgerResponse.StockLedgerRecord> ledgerList = new ArrayList<>();
-
-        // Sinh bản ghi lưu vết Stock Ledger cho từng dòng điều chỉnh
-        for (StockAdjustmentItem item : savedAdjustment.getItems()) {
-            String lineReason = (item.getReason() != null && !item.getReason().isBlank())
-                    ? item.getReason().trim()
-                    : effectiveReason;
-
-            // Ghi nhận biến động vào sổ cái
-            repository.recordAdjustmentLedger(
-                    savedAdjustment.getId(),
-                    savedAdjustment.getBranchId(),
-                    item.getDrugId(),
-                    item.getLotId(),
-                    item.getAdjustmentQuantity(),
-                    lineReason
-            );
-
-            StockAdjustmentLedgerResponse.StockLedgerRecord record =
-                    new StockAdjustmentLedgerResponse.StockLedgerRecord();
-            record.setAdjustmentId(savedAdjustment.getId());
-            record.setAdjustmentCode(savedAdjustment.getAdjustmentCode());
-            record.setBranchId(savedAdjustment.getBranchId());
-            record.setDrugId(item.getDrugId());
-            record.setLotId(item.getLotId());
-            record.setLotNumber(item.getLotNumber());
-            record.setMovementType(StockAdjustmentLedgerResponse.StockLedgerRecord.MOVEMENT_TYPE_ADJUSTMENT);
-            record.setReferenceType(StockAdjustmentLedgerResponse.StockLedgerRecord.REFERENCE_TYPE_ADJUSTMENT);
-            record.setDeltaQuantity(item.getAdjustmentQuantity());
-            record.setBalanceAfter(item.getAfterQuantity());
-            record.setReason(lineReason);
-            record.setCreatedBy(savedAdjustment.getCreatedBy());
-            record.setCreatedAt(savedAdjustment.getCreatedAt());
-
-            ledgerList.add(repository.saveLedgerRecord(record));
-        }
-
-        return new StockAdjustmentLedgerResponse(savedAdjustment, ledgerList);
+        return new StockAdjustmentLedgerResponse(
+                savedAdjustment, repository.findLedgerByAdjustmentId(savedAdjustment.getId()));
     }
 
     /**

@@ -175,23 +175,8 @@ public class StockDisposalService {
         disposal.setDetails(preparedDetails);
 
         // ============ PHASE 6: Lưu disposal + cập nhật tồn kho ============
-        Disposal savedDisposal = disposalRepository.saveDisposal(disposal);
+        Disposal savedDisposal = disposalRepository.saveDisposalAtomically(disposal);
         List<DisposalDetail> savedDetails = disposalRepository.findDetailsByDisposalId(savedDisposal.getId());
-
-        // Cập nhật tồn kho cho mỗi lô (dùng afterQty tính từ snapshot)
-        for (DisposalCreateRequest.DisposalDetailRequest reqLine : request.getDetails()) {
-            LotStockSnapshot snapshot = snapshots.get(reqLine.getLotId());
-            int beforeQty = snapshot.currentQuantity;
-            int totalForThisLot = totalDisposedByLot.get(reqLine.getLotId());
-            int afterQty = beforeQty - totalForThisLot;
-
-            disposalRepository.updateLotStock(
-                    request.getBranchId(),
-                    snapshot.drugId,
-                    reqLine.getLotId(),
-                    afterQty
-            );
-        }
 
         return new DisposalResult(savedDisposal, savedDetails);
     }

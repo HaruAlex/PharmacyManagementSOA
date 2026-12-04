@@ -27,6 +27,8 @@ public class StockLedgerService {
 
     // Danh sách loại biến động kho hợp lệ
     public static final Set<String> VALID_MOVEMENT_TYPES = Set.of(
+            "PURCHASE_IN", "SALE_OUT", "SALE_RETURN", "SUPPLIER_RETURN", "TRANSFER_OUT",
+            "TRANSFER_IN", "STOCKTAKE", "DISPOSAL", "ADJUSTMENT",
             "NHAP", "BAN", "TRA_KH", "TRA_NCC", "HUY", "CHUYEN_XUAT", "CHUYEN_NHAN", "DIEU_CHINH"
     );
 
@@ -57,7 +59,7 @@ public class StockLedgerService {
             String note,
             int userId
     ) throws SQLException {
-        if (!VALID_MOVEMENT_TYPES.contains(movementType)) {
+        if (movementType == null || !VALID_MOVEMENT_TYPES.contains(movementType.trim().toUpperCase())) {
             throw new IllegalArgumentException("Loại biến động kho không hợp lệ: " + movementType);
         }
         if (quantityChange == 0) {
@@ -70,8 +72,8 @@ public class StockLedgerService {
         StockLedger ledger = new StockLedger();
         ledger.setBranchId(branchId);
         ledger.setDrugId(drugId);
-        ledger.setLotId(lotId);
-        ledger.setMovementType(movementType);
+        ledger.setLotId((long) lotId);
+        ledger.setMovementType(normalizeMovementType(movementType));
         ledger.setQuantityChange(quantityChange);
         ledger.setBalanceAfter(balanceAfter);
         ledger.setUnitCost(unitCost);
@@ -85,13 +87,27 @@ public class StockLedgerService {
         return ledgerRepository.insert(conn, ledger);
     }
 
+    private String normalizeMovementType(String movementType) {
+        switch (movementType.trim().toUpperCase()) {
+            case "NHAP": return "PURCHASE_IN";
+            case "BAN": return "SALE_OUT";
+            case "TRA_KH": return "SALE_RETURN";
+            case "TRA_NCC": return "SUPPLIER_RETURN";
+            case "HUY": return "DISPOSAL";
+            case "CHUYEN_XUAT": return "TRANSFER_OUT";
+            case "CHUYEN_NHAN": return "TRANSFER_IN";
+            case "DIEU_CHINH": return "ADJUSTMENT";
+            default: return movementType.trim().toUpperCase();
+        }
+    }
+
     /**
      * Kiểm tra tham số bộ lọc, thứ tự sắp xếp và truy vấn thẻ kho bất đồng bộ.
      */
     public CompletionStage<PagedResponse> getStockLedger(
             Integer branchId,
             Integer drugId,
-            Integer lotId,
+            Long lotId,
             String type,
             String fromStr,
             String toStr,
@@ -115,7 +131,9 @@ public class StockLedgerService {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 return ledgerRepository.findLedger(
-                        branchId, drugId, lotId, type, fromDate, toDate, page, size, sortOrder
+                        branchId, drugId, lotId,
+                        type == null || type.isBlank() ? type : normalizeMovementType(type),
+                        fromDate, toDate, page, size, sortOrder
                 );
             } catch (SQLException e) {
                 throw new RuntimeException("Lỗi truy vấn cơ sở dữ liệu thẻ kho", e);

@@ -17,9 +17,11 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -57,14 +59,21 @@ public class StocktakeService {
         // Nếu client truyền danh sách lô cần kiểm kê thì đối chiếu tồn hệ thống từng lô;
         // nếu không truyền thì tự lấy toàn bộ lô đang có tại chi nhánh.
         if (request.getItems() != null && !request.getItems().isEmpty()) {
+            Set<Long> selectedLots = new HashSet<>();
             for (StocktakeItemCountRequest reqItem : request.getItems()) {
                 if (reqItem.getLotId() == null) {
                     throw new IllegalArgumentException("lotId trong danh sách kiểm kê không được để trống");
+                }
+                if (!selectedLots.add(reqItem.getLotId())) {
+                    throw new IllegalArgumentException("Không được lặp lotId trong cùng phiếu kiểm kê");
                 }
                 BranchLotSnapshot snapshot = stocktakeRepository
                         .findBranchLotSnapshot(branchId, reqItem.getLotId())
                         .orElseThrow(() -> new IllegalArgumentException(
                                 "Không tìm thấy lô " + reqItem.getLotId() + " tại chi nhánh " + branchId));
+                if (reqItem.getDrugId() != null && !reqItem.getDrugId().equals(snapshot.drugId)) {
+                    throw new IllegalArgumentException("drugId không khớp với lô " + reqItem.getLotId());
+                }
 
                 StocktakeItem item = new StocktakeItem();
                 item.setDrugId(reqItem.getDrugId() != null ? reqItem.getDrugId() : snapshot.drugId);
@@ -135,11 +144,15 @@ public class StocktakeService {
             itemByLotId.put(item.getLotId(), item);
         }
 
+        Set<Long> processedLotIds = new HashSet<>();
         for (StocktakeItemCountRequest req : countRequests) {
             if (req.getLotId() == null || req.getCountedQuantity() == null) {
                 throw new IllegalArgumentException("Mỗi dòng cập nhật cần có lotId và countedQuantity");
             }
             validateNonNegative(req.getCountedQuantity(), "countedQuantity");
+            if (!processedLotIds.add(req.getLotId())) {
+                throw new IllegalArgumentException("Không được lặp lotId trong cùng payload kiểm kê");
+            }
 
             StocktakeItem targetItem = itemByLotId.get(req.getLotId());
             if (targetItem == null) {
@@ -184,39 +197,15 @@ public class StocktakeService {
             stocktake.setNote(request.getNote());
         }
 
-        // Điều chỉnh tồn kho và ghi thẻ kho cho từng dòng có chênh lệch
         for (StocktakeItem item : stocktake.getItems()) {
-            int discrepancy = item.getCountedQuantity() - item.getSystemQuantity();
-            item.setDiscrepancy(discrepancy);
-
-            if (discrepancy != 0) {
-                int newBalance = stocktakeRepository.adjustBranchLotStock(
-                        stocktake.getBranchId(),
-                        item.getDrugId(),
-                        item.getLotId(),
-                        item.getCountedQuantity());
-
-                String ledgerNote = (item.getReason() != null && !item.getReason().isBlank())
-                        ? item.getReason()
-                        : ("Điều chỉnh kiểm kê phiếu " + stocktake.getStocktakeCode());
-
-                stocktakeRepository.recordStocktakeLedger(
-                        stocktake.getBranchId(),
-                        item.getDrugId(),
-                        item.getLotId(),
-                        stocktake.getId(),
-                        discrepancy,
-                        newBalance,
-                        completedBy,
-                        ledgerNote);
-            }
+            item.setDiscrepancy(item.getCountedQuantity() - item.getSystemQuantity());
         }
 
         stocktake.setStatus(Stocktake.STATUS_COMPLETED);
         stocktake.setCompletedBy(completedBy);
         stocktake.setCompletedAt(Instant.now());
 
-        return stocktakeRepository.save(stocktake);
+        return stocktakeRepository.completeAtomically(stocktake, completedBy);
     }
 
     private void ensureInProgress(Stocktake stocktake) {
@@ -249,6 +238,9 @@ public class StocktakeService {
         ensureInProgress(stocktake);
 
         List<StocktakeItem> items = stocktake.getItems() != null ? stocktake.getItems() : List.of();
+        if (items.isEmpty()) {
+            throw new IllegalStateException("Phiếu kiểm kê không có dòng dữ liệu nào để hoàn tất");
+        }
         List<StocktakeComparisonResponse.StocktakeComparisonItem> comparisonLines = new ArrayList<>();
 
         int matchedCount = 0;
@@ -274,28 +266,6 @@ public class StocktakeService {
 
             item.setCountedQuantity(actQty);
             item.setDiscrepancy(diff);
-
-            if (diff != 0) {
-                int newBalance = stocktakeRepository.adjustBranchLotStock(
-                        stocktake.getBranchId(),
-                        item.getDrugId(),
-                        item.getLotId(),
-                        actQty);
-
-                String ledgerNote = (item.getReason() != null && !item.getReason().isBlank())
-                        ? item.getReason()
-                        : ("Điều chỉnh kiểm kê phiếu " + stocktake.getStocktakeCode());
-
-                stocktakeRepository.recordStocktakeLedger(
-                        stocktake.getBranchId(),
-                        item.getDrugId(),
-                        item.getLotId(),
-                        stocktake.getId(),
-                        diff,
-                        newBalance,
-                        completedBy,
-                        ledgerNote);
-            }
 
             StocktakeComparisonResponse.StocktakeComparisonItem line = new StocktakeComparisonResponse.StocktakeComparisonItem();
             line.setItemId(item.getId());
@@ -326,7 +296,7 @@ public class StocktakeService {
         stocktake.setStatus(Stocktake.STATUS_COMPLETED);
         stocktake.setCompletedBy(completedBy);
         stocktake.setCompletedAt(Instant.now());
-        Stocktake saved = stocktakeRepository.save(stocktake);
+        Stocktake saved = stocktakeRepository.completeAtomically(stocktake, completedBy);
 
         StocktakeComparisonResponse response = new StocktakeComparisonResponse();
         response.setStocktakeId(saved.getId());

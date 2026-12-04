@@ -4,17 +4,17 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Thực thể ánh xạ bảng BienDongKho (Thẻ kho / Stock Ledger) trong SQL Server.
+ * Thực thể ánh xạ bảng inventory.StockLedger trong SQL Server.
  * Lưu vết biến động tồn kho theo chi nhánh, thuốc và từng lô cụ thể.
  */
 public class StockLedger {
     private Long id;
     private Integer branchId;          // Mã chi nhánh phát sinh biến động
     private Integer drugId;            // Mã thuốc
-    private Integer lotId;             // Mã lô thuốc (LoThuoc)
-    private String movementType;       // Loại biến động: NHAP, BAN, TRA_KH, TRA_NCC, HUY, CHUYEN_XUAT, CHUYEN_NHAN, DIEU_CHINH
-    private Integer quantityChange;    // Số lượng thay đổi theo đơn vị cơ sở (+ tăng, - giảm)
-    private Integer balanceAfter;      // Tồn của lô tại chi nhánh ngay sau biến động
+    private Long lotId;                // Mã lô thuốc trong inventory.DrugLots
+    private String movementType;       // Loại biến động theo inventory.StockLedger.TransactionType
+    private BigDecimal quantityChange; // Số lượng thay đổi theo đơn vị cơ sở (+ tăng, - giảm)
+    private BigDecimal balanceAfter;   // Tồn sau biến động, tính khi truy vấn ledger
     private BigDecimal unitCost;       // Giá vốn tại thời điểm giao dịch (nếu có)
     private String referenceType;      // Loại chứng từ tham chiếu: INVOICE, RECEIPT, TRANSFER, STOCKTAKE, DISPOSAL...
     private Long referenceId;          // ID bản ghi chứng từ gốc
@@ -34,17 +34,24 @@ public class StockLedger {
     public Integer getDrugId() { return drugId; }
     public void setDrugId(Integer drugId) { this.drugId = drugId; }
 
-    public Integer getLotId() { return lotId; }
-    public void setLotId(Integer lotId) { this.lotId = lotId; }
+    public Long getLotId() { return lotId; }
+    public void setLotId(Long lotId) { this.lotId = lotId; }
+    public void setLotId(Integer lotId) { this.lotId = lotId == null ? null : lotId.longValue(); }
 
     public String getMovementType() { return movementType; }
     public void setMovementType(String movementType) { this.movementType = movementType; }
 
-    public Integer getQuantityChange() { return quantityChange; }
-    public void setQuantityChange(Integer quantityChange) { this.quantityChange = quantityChange; }
+    public BigDecimal getQuantityChange() { return quantityChange; }
+    public void setQuantityChange(BigDecimal quantityChange) { this.quantityChange = quantityChange; }
+    public void setQuantityChange(Integer quantityChange) {
+        this.quantityChange = quantityChange == null ? null : BigDecimal.valueOf(quantityChange);
+    }
 
-    public Integer getBalanceAfter() { return balanceAfter; }
-    public void setBalanceAfter(Integer balanceAfter) { this.balanceAfter = balanceAfter; }
+    public BigDecimal getBalanceAfter() { return balanceAfter; }
+    public void setBalanceAfter(BigDecimal balanceAfter) { this.balanceAfter = balanceAfter; }
+    public void setBalanceAfter(Integer balanceAfter) {
+        this.balanceAfter = balanceAfter == null ? null : BigDecimal.valueOf(balanceAfter);
+    }
 
     public BigDecimal getUnitCost() { return unitCost; }
     public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
