@@ -1,12 +1,14 @@
 package services;
 
 import models.stockByLot.StockLot;
+import models.stockByLot.BranchDrugStock;
 import repositories.InventoryRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Tầng nghiệp vụ xử lý tra cứu tồn kho theo từng lô thuốc (Stock By Lot - BE-28).
@@ -42,5 +44,10 @@ public class InventoryService {
         return lots.stream()
                 .map(StockLot::getQuantity)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    /** Trả số lượng tồn tổng hợp của chi nhánh, không để lộ thông tin từng lô. */
+    public Optional<BranchDrugStock> getBranchDrugStock(long branchId, long drugId) {
+        return inventoryRepository.findBranchDrugStock(branchId, drugId);
     }
 }

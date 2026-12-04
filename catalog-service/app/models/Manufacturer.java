@@ -1,6 +1,6 @@
 package models;
 
-/** Manufacturer fields present in the shared catalog schema. */
+/** Các trường nhà sản xuất trong schema Catalog dùng chung. */
 public class Manufacturer {
     private Long id;
     private String name;

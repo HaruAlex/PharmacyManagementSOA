@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-    <!-- Catalog Service Logback Configuration (Đợt 3) -->
+    <!-- Cấu hình Logback của Catalog Service (đợt 3). -->
     <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
         <file>logs/catalog-service.log</file>
         <encoder>

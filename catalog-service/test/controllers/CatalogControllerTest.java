@@ -3,13 +3,17 @@ package controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
+import integration.audit.AuditLogClient;
 import models.Branch;
 import models.Drug;
 import models.DrugGroup;
 import models.Manufacturer;
 import models.Unit;
-import integration.audit.AuditLogClient;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.Test;
+import play.libs.Files.TemporaryFile;
+import play.libs.Files.TemporaryFileCreator;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -20,7 +24,10 @@ import repositories.DrugRepository;
 import repositories.ManufacturerRepository;
 import repositories.UnitRepository;
 
+import java.io.ByteArrayOutputStream;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 
@@ -38,7 +45,7 @@ import static play.test.Helpers.PUT;
 import static play.test.Helpers.contentAsString;
 import static play.test.Helpers.route;
 
-/** Route-level tests for HTTP status codes, JSON contracts, and endpoint wiring. */
+/** Kiểm thử ánh xạ tuyến đường tới mã HTTP, cấu trúc JSON và điểm cuối API. */
 public class CatalogControllerTest extends CatalogTestSupport {
     private static final String JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long";
 
@@ -270,6 +277,185 @@ public class CatalogControllerTest extends CatalogTestSupport {
         assertEquals(BAD_REQUEST, result.status());
     }
 
+    @Test
+    public void priceHistoryUsesBranchOverrideOnlyAfterItsEffectiveDate() {
+        long branchId = createBranch("PRC1", "Pricing branch");
+        long[] drug = createDrugForPricing("PRC1");
+        LocalDate today = LocalDate.now();
+        LocalDate globalFrom = today.minusDays(10);
+        LocalDate branchFrom = today.plusDays(2);
+
+        Result defaultPrice = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/prices")
+                .bodyJson(Json.parse("{\"drugId\":" + drug[0] + ",\"unitId\":" + drug[1]
+                        + ",\"salePrice\":12.50,\"effectiveFrom\":\"" + globalFrom + "\"}")));
+        assertEquals(OK, defaultPrice.status());
+
+        Result branchPrice = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/prices")
+                .bodyJson(Json.parse("{\"branchId\":" + branchId + ",\"drugId\":" + drug[0]
+                        + ",\"unitId\":" + drug[1] + ",\"salePrice\":15.75,"
+                        + "\"effectiveFrom\":\"" + branchFrom + "\"}")));
+        assertEquals(OK, branchPrice.status());
+
+        Result beforeOverride = route(app, authenticatedRequest()
+                .method(GET)
+                .uri("/api/v1/catalog/prices?drugId=" + drug[0] + "&branchId=" + branchId
+                        + "&effectiveOn=" + today));
+        JsonNode beforeItem = basePrice(responseJson(beforeOverride));
+        assertEquals(OK, beforeOverride.status());
+        assertEquals(12.50, beforeItem.get("effectivePrice").asDouble(), 0.001);
+        assertEquals("CHAIN", beforeItem.get("priceSource").asText());
+
+        Result afterOverride = route(app, authenticatedRequest()
+                .method(GET)
+                .uri("/api/v1/catalog/prices?drugId=" + drug[0] + "&branchId=" + branchId
+                        + "&effectiveOn=" + branchFrom));
+        JsonNode afterItem = basePrice(responseJson(afterOverride));
+        assertEquals(OK, afterOverride.status());
+        assertEquals(15.75, afterItem.get("effectivePrice").asDouble(), 0.001);
+        assertEquals(12.50, afterItem.get("defaultPrice").asDouble(), 0.001);
+        assertEquals("BRANCH", afterItem.get("priceSource").asText());
+    }
+
+    @Test
+    public void minimumStockCanBeSetPerBranchAndRejectsNegativeValues() {
+        long branchId = createBranch("MIN1", "Minimum stock branch");
+        long[] drug = createDrugForPricing("MIN1");
+
+        Result saved = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/min-stock")
+                .bodyJson(Json.parse("{\"branchId\":" + branchId + ",\"drugId\":" + drug[0]
+                        + ",\"minimumStock\":25.00}")));
+        assertEquals(OK, saved.status());
+        assertEquals(25.00, responseJson(saved).get("minimumStock").asDouble(), 0.001);
+
+        Result listed = route(app, authenticatedRequest()
+                .method(GET)
+                .uri("/api/v1/catalog/min-stock?branchId=" + branchId));
+        assertEquals(OK, listed.status());
+        assertEquals(1, responseJson(listed).get("items").size());
+        assertEquals(drug[0], responseJson(listed).get("items").get(0).get("drugId").asLong());
+
+        Result invalid = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/min-stock")
+                .bodyJson(Json.parse("{\"branchId\":" + branchId + ",\"drugId\":" + drug[0]
+                        + ",\"minimumStock\":-1}")));
+        assertEquals(BAD_REQUEST, invalid.status());
+    }
+
+    @Test
+    public void systemConfigMergesBranchOverridesOverChainDefaults() {
+        long branchId = createBranch("CFG1", "Config branch");
+
+        Result global = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/config")
+                .bodyJson(Json.parse("{\"settings\":{\"expiryWarningDays\":30,\"taxRate\":5.00,"
+                        + "\"printTemplate\":\"receipt-v1\","
+                        + "\"documentPrefixes\":{\"invoice\":\"HD\"}}}")));
+        assertEquals(OK, global.status());
+
+        Result branch = route(app, authenticatedRequest()
+                .method("PUT")
+                .uri("/api/v1/catalog/config")
+                .bodyJson(Json.parse("{\"branchId\":" + branchId
+                        + ",\"settings\":{\"expiryWarningDays\":14}}")));
+        assertEquals(OK, branch.status());
+        assertEquals(14, responseJson(branch).get("effective").get("expiryWarningDays").asInt());
+
+        Result fetched = route(app, authenticatedRequest()
+                .method(GET)
+                .uri("/api/v1/catalog/config?branchId=" + branchId));
+        JsonNode body = responseJson(fetched);
+        assertEquals(OK, fetched.status());
+        assertEquals(30, body.get("global").get("expiryWarningDays").asInt());
+        assertEquals(14, body.get("branch").get("expiryWarningDays").asInt());
+        assertEquals(5.00, body.get("effective").get("taxRate").asDouble(), 0.001);
+        assertEquals("HD", body.get("effective").get("documentPrefixes").get("invoice").asText());
+    }
+
+    @Test
+    public void drugWorkbookRoutesRequireAdminAndExportXlsx() {
+        Result denied = route(app, authenticatedRequest("WH", List.of(1), null)
+                .method(GET)
+                .uri("/api/v1/catalog/drugs/export"));
+        assertEquals(play.mvc.Http.Status.FORBIDDEN, denied.status());
+
+        Result exported = route(app, authenticatedRequest()
+                .method(GET)
+                .uri("/api/v1/catalog/drugs/export"));
+        assertEquals(OK, exported.status());
+        assertEquals("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                exported.contentType().orElse(null));
+
+        Result missingFile = route(app, authenticatedRequest()
+                .method(POST)
+                .uri("/api/v1/catalog/drugs/import")
+                .bodyJson(Json.newObject()));
+        assertEquals(BAD_REQUEST, missingFile.status());
+    }
+
+    @Test
+    public void drugWorkbookImportReadsPlayTemporaryFileUpload() throws Exception {
+        DrugGroup group = new DrugGroup();
+        group.setCode("G-UPLOAD");
+        group.setName("Upload group");
+        long groupId = app.injector().instanceOf(DrugGroupRepository.class).create(group).getId();
+        Manufacturer manufacturer = new Manufacturer();
+        manufacturer.setName("Upload manufacturer");
+        long manufacturerId = app.injector().instanceOf(ManufacturerRepository.class)
+                .create(manufacturer).getId();
+        Unit unit = new Unit();
+        unit.setCode("UPL");
+        unit.setName("Upload unit");
+        long unitId = app.injector().instanceOf(UnitRepository.class).create(unit).getId();
+
+        byte[] workbookBytes;
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            Row header = workbook.createSheet("Drugs").createRow(0);
+            header.createCell(0).setCellValue("code");
+            header.createCell(1).setCellValue("name");
+            header.createCell(2).setCellValue("groupId");
+            header.createCell(3).setCellValue("manufacturerId");
+            header.createCell(4).setCellValue("primaryUnitId");
+            Row drug = workbook.getSheetAt(0).createRow(1);
+            drug.createCell(0).setCellValue("D-UPLOAD");
+            drug.createCell(1).setCellValue("Uploaded medicine");
+            drug.createCell(2).setCellValue(groupId);
+            drug.createCell(3).setCellValue(manufacturerId);
+            drug.createCell(4).setCellValue(unitId);
+            workbook.write(output);
+            workbookBytes = output.toByteArray();
+        }
+
+        TemporaryFileCreator temporaryFileCreator = play.libs.Files.singletonTemporaryFileCreator();
+        TemporaryFile temporaryFile = temporaryFileCreator.create("catalog-upload-", ".xlsx");
+        try {
+            java.nio.file.Files.write(temporaryFile.path(), workbookBytes);
+            Http.MultipartFormData.FilePart<TemporaryFile> upload = new Http.MultipartFormData.FilePart<>(
+                    "file",
+                    "catalog-import.xlsx",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    temporaryFile);
+            Result result = route(app, authenticatedRequest()
+                    .method(POST)
+                    .uri("/api/v1/catalog/drugs/import")
+                    .bodyMultipart(Collections.emptyMap(), List.of(upload)));
+
+            assertEquals(OK, result.status());
+            assertEquals(1, responseJson(result).get("importedCount").asInt());
+            assertTrue(app.injector().instanceOf(DrugRepository.class).findByCode("D-UPLOAD").isPresent());
+        } finally {
+            temporaryFileCreator.delete(temporaryFile);
+        }
+    }
+
     private JsonNode responseJson(Result result) {
         return Json.parse(contentAsString(result));
     }
@@ -303,5 +489,40 @@ public class CatalogControllerTest extends CatalogTestSupport {
         branch.setName(name);
         branch.setType("STORE");
         return app.injector().instanceOf(BranchRepository.class).create(branch).getId();
+    }
+
+    private long[] createDrugForPricing(String suffix) {
+        DrugGroup group = new DrugGroup();
+        group.setCode("G-" + suffix);
+        group.setName("Pricing group " + suffix);
+        long groupId = app.injector().instanceOf(DrugGroupRepository.class).create(group).getId();
+
+        Manufacturer manufacturer = new Manufacturer();
+        manufacturer.setName("Pricing manufacturer " + suffix);
+        long manufacturerId = app.injector().instanceOf(ManufacturerRepository.class)
+                .create(manufacturer).getId();
+
+        Unit base = new Unit();
+        base.setCode("BASE" + suffix);
+        base.setName("Base unit " + suffix);
+        long baseUnitId = app.injector().instanceOf(UnitRepository.class).create(base).getId();
+
+        Drug drug = new Drug();
+        drug.setCode("D-" + suffix);
+        drug.setName("Pricing drug " + suffix);
+        drug.setGroupId(groupId);
+        drug.setManufacturerId(manufacturerId);
+        drug.setPrimaryUnitId(baseUnitId);
+        drug.setDrugType("OTC");
+        drug.setStatus("ACTIVE");
+        long drugId = app.injector().instanceOf(DrugRepository.class).create(drug).getId();
+        return new long[] {drugId, baseUnitId};
+    }
+
+    private JsonNode basePrice(JsonNode response) {
+        for (JsonNode item : response.get("items")) {
+            if (item.get("baseUnit").asBoolean()) return item;
+        }
+        throw new AssertionError("The base unit price row was not returned");
     }
 }

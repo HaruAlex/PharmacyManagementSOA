@@ -13,7 +13,7 @@ import java.util.List;
 
 import static org.junit.Assert.*;
 
-/** Integration-style repository tests against the shared Catalog table shape. */
+/** Kiểm thử repository trên H2 với cấu trúc bảng Catalog dùng chung. */
 public class CatalogRepositoryTest extends CatalogTestSupport {
 
     @Test

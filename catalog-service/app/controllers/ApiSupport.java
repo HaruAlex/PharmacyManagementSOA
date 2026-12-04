@@ -6,10 +6,12 @@ import play.libs.Json;
 
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
- * Shared request validation and response helpers for Catalog endpoints.
- * Validation failures are returned as 400 responses by the calling controller.
+ * Các hàm dùng chung để kiểm tra yêu cầu và tạo phản hồi cho Catalog.
+ * Controller gọi sẽ trả HTTP 400 khi dữ liệu đầu vào không hợp lệ.
  */
 final class ApiSupport {
     private ApiSupport() {
@@ -70,6 +72,39 @@ final class ApiSupport {
             return LocalDate.parse(value);
         } catch (DateTimeParseException e) {
             throw new IllegalArgumentException(field + " must use YYYY-MM-DD format");
+        }
+    }
+
+    /** Đọc tham số truy vấn không bắt buộc và từ chối ID không phải số nguyên dương. */
+    static Long optionalPositiveQueryLong(String value, String field) {
+        if (value == null || value.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            long parsed = Long.parseLong(value.trim());
+            if (parsed < 1) {
+                throw new IllegalArgumentException(field + " must be a positive integer");
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(field + " must be a positive integer");
+        }
+    }
+
+    /** Kiểm tra số thập phân không âm, số chữ số sau dấu phẩy và độ chính xác của cơ sở dữ liệu. */
+    static BigDecimal requiredNonNegativeDecimal(JsonNode body, String field, int scale) {
+        JsonNode value = body == null ? null : body.get(field);
+        if (value == null || !value.isNumber() || value.decimalValue().signum() < 0) {
+            throw new IllegalArgumentException(field + " must be a non-negative number");
+        }
+        try {
+            BigDecimal normalized = value.decimalValue().setScale(scale, RoundingMode.UNNECESSARY);
+            if (normalized.precision() > 18) {
+                throw new IllegalArgumentException(field + " exceeds the supported precision");
+            }
+            return normalized;
+        } catch (ArithmeticException e) {
+            throw new IllegalArgumentException(field + " supports at most " + scale + " decimal places");
         }
     }
 

@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for drug groups and their parent-child hierarchy. */
+/** Truy cập dữ liệu nhóm thuốc và cấu trúc phân cấp cha-con bằng JDBC. */
 @Singleton
 public class DrugGroupRepository extends CatalogRepositorySupport {
     @Inject

@@ -13,7 +13,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
-/** REST CRUD endpoints and name/phone lookup for customers. */
+/** Các API REST CRUD và tra cứu khách hàng theo tên hoặc số điện thoại. */
 public class CustomerController extends CatalogControllerSupport {
     private final CustomerRepository repository;
 

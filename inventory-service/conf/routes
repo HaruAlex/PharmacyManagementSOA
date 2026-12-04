@@ -26,6 +26,8 @@ GET     /assets/*file               controllers.Assets.versioned(path="/public",
 GET     /api/inventory/lots                 controllers.InventoryController.getStockByLots(request: Request, keyword: String ?= null)
 GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getStockByMedicineId(request: Request, medicineId: String)
 
+# BE-61: aggregate drug availability at a selected branch
+GET     /api/v1/inventory/branches/:branchId/stock   controllers.InventoryController.getBranchDrugStock(request: Request, branchId: Long, drugId: Long)
 
 
 # Đường dẫn quản lý lô thuốc (BE-29)

@@ -1,19 +1,19 @@
-# Routes
-# This file defines all application routes (Higher priority routes first)
+# Các tuyến đường
+# Tệp này khai báo các tuyến đường của ứng dụng (tuyến ưu tiên cao đặt trước).
 # ~~~~
 
 # ============================================================================
-# HEALTH CHECK ENDPOINTS
+# CÁC API KIỂM TRA TÌNH TRẠNG HOẠT ĐỘNG
 # ============================================================================
-# Dùng cho Consul health check và monitoring
+# Dùng để Consul kiểm tra tình trạng dịch vụ và theo dõi hoạt động.
 GET     /health                             controllers.HealthController.health()
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
 
 # ============================================================================
-# CATALOG SERVICE ENDPOINTS
+# CÁC API CỦA CATALOG SERVICE
 # ============================================================================
 
-# Branch CRUD and lifecycle
+# Chi nhánh: CRUD và quản lý trạng thái
 GET     /api/v1/catalog/branches                         controllers.BranchController.list(request: Request)
 GET     /api/v1/catalog/branches/transfer-targets        controllers.BranchController.transferTargets(request: Request)
 GET     /api/v1/catalog/branches/:id                     controllers.BranchController.get(request: Request, id: Long)
@@ -21,16 +21,26 @@ POST    /api/v1/catalog/branches                         controllers.BranchContr
 PUT     /api/v1/catalog/branches/:id                     controllers.BranchController.update(id: Long, request: Request)
 PATCH   /api/v1/catalog/branches/:id/status              controllers.BranchController.changeStatus(id: Long, request: Request)
 
-# Drug CRUD and search. Keep the barcode route before the numeric-ID route.
+# Cấu hình Catalog toàn chuỗi và theo chi nhánh
+GET     /api/v1/catalog/prices                           controllers.DrugPriceController.list(request: Request)
+PUT     /api/v1/catalog/prices                           controllers.DrugPriceController.set(request: Request)
+GET     /api/v1/catalog/min-stock                        controllers.MinimumStockController.list(request: Request)
+PUT     /api/v1/catalog/min-stock                        controllers.MinimumStockController.set(request: Request)
+GET     /api/v1/catalog/config                            controllers.SystemConfigController.get(request: Request)
+PUT     /api/v1/catalog/config                            controllers.SystemConfigController.put(request: Request)
+
+# Thuốc: CRUD và tìm kiếm. Đặt tuyến mã vạch trước tuyến có ID dạng số.
 GET     /api/v1/catalog/drugs                            controllers.DrugController.search(request: Request)
 GET     /api/v1/catalog/drugs/by-barcode/:code           controllers.DrugController.getByBarcode(code: String)
+GET     /api/v1/catalog/drugs/export                     controllers.DrugExcelController.download(request: Request)
+POST    /api/v1/catalog/drugs/import                     controllers.DrugExcelController.importWorkbook(request: Request)
 GET     /api/v1/catalog/drugs/:id                        controllers.DrugController.get(id: Long)
 POST    /api/v1/catalog/drugs                            controllers.DrugController.create(request: Request)
 PUT     /api/v1/catalog/drugs/:id                        controllers.DrugController.update(id: Long, request: Request)
 PUT     /api/v1/catalog/drugs/:id/units                   controllers.DrugController.setUnits(id: Long, request: Request)
 DELETE  /api/v1/catalog/drugs/:id                        controllers.DrugController.discontinue(id: Long, request: Request)
 
-# Drug groups
+# Nhóm thuốc
 GET     /api/v1/catalog/drug-groups                      controllers.DrugGroupController.list()
 GET     /api/v1/catalog/drug-groups/roots                controllers.DrugGroupController.roots()
 GET     /api/v1/catalog/drug-groups/:id/children         controllers.DrugGroupController.children(id: Long)
@@ -39,36 +49,36 @@ POST    /api/v1/catalog/drug-groups                      controllers.DrugGroupCo
 PUT     /api/v1/catalog/drug-groups/:id                  controllers.DrugGroupController.update(id: Long, request: Request)
 DELETE  /api/v1/catalog/drug-groups/:id                  controllers.DrugGroupController.delete(id: Long)
 
-# Manufacturers
+# Nhà sản xuất
 GET     /api/v1/catalog/manufacturers                    controllers.ManufacturerController.list()
 GET     /api/v1/catalog/manufacturers/:id                controllers.ManufacturerController.get(id: Long)
 POST    /api/v1/catalog/manufacturers                    controllers.ManufacturerController.create(request: Request)
 PUT     /api/v1/catalog/manufacturers/:id                controllers.ManufacturerController.update(id: Long, request: Request)
 DELETE  /api/v1/catalog/manufacturers/:id                controllers.ManufacturerController.delete(id: Long)
 
-# Units
+# Đơn vị tính
 GET     /api/v1/catalog/units                            controllers.UnitController.list()
 GET     /api/v1/catalog/units/:id                        controllers.UnitController.get(id: Long)
 POST    /api/v1/catalog/units                            controllers.UnitController.create(request: Request)
 PUT     /api/v1/catalog/units/:id                        controllers.UnitController.update(id: Long, request: Request)
 DELETE  /api/v1/catalog/units/:id                        controllers.UnitController.delete(id: Long)
 
-# Suppliers
+# Nhà cung cấp
 GET     /api/v1/catalog/suppliers                        controllers.SupplierController.list(request: Request)
 GET     /api/v1/catalog/suppliers/:id                    controllers.SupplierController.get(id: Long)
 POST    /api/v1/catalog/suppliers                        controllers.SupplierController.create(request: Request)
 PUT     /api/v1/catalog/suppliers/:id                    controllers.SupplierController.update(id: Long, request: Request)
 DELETE  /api/v1/catalog/suppliers/:id                    controllers.SupplierController.delete(id: Long)
 
-# Customers
+# Khách hàng
 GET     /api/v1/catalog/customers                        controllers.CustomerController.search(request: Request)
 GET     /api/v1/catalog/customers/:id                    controllers.CustomerController.get(id: Long)
 POST    /api/v1/catalog/customers                        controllers.CustomerController.create(request: Request)
 PUT     /api/v1/catalog/customers/:id                    controllers.CustomerController.update(id: Long, request: Request)
 DELETE  /api/v1/catalog/customers/:id                    controllers.CustomerController.delete(id: Long)
 
-# An example controller showing a sample home page
+# Controller mẫu hiển thị trang chủ.
 GET     /                           controllers.HomeController.index()
 
-# Map static resources from the /public folder to the /assets URL path
+# Ánh xạ tài nguyên tĩnh từ thư mục /public sang đường dẫn URL /assets.
 GET     /assets/*file               controllers.Assets.versioned(path="/public", file: Asset)

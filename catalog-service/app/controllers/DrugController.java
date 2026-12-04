@@ -30,7 +30,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
 
-/** REST CRUD and search endpoints for drugs. */
+/** Các API REST CRUD và tìm kiếm thuốc. */
 public class DrugController extends CatalogControllerSupport {
     private final DrugRepository repository;
     private final DrugGroupRepository groupRepository;

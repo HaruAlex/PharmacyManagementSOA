@@ -7,7 +7,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 
-/** Common JDBC helpers used by Catalog repositories. */
+/** Các hàm JDBC dùng chung cho repository của Catalog. */
 abstract class CatalogRepositorySupport {
     protected final Database db;
 

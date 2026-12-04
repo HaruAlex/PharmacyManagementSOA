@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for suppliers in the shared Catalog schema. */
+/** Truy cập dữ liệu nhà cung cấp bằng JDBC trong schema Catalog dùng chung. */
 @Singleton
 public class SupplierRepository extends CatalogRepositorySupport {
     @Inject
