@@ -55,6 +55,12 @@ Các đường dẫn công khai qua Gateway dùng prefix `/api/sales`; service n
 
 Trong phiên làm việc này, service đã khởi động nhưng không thể xác minh API cần DB end-to-end vì chưa có `DATABASE_URL`.
 
+## BE-98 và BE-105 đã bổ sung sau
+
+- BE-98: Report Service cung cấp `GET /api/v1/reports/drug-sales?from=YYYY-MM-DD&to=YYYY-MM-DD&branchId=&sort=fast|slow&limit=` để thống kê thuốc bán chạy/bán chậm.
+- BE-105: Report Service cung cấp `GET /api/v1/reports/prescription-journal?from=YYYY-MM-DD&to=YYYY-MM-DD&branchId=&limit=` để theo dõi đơn thuốc và số lượng thuốc kê đơn/kiểm soát đã bán.
+- Hai endpoint có thể truy cập qua API Gateway bằng `/api/reports/drug-sales` và `/api/reports/prescription-journal`.
+
 ## Phạm vi được xác nhận
 
 - Không thêm `BranchId` vào `sales.Prescriptions` và không tạo migration chi nhánh cho Prescription, theo lựa chọn của người dùng.

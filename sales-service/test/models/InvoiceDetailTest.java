@@ -14,6 +14,7 @@ import java.math.BigDecimal;
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
+// BE-85: UnitTest xac nhan gia ban va thanh tien duoc luu/tinh tai thoi diem giao dich.
 public class InvoiceDetailTest {
     
     /**
@@ -127,6 +128,7 @@ public class InvoiceDetailTest {
      * TC006: Set unitPrice
      * Verify: unitPrice được set đúng
      */
+    // BE-85: UnitPrice phai giu gia ban tai thoi diem dong hoa don duoc tao/sua.
     @Test
     public void testSetUnitPrice() {
         // Arrange & Act
