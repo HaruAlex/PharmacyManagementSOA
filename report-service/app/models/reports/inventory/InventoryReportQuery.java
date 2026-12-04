@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.inventory;
 
 import java.time.Instant;
 

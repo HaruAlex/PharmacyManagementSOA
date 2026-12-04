@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.expiry;
 
 import java.math.BigDecimal;
 

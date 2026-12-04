@@ -5,8 +5,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import javax.inject.Singleton;
-import models.reports.StockLedgerEntry;
-import models.reports.StockMovementType;
+import models.reports.inventory.StockLedgerEntry;
+import models.reports.inventory.StockMovementType;
 
 /**
  * Dữ liệu mẫu trong bộ nhớ phục vụ kiểm thử nhanh và chạy unit test.

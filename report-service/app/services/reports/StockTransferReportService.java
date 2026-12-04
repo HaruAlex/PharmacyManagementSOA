@@ -9,12 +9,12 @@ import java.util.List;
 import java.util.Locale;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import models.reports.StockTransferRecord;
-import models.reports.StockTransferReportItem;
-import models.reports.StockTransferReportQuery;
-import models.reports.StockTransferReportResponse;
-import models.reports.StockTransferReportSummary;
-import models.reports.TransferReportStatus;
+import models.reports.transfer.StockTransferRecord;
+import models.reports.transfer.StockTransferReportItem;
+import models.reports.transfer.StockTransferReportQuery;
+import models.reports.transfer.StockTransferReportResponse;
+import models.reports.transfer.StockTransferReportSummary;
+import models.reports.transfer.TransferReportStatus;
 import repositories.reports.StockTransferReportRepository;
 
 /**

@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import javax.inject.Singleton;
-import models.reports.StockTransferRecord;
+import models.reports.transfer.StockTransferRecord;
 
 /**
  * Du lieu mau trong bo nho gom du 3 nhom trang thai:

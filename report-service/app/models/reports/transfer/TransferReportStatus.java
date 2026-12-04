@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.transfer;
 
 /**
  * Trang thai phieu chuyen kho trong bao cao BE-103:

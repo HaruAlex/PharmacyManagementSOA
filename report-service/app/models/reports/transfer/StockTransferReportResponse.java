@@ -1,27 +1,27 @@
-package models.reports;
+package models.reports.transfer;
 
 import java.time.Instant;
 import java.util.List;
 
 /**
- * Dữ liệu trả về cho API báo cáo tồn kho theo kỳ (BE-99).
+ * Payload phan hoi cho API bao cao chuyen kho (BE-103).
  */
-public class InventoryReportResponse {
-    private final String reportCode = "INV-PERIOD-REPORT";
+public class StockTransferReportResponse {
+    private final String reportCode = "STOCK-TRANSFER-REPORT";
     private final Integer branchId;
     private final Instant fromDate;
     private final Instant toDate;
     private final Instant generatedAt;
-    private final InventoryReportSummary summary;
-    private final List<InventoryReportItem> items;
+    private final StockTransferReportSummary summary;
+    private final List<StockTransferReportItem> items;
 
-    public InventoryReportResponse(
+    public StockTransferReportResponse(
             Integer branchId,
             Instant fromDate,
             Instant toDate,
             Instant generatedAt,
-            InventoryReportSummary summary,
-            List<InventoryReportItem> items
+            StockTransferReportSummary summary,
+            List<StockTransferReportItem> items
     ) {
         this.branchId = branchId;
         this.fromDate = fromDate;
@@ -36,6 +36,6 @@ public class InventoryReportResponse {
     public Instant getFromDate() { return fromDate; }
     public Instant getToDate() { return toDate; }
     public Instant getGeneratedAt() { return generatedAt; }
-    public InventoryReportSummary getSummary() { return summary; }
-    public List<InventoryReportItem> getItems() { return items; }
+    public StockTransferReportSummary getSummary() { return summary; }
+    public List<StockTransferReportItem> getItems() { return items; }
 }

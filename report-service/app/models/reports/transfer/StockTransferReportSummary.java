@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.transfer;
 
 import java.math.BigDecimal;
 

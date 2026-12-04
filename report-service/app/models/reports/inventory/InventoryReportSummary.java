@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.inventory;
 
 /**
  * Tổng hợp số lượng Tồn đầu kỳ, Nhập, Xuất, Tồn cuối kỳ toàn báo cáo.

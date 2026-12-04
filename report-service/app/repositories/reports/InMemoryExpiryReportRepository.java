@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import javax.inject.Singleton;
-import models.reports.DrugBatchStock;
+import models.reports.expiry.DrugBatchStock;
 
 /**
  * Nguon du lieu mau trong bo nho (seed theo moc ngay 2026-12-04) de kiem thu logic BE-102.

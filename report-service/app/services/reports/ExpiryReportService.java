@@ -12,12 +12,12 @@ import java.util.List;
 import java.util.Locale;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import models.reports.DrugBatchStock;
-import models.reports.ExpiryReportItem;
-import models.reports.ExpiryReportQuery;
-import models.reports.ExpiryReportResponse;
-import models.reports.ExpiryReportSummary;
-import models.reports.ExpiryStatus;
+import models.reports.expiry.DrugBatchStock;
+import models.reports.expiry.ExpiryReportItem;
+import models.reports.expiry.ExpiryReportQuery;
+import models.reports.expiry.ExpiryReportResponse;
+import models.reports.expiry.ExpiryReportSummary;
+import models.reports.expiry.ExpiryStatus;
 import repositories.reports.ExpiryReportRepository;
 
 /**

@@ -1,14 +1,9 @@
-package models.reports;
-
-import java.math.BigDecimal;
-import java.time.LocalDate;
+package models.reports.inventory;
 
 /**
- * Dai dien thong tin ton kho theo tung lo thuoc (batch/lot) de kiem tra het han / can date
- * va tinh gia tri ton that theo don gia von (unitCost).
+ * Kết quả báo cáo từng thuốc/lô: Tồn đầu kỳ, Nhập, Xuất, Tồn cuối kỳ.
  */
-public class DrugBatchStock {
-    private final String batchId;
+public class InventoryReportItem {
     private final Integer branchId;
     private final String branchName;
     private final Long drugId;
@@ -16,12 +11,12 @@ public class DrugBatchStock {
     private final String drugName;
     private final String unit;
     private final String lotNumber;
-    private final LocalDate expiryDate;
-    private final long quantity;
-    private final BigDecimal unitCost;
+    private final long openingStock;
+    private final long inboundStock;
+    private final long outboundStock;
+    private final long closingStock;
 
-    public DrugBatchStock(
-            String batchId,
+    public InventoryReportItem(
             Integer branchId,
             String branchName,
             Long drugId,
@@ -29,11 +24,11 @@ public class DrugBatchStock {
             String drugName,
             String unit,
             String lotNumber,
-            LocalDate expiryDate,
-            long quantity,
-            BigDecimal unitCost
+            long openingStock,
+            long inboundStock,
+            long outboundStock,
+            long closingStock
     ) {
-        this.batchId = batchId;
         this.branchId = branchId;
         this.branchName = branchName;
         this.drugId = drugId;
@@ -41,12 +36,12 @@ public class DrugBatchStock {
         this.drugName = drugName;
         this.unit = unit;
         this.lotNumber = lotNumber;
-        this.expiryDate = expiryDate;
-        this.quantity = quantity;
-        this.unitCost = unitCost;
+        this.openingStock = openingStock;
+        this.inboundStock = inboundStock;
+        this.outboundStock = outboundStock;
+        this.closingStock = closingStock;
     }
 
-    public String getBatchId() { return batchId; }
     public Integer getBranchId() { return branchId; }
     public String getBranchName() { return branchName; }
     public Long getDrugId() { return drugId; }
@@ -54,7 +49,8 @@ public class DrugBatchStock {
     public String getDrugName() { return drugName; }
     public String getUnit() { return unit; }
     public String getLotNumber() { return lotNumber; }
-    public LocalDate getExpiryDate() { return expiryDate; }
-    public long getQuantity() { return quantity; }
-    public BigDecimal getUnitCost() { return unitCost; }
+    public long getOpeningStock() { return openingStock; }
+    public long getInboundStock() { return inboundStock; }
+    public long getOutboundStock() { return outboundStock; }
+    public long getClosingStock() { return closingStock; }
 }

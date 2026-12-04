@@ -5,9 +5,9 @@ import static org.junit.Assert.assertNotNull;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import models.reports.StockTransferReportQuery;
-import models.reports.StockTransferReportResponse;
-import models.reports.TransferReportStatus;
+import models.reports.transfer.StockTransferReportQuery;
+import models.reports.transfer.StockTransferReportResponse;
+import models.reports.transfer.TransferReportStatus;
 import org.junit.Before;
 import org.junit.Test;
 import repositories.reports.InMemoryStockTransferReportRepository;

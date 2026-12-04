@@ -6,10 +6,10 @@ import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import models.reports.ExpiryReportItem;
-import models.reports.ExpiryReportQuery;
-import models.reports.ExpiryReportResponse;
-import models.reports.ExpiryStatus;
+import models.reports.expiry.ExpiryReportItem;
+import models.reports.expiry.ExpiryReportQuery;
+import models.reports.expiry.ExpiryReportResponse;
+import models.reports.expiry.ExpiryStatus;
 import org.junit.Before;
 import org.junit.Test;
 import repositories.reports.InMemoryExpiryReportRepository;

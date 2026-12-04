@@ -1,7 +1,7 @@
 package repositories.reports;
 
 import java.util.List;
-import models.reports.DrugBatchStock;
+import models.reports.expiry.DrugBatchStock;
 
 /**
  * Giao dien lay danh sach lo thuoc ton kho de danh gia het han / can date.

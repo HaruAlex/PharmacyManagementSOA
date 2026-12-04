@@ -5,9 +5,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
 import java.time.Instant;
-import models.reports.InventoryReportItem;
-import models.reports.InventoryReportQuery;
-import models.reports.InventoryReportResponse;
+import models.reports.inventory.InventoryReportItem;
+import models.reports.inventory.InventoryReportQuery;
+import models.reports.inventory.InventoryReportResponse;
 import org.junit.Before;
 import org.junit.Test;
 import repositories.reports.InMemoryInventoryReportRepository;

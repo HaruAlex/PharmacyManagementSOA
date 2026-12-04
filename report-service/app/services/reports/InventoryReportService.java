@@ -9,11 +9,11 @@ import java.util.Locale;
 import java.util.Map;
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import models.reports.InventoryReportItem;
-import models.reports.InventoryReportQuery;
-import models.reports.InventoryReportResponse;
-import models.reports.InventoryReportSummary;
-import models.reports.StockLedgerEntry;
+import models.reports.inventory.InventoryReportItem;
+import models.reports.inventory.InventoryReportQuery;
+import models.reports.inventory.InventoryReportResponse;
+import models.reports.inventory.InventoryReportSummary;
+import models.reports.inventory.StockLedgerEntry;
 import repositories.reports.InventoryReportRepository;
 
 /**

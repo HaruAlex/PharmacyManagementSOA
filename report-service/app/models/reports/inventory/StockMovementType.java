@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.inventory;
 
 /**
  * Loại biến động tồn kho phục vụ tính Tồn đầu kỳ, Nhập, Xuất và Tồn cuối kỳ (BE-99).

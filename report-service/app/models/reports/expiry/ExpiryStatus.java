@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.expiry;
 
 /**
  * Trang thai han su dung cua lo thuoc trong bao cao BE-102:

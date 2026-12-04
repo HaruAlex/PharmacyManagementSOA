@@ -1,4 +1,4 @@
-package models.reports;
+package models.reports.expiry;
 
 import java.time.Instant;
 import java.time.LocalDate;
