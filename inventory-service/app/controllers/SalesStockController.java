@@ -3,6 +3,7 @@ package controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import models.OutOfStockException;
 import models.SalesStockAllocation;
 import models.SalesStockLine;
 import play.libs.Json;
@@ -58,7 +59,8 @@ public class SalesStockController extends Controller {
                 lines.add(line);
             }
 
-            List<SalesStockAllocation> allocations = service.deductInvoice(branchId, invoiceId, lines);
+            List<SalesStockAllocation> allocations = service.deductInvoice(
+                    branchId, invoiceId, (long) context.userId(), lines);
             ObjectNode response = Json.newObject();
             response.put("success", true);
             response.put("invoiceId", invoiceId);
@@ -76,11 +78,14 @@ public class SalesStockController extends Controller {
             return InventoryBranchSupport.error(httpRequest, e);
         } catch (IllegalArgumentException e) {
             return badRequest(error(e.getMessage()));
+        } catch (OutOfStockException e) {
+            ObjectNode response = error("OUT_OF_STOCK", e.getMessage());
+            ObjectNode details = response.putObject("details");
+            details.put("drugId", e.getDrugId());
+            details.put("available", e.getAvailable());
+            return status(409, response);
         } catch (IllegalStateException e) {
-            if (e.getMessage() != null && e.getMessage().startsWith("Insufficient eligible stock")) {
-                return status(409, error(e.getMessage()));
-            }
-            return status(409, error(e.getMessage()));
+            return status(409, error("INVENTORY_CONFLICT", e.getMessage()));
         } catch (RuntimeException e) {
             return internalServerError(error("Inventory transaction failed"));
         }
@@ -96,7 +101,7 @@ public class SalesStockController extends Controller {
             context.requireRole("SP", "AD");
             Long branchId = (long) context.requireBranchForWrite();
             InventoryBranchSupport.verifyBodyBranch(request, branchId);
-            service.restoreInvoice(branchId, invoiceId);
+            service.restoreInvoice(branchId, invoiceId, (long) context.userId());
             ObjectNode response = Json.newObject();
             response.put("success", true);
             response.put("invoiceId", invoiceId);
@@ -121,10 +126,15 @@ public class SalesStockController extends Controller {
         return value.longValue();
     }
 
-    private ObjectNode error(String message) {
+    private ObjectNode error(String code, String message) {
         ObjectNode response = Json.newObject();
         response.put("success", false);
-        response.put("error", message);
+        response.put("code", code);
+        response.put("message", message == null ? "Inventory request failed" : message);
         return response;
+    }
+
+    private ObjectNode error(String message) {
+        return error("INVENTORY_ERROR", message);
     }
 }

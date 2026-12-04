@@ -57,6 +57,7 @@ $env:SEED_ADMIN_PASSWORD = "<mat-khau-admin-demo-local>"
 $env:SEED_WAREHOUSE_PASSWORD = "<mat-khau-warehouse-demo-local>"
 $env:SEED_PHARMACIST_PASSWORD = "<mat-khau-pharmacist-demo-local>"
 $env:AUDIT_SERVICE_TOKEN = "<secret-rieng-it-nhat-32-byte>"
+$env:SALES_INVENTORY_SERVICE_TOKEN = "<secret-rieng-it-nhat-32-byte>"
 ```
 
 `scripts/run-local.ps1` từ chối khởi động nếu thiếu JWT secret (tối thiểu 32
@@ -73,6 +74,13 @@ byte UTF-8 và không được dùng lại JWT/application secret. Launcher khô
 buộc biến này để vẫn cho phép kiểm thử request thiếu secret; Auth từ chối ghi
 audit nếu secret server chưa cấu hình. Client nghiệp vụ gửi secret này cùng
 JWT gốc. Không ghi giá trị thật vào repo hoặc log.
+
+BE-86 dùng thêm `SALES_INVENTORY_SERVICE_TOKEN` làm bearer credential riêng cho
+Sales gọi trực tiếp các endpoint nội bộ Inventory qua Consul; đặt cùng một secret
+ngẫu nhiên trong môi trường chạy của cả hai service. Không dùng JWT nhân viên cho
+worker đối soát, không đưa token vào request từ Gateway, và không ghi token vào log.
+Các bước cài migration, cấu hình retry và kiểm tra BE-86 nằm trong
+[docs/BE86_DOI_SOAT_TON_KHO.md](BE86_DOI_SOAT_TON_KHO.md).
 
 Có thể tạo secret ngẫu nhiên ngay trong PowerShell mà không in nó ra:
 

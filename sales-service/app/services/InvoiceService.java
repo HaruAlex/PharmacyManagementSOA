@@ -150,8 +150,10 @@ public class InvoiceService {
 
         if (inv.getStatus() == InvoiceStatus.COMPLETED) {
             try {
-                if (!inventoryClient.restoreStockByInvoiceId(
-                        inv.getBranchId(), invoiceId, originalRequest)) {
+                String requestId = originalRequest == null
+                        ? "" : security.SalesBranchSupport.requestId(originalRequest);
+                if (!inventoryClient.restoreStockByInvoiceIdInternal(
+                        inv.getBranchId(), invoiceId, inv.getUserId(), requestId)) {
                     throw new RuntimeException("Inventory Service did not confirm stock restoration");
                 }
             } catch (Exception e) {
@@ -174,15 +176,25 @@ public class InvoiceService {
             Invoice.PaymentMethod paymentMethod) throws Exception {
         Invoice invoice = invoiceRepository.findById(invoiceId, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId));
-        if (invoice.getStatus() == InvoiceStatus.CANCELLED
-                || invoice.getStatus() == InvoiceStatus.COMPLETED) {
-            throw new IllegalArgumentException("Hóa đơn không ở trạng thái có thể trừ tồn kho");
+        if (invoice.getStatus() == InvoiceStatus.COMPLETED) {
+            com.fasterxml.jackson.databind.node.ObjectNode replay = play.libs.Json.newObject();
+            replay.put("success", true);
+            replay.put("invoiceId", invoiceId);
+            replay.put("replayed", true);
+            return replay;
+        }
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED) {
+            throw new IllegalArgumentException("Hóa đơn đã bị hủy");
+        }
+
+        if (invoice.getStatus() == InvoiceStatus.PROCESSING
+                && "RESTORE".equals(invoice.getInventoryOperation())) {
+            throw new InventoryPendingException(invoiceId,
+                    new IllegalStateException("Stock restoration is pending; do not retry invoice payment"));
         }
 
         List<InvoiceDetail> details = invoiceDetailRepository.findByInvoiceId(invoiceId);
-        if (details.isEmpty()) {
-            throw new IllegalArgumentException("Hóa đơn chưa có chi tiết thuốc");
-        }
+        if (details.isEmpty()) throw new IllegalArgumentException("Hóa đơn chưa có chi tiết thuốc");
         validateInvoiceDetails(invoiceId, details);
         validatePrescriptionRequirements(invoice, details, originalRequest);
 
@@ -193,34 +205,155 @@ public class InvoiceService {
             if (current.getStatus() != InvoiceStatus.PROCESSING) {
                 throw new IllegalArgumentException("Hóa đơn không thể bắt đầu xử lý tồn kho");
             }
+            invoice = current;
         }
 
+        String requestId = security.SalesBranchSupport.requestId(originalRequest);
+        if (!invoiceRepository.markInventoryAttempt(invoiceId)) {
+            throw new InventoryPendingException(invoiceId,
+                    new IllegalStateException("Invoice processing is already in progress"));
+        }
         try {
-            JsonNode response = inventoryClient.deductInvoiceStock(
-                    invoiceId, invoice.getBranchId(), details, originalRequest);
+            JsonNode response = inventoryClient.deductInvoiceStockInternal(
+                    invoiceId, invoice.getBranchId(), invoice.getUserId(), details, requestId);
             JsonNode success = response.get("success");
             if (success == null || !success.isBoolean() || !success.booleanValue()) {
                 throw new IllegalStateException("Inventory Service returned an invalid deduction response");
             }
-
-            List<InvoiceDetailLot> allocations = parseAllocations(response, invoiceId, details);
-            invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, allocations);
-            if (!invoiceRepository.completeProcessing(invoiceId, branchScope, paymentMethod)) {
-                Invoice current = invoiceRepository.findById(invoiceId, branchScope)
-                        .orElseThrow(() -> new IllegalStateException("Invoice disappeared during processing"));
-                if (current.getStatus() != InvoiceStatus.COMPLETED) {
-                    throw new IllegalStateException("Could not mark invoice as completed after stock deduction");
+            try {
+                List<InvoiceDetailLot> allocations = parseAllocations(response, invoiceId, details);
+                invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, allocations);
+                if (!invoiceRepository.completeProcessing(invoiceId, branchScope, paymentMethod)) {
+                    Invoice current = invoiceRepository.findById(invoiceId, branchScope)
+                            .orElseThrow(() -> new IllegalStateException("Invoice disappeared during processing"));
+                    if (current.getStatus() != InvoiceStatus.COMPLETED) {
+                        throw new IllegalStateException("Could not mark invoice as completed after stock deduction");
+                    }
                 }
+                return response;
+            } catch (Exception finalizationFailure) {
+                compensateFailedFinalization(invoice, branchScope, requestId, finalizationFailure);
+                throw new InvoiceCompletionCancelledException(invoiceId, finalizationFailure);
             }
-            return response;
         } catch (InventoryClientException e) {
-            if (e.getStatusCode() == 409 && isInsufficientStock(e.getResponseBody())) {
-                invoiceRepository.returnToDraft(invoiceId, branchScope);
+            if (isOutOfStock(e) || isDeterministicInventoryRejection(e)) {
+                if (!invoiceRepository.cancel(invoiceId, InvoiceStatus.PROCESSING, branchScope)) {
+                    invoiceRepository.markInventoryError(invoiceId, e.getMessage());
+                    throw new InventoryPendingException(invoiceId, e);
+                }
+            } else {
+                invoiceRepository.markInventoryError(invoiceId, e.getMessage());
+                play.Logger.warn("[BE-86] requestId=" + requestId + " invoiceId=" + invoiceId
+                        + " Inventory outcome is uncertain; invoice remains PROCESSING", e);
             }
             throw e;
+        } catch (InventoryPendingException e) {
+            throw e;
+        } catch (InvoiceCompletionCancelledException e) {
+            throw e;
         } catch (Exception e) {
-            throw new RuntimeException("Invoice stock deduction could not be completed; retry while status is PROCESSING", e);
+            invoiceRepository.markInventoryError(invoiceId, e.getMessage());
+            play.Logger.error("[BE-86] requestId=" + requestId + " invoiceId=" + invoiceId
+                    + " processing failed; invoice remains eligible for reconciliation", e);
+            throw new InventoryPendingException(invoiceId, e);
         }
+    }
+
+    private void compensateFailedFinalization(
+            Invoice invoice, Long branchScope, String requestId, Exception finalizationFailure) {
+        invoiceRepository.markInventoryRestorePending(invoice.getInvoiceId(), finalizationFailure.getMessage());
+        try {
+            boolean restored = inventoryClient.restoreStockByInvoiceIdInternal(
+                    invoice.getBranchId(), invoice.getInvoiceId(), invoice.getUserId(), requestId);
+            if (!restored) throw new IllegalStateException("Inventory did not confirm stock restoration");
+            invoiceDetailLotRepository.replaceByInvoiceId(invoice.getInvoiceId(), List.of());
+            if (!invoiceRepository.cancel(invoice.getInvoiceId(), InvoiceStatus.PROCESSING, invoice.getBranchId())) {
+                throw new IllegalStateException("Invoice could not be cancelled after successful stock restoration");
+            }
+        } catch (Exception restoreFailure) {
+            invoiceRepository.markInventoryError(invoice.getInvoiceId(), restoreFailure.getMessage());
+            play.Logger.error("[BE-86] requestId=" + requestId + " invoiceId=" + invoice.getInvoiceId()
+                    + " restore failed; reconciliation will retry", restoreFailure);
+            throw new InventoryPendingException(invoice.getInvoiceId(), restoreFailure);
+        }
+    }
+
+    public void reconcileProcessingInvoices(int limit, int staleSeconds, int maxAttempts) {
+        for (Invoice invoice : invoiceRepository.findStaleProcessing(limit, staleSeconds, maxAttempts)) {
+            reconcileInvoice(invoice, staleSeconds, maxAttempts);
+        }
+    }
+
+    private void reconcileInvoice(Invoice invoice, int staleSeconds, int maxAttempts) {
+        Long invoiceId = invoice.getInvoiceId();
+        String requestId = "be86-reconcile-" + invoiceId + "-" + java.util.UUID.randomUUID();
+        try {
+            if (!invoiceRepository.claimInventoryAttempt(invoiceId, staleSeconds, maxAttempts)) return;
+            if ("RESTORE".equals(invoice.getInventoryOperation())) {
+                boolean restored = inventoryClient.restoreStockByInvoiceIdInternal(
+                        invoice.getBranchId(), invoiceId, invoice.getUserId(), requestId);
+                if (!restored) throw new IllegalStateException("Inventory did not confirm stock restoration");
+                invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, List.of());
+                if (!invoiceRepository.cancel(invoiceId, InvoiceStatus.PROCESSING, invoice.getBranchId())) {
+                    throw new IllegalStateException("Invoice could not be cancelled after restoration");
+                }
+                play.Logger.info("[BE-86] requestId=" + requestId + " invoiceId=" + invoiceId
+                        + " reconciliation restored stock and cancelled invoice");
+                return;
+            }
+
+            List<InvoiceDetail> details = invoiceDetailRepository.findByInvoiceId(invoiceId);
+            JsonNode response = inventoryClient.deductInvoiceStockInternal(
+                    invoiceId, invoice.getBranchId(), invoice.getUserId(), details, requestId);
+            try {
+                List<InvoiceDetailLot> allocations = parseAllocations(response, invoiceId, details);
+                invoiceDetailLotRepository.replaceByInvoiceId(invoiceId, allocations);
+                if (!invoiceRepository.completeProcessing(invoiceId, invoice.getBranchId(), null)) {
+                    throw new IllegalStateException("Invoice could not be completed after reconciliation deduction");
+                }
+            } catch (Exception finalizationFailure) {
+                invoiceRepository.markInventoryRestorePending(invoiceId, finalizationFailure.getMessage());
+                throw finalizationFailure;
+            }
+            play.Logger.info("[BE-86] requestId=" + requestId + " invoiceId=" + invoiceId
+                    + " reconciliation completed invoice after confirmed deduction");
+        } catch (InventoryClientException e) {
+            if (isOutOfStock(e) || isDeterministicInventoryRejection(e)) {
+                if (invoiceRepository.cancel(invoiceId, InvoiceStatus.PROCESSING, invoice.getBranchId())) {
+                    play.Logger.warn("[BE-86] requestId=" + requestId + " invoiceId=" + invoiceId
+                            + " reconciliation cancelled invoice after Inventory rejection", e);
+                    return;
+                }
+            }
+            recordReconciliationFailure(invoice, requestId, e, maxAttempts);
+        } catch (Exception e) {
+            recordReconciliationFailure(invoice, requestId, e, maxAttempts);
+        }
+    }
+
+    private void recordReconciliationFailure(Invoice invoice, String requestId, Exception error, int maxAttempts) {
+        invoiceRepository.markInventoryError(invoice.getInvoiceId(), error.getMessage());
+        String message = "[BE-86] requestId=" + requestId + " invoiceId=" + invoice.getInvoiceId()
+                + " reconciliation failed";
+        if (invoice.getInventoryAttemptCount() + 1 >= maxAttempts) {
+            play.Logger.error(message + " after maximum attempts; manual reconciliation required", error);
+        } else {
+            play.Logger.warn(message + "; invoice remains PROCESSING", error);
+        }
+    }
+
+    private boolean isOutOfStock(InventoryClientException error) {
+        try {
+            JsonNode response = play.libs.Json.parse(error.getResponseBody());
+            return "OUT_OF_STOCK".equals(response.path("code").asText());
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    private boolean isDeterministicInventoryRejection(InventoryClientException error) {
+        int status = error.getStatusCode();
+        return status == 400 || status == 401 || status == 403 || status == 422;
     }
 
     public InvoiceRepository.PaymentConfirmation confirmPayment(
@@ -361,16 +494,6 @@ public class InvoiceService {
         return value.decimalValue();
     }
 
-    private boolean isInsufficientStock(String responseBody) {
-        try {
-            JsonNode response = play.libs.Json.parse(responseBody);
-            JsonNode error = response.get("error");
-            return error != null && error.isTextual()
-                    && error.asText().startsWith("Insufficient eligible stock");
-        } catch (Exception e) {
-            return false;
-        }
-    }
     
     /**
      * USE CASE 7: Lấy tất cả invoices COMPLETED (dùng báo cáo doanh thu)

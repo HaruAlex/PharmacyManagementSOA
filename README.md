@@ -117,8 +117,8 @@ PharmacyManagementSOA/
 │   ├── consul/
 │   ├── database/
 │   └── docker/
-├── docs/                     # Documentation
-└── scripts/                  # Automation Scripts
+├── docs/                     # Tài liệu dự án (viết bằng tiếng Việt, ghi chú thay đổi code)
+└── scripts/                  # Kịch bản tự động hóa
 ```
 
 ### Khởi chạy với Docker Compose
@@ -280,6 +280,8 @@ curl http://localhost:9000/metrics | head -20
 
 | Tài Liệu | Mục Đích |
 |----------|----------|
+| **`docs/QUY_UOC_TAI_LIEU.md`** | Quy định tiếng Việt và ghi chú mọi thay đổi code |
+| **`docs/BE86_DOI_SOAT_TON_KHO.md`** | Cài đặt, thiết kế và ghi chú triển khai BE-86 |
 | **`docs/QUICK-START.md`** | Khởi chạy nhanh hệ thống |
 | **`docs/INSTANCE-2-SETUP.md`** | Cấu hình & chạy Instance 2 |
 | **`docs/MONITORING-SETUP.md`** | Metrics, health checks, Prometheus |
@@ -288,6 +290,10 @@ curl http://localhost:9000/metrics | head -20
 | **`scripts/services.conf`** | Bảng Server-Cổng (định nghĩa duy nhất) |
 | **`scripts/check-health.ps1`** | Check health tất cả services |
 | **`scripts/test-load-balancing.ps1`** | Test Round-robin load balancing |
+
+### Quy ước ngôn ngữ và tài liệu
+
+Tài liệu mới và nội dung được cập nhật phải viết bằng tiếng Việt. Mỗi thay đổi code cần ghi rõ tệp, mục đích, ý nghĩa, ảnh hưởng, kiểm thử và giới hạn trong tài liệu liên quan. Xem [`docs/QUY_UOC_TAI_LIEU.md`](docs/QUY_UOC_TAI_LIEU.md).
 
 ### Quy ước API chung
 

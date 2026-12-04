@@ -51,7 +51,7 @@ public class InvoiceRepository {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
                          "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, " +
-                         "PaymentStatus, AmountPaid, PaidAt, Note " +
+                         "PaymentStatus, AmountPaid, PaidAt, InventoryOperation, Note " +
                          "FROM sales.Invoices WHERE InvoiceId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?");
             
@@ -491,7 +491,8 @@ public class InvoiceRepository {
                     if (branchScope != null) statement.setLong(3, branchScope);
                     if (statement.executeUpdate() != 1) { connection.rollback(); return false; }
                 }
-                if ("PAID".equals(paymentStatus) && customerId > 0) {
+                if (expectedStatus == InvoiceStatus.COMPLETED
+                        && "PAID".equals(paymentStatus) && customerId > 0) {
                     try (var statement = connection.prepareStatement(
                             "INSERT INTO sales.LoyaltyOutbox " +
                                     "(EventId, EventType, InvoiceId, CustomerId, AmountPaid, RequestId) " +
@@ -529,6 +530,8 @@ public class InvoiceRepository {
             Long invoiceId, Long branchScope, Invoice.PaymentMethod paymentMethod) {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET Status = 'PROCESSING', " +
+                    "InventoryOperation = 'DEDUCT', InventoryLastAttemptAt = NULL, " +
+                    "InventoryAttemptCount = 0, InventoryLastError = NULL, " +
                     "PaymentMethod = COALESCE(?, PaymentMethod) " +
                     "WHERE InvoiceId = ? AND Status = 'DRAFT'" +
                     (branchScope == null ? "" : " AND BranchId = ?");
@@ -539,6 +542,89 @@ public class InvoiceRepository {
                 if (branchScope != null) stmt.setLong(3, branchScope);
                 return stmt.executeUpdate() > 0;
             }
+        });
+    }
+
+    public boolean markInventoryAttempt(Long invoiceId) {
+        return db.withConnection(connection -> {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sales.Invoices SET InventoryAttemptCount = InventoryAttemptCount + 1, " +
+                            "InventoryLastAttemptAt = SYSUTCDATETIME() " +
+                            "WHERE InvoiceId = ? AND Status = 'PROCESSING' AND InventoryLastAttemptAt IS NULL")) {
+                statement.setLong(1, invoiceId);
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public boolean claimInventoryAttempt(Long invoiceId, int staleSeconds, int maxAttempts) {
+        return db.withConnection(connection -> {
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sales.Invoices SET InventoryAttemptCount = InventoryAttemptCount + 1, " +
+                            "InventoryLastAttemptAt = SYSUTCDATETIME() " +
+                            "WHERE InvoiceId = ? AND Status = 'PROCESSING' AND InventoryAttemptCount < ? " +
+                            "AND (InventoryLastAttemptAt IS NULL OR InventoryLastAttemptAt < " +
+                            "DATEADD(SECOND, -?, SYSUTCDATETIME()))")) {
+                statement.setLong(1, invoiceId);
+                statement.setInt(2, maxAttempts);
+                statement.setInt(3, staleSeconds);
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public boolean markInventoryError(Long invoiceId, String error) {
+        return db.withConnection(connection -> {
+            String safeError = error == null ? "Inventory operation failed" : error;
+            if (safeError.length() > 1000) safeError = safeError.substring(0, 1000);
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sales.Invoices SET InventoryLastError = ? WHERE InvoiceId = ? AND Status = 'PROCESSING'")) {
+                statement.setString(1, safeError);
+                statement.setLong(2, invoiceId);
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public boolean markInventoryRestorePending(Long invoiceId, String error) {
+        return db.withConnection(connection -> {
+            String safeError = error == null ? "Inventory restore pending" : error;
+            if (safeError.length() > 1000) safeError = safeError.substring(0, 1000);
+            try (var statement = connection.prepareStatement(
+                    "UPDATE sales.Invoices SET InventoryOperation = 'RESTORE', InventoryLastError = ?, " +
+                            "InventoryLastAttemptAt = SYSUTCDATETIME() WHERE InvoiceId = ? AND Status = 'PROCESSING'")) {
+                statement.setString(1, safeError);
+                statement.setLong(2, invoiceId);
+                return statement.executeUpdate() == 1;
+            }
+        });
+    }
+
+    public List<Invoice> findStaleProcessing(int limit, int staleSeconds, int maxAttempts) {
+        return db.withConnection(connection -> {
+            List<Invoice> invoices = new java.util.ArrayList<>();
+            String sql = "SELECT TOP (?) InvoiceId, BranchId, UserId, Status, InventoryOperation, InventoryAttemptCount " +
+                    "FROM sales.Invoices WHERE Status = 'PROCESSING' AND InventoryAttemptCount < ? " +
+                    "AND (InventoryLastAttemptAt IS NULL OR InventoryLastAttemptAt < " +
+                    "DATEADD(SECOND, -?, SYSUTCDATETIME())) ORDER BY COALESCE(InventoryLastAttemptAt, InvoiceDate)";
+            try (var statement = connection.prepareStatement(sql)) {
+                statement.setInt(1, limit);
+                statement.setInt(2, maxAttempts);
+                statement.setInt(3, staleSeconds);
+                try (var rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        Invoice invoice = new Invoice();
+                        invoice.setInvoiceId(rows.getLong("InvoiceId"));
+                        invoice.setBranchId(rows.getLong("BranchId"));
+                        invoice.setUserId(rows.getLong("UserId"));
+                        invoice.setStatus(InvoiceStatus.valueOf(rows.getString("Status")));
+                        invoice.setInventoryOperation(rows.getString("InventoryOperation"));
+                        invoice.setInventoryAttemptCount(rows.getInt("InventoryAttemptCount"));
+                        invoices.add(invoice);
+                    }
+                }
+            }
+            return invoices;
         });
     }
 
@@ -816,6 +902,12 @@ public class InvoiceRepository {
         invoice.setTotalAmount(rs.getBigDecimal("TotalAmount"));
         invoice.setPromotionCode(rs.getString("PromotionCode"));
         invoice.setPromotionPercent(rs.getBigDecimal("PromotionPercent"));
+        if (hasColumn(rs, "InventoryOperation")) {
+            invoice.setInventoryOperation(rs.getString("InventoryOperation"));
+        }
+        if (hasColumn(rs, "InventoryAttemptCount")) {
+            invoice.setInventoryAttemptCount(rs.getInt("InventoryAttemptCount"));
+        }
         if (hasColumn(rs, "PaymentStatus")) {
             String paymentStatus = rs.getString("PaymentStatus");
             if (paymentStatus != null) invoice.setPaymentStatus(Invoice.PaymentStatus.valueOf(paymentStatus));

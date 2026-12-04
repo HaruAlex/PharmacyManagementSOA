@@ -287,6 +287,15 @@ if ([string]::IsNullOrWhiteSpace($env:APPLICATION_SECRET) -or
 if ($env:JWT_SECRET -ceq $env:APPLICATION_SECRET) {
     throw "JWT_SECRET and APPLICATION_SECRET must be different values."
 }
+if ([string]::IsNullOrWhiteSpace($env:SALES_INVENTORY_SERVICE_TOKEN) -or
+        [Text.Encoding]::UTF8.GetByteCount($env:SALES_INVENTORY_SERVICE_TOKEN) -lt 32) {
+    throw "Set SALES_INVENTORY_SERVICE_TOKEN to a distinct secret of at least 32 bytes before starting services."
+}
+if ($env:SALES_INVENTORY_SERVICE_TOKEN -ceq $env:JWT_SECRET -or
+        $env:SALES_INVENTORY_SERVICE_TOKEN -ceq $env:APPLICATION_SECRET -or
+        $env:SALES_INVENTORY_SERVICE_TOKEN -ceq $env:AUDIT_SERVICE_TOKEN) {
+    throw "SALES_INVENTORY_SERVICE_TOKEN must differ from JWT_SECRET, APPLICATION_SECRET, and AUDIT_SERVICE_TOKEN."
+}
 if ([string]::IsNullOrWhiteSpace($env:DATABASE_URL) -or
         [string]::IsNullOrWhiteSpace($env:DATABASE_USER) -or
         [string]::IsNullOrWhiteSpace($env:DATABASE_PASSWORD)) {
