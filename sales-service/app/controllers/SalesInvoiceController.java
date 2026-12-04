@@ -118,6 +118,46 @@ public class SalesInvoiceController extends Controller {
         }
     }
 
+    // BE-82: Receipt confirmation is independent from stock completion; a payment method alone earns no points.
+    public Result confirmPayment(Http.Request request, Long invoiceId) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.hasNonNull("amountPaid") || !body.get("amountPaid").isNumber()
+                    || !body.hasNonNull("paymentMethod") || !body.get("paymentMethod").isTextual()) {
+                return badRequest(errorResponse("amountPaid and paymentMethod are required"));
+            }
+            BigDecimal amountPaid;
+            try {
+                amountPaid = body.get("amountPaid").decimalValue()
+                        .setScale(2, java.math.RoundingMode.UNNECESSARY);
+            } catch (ArithmeticException e) {
+                return badRequest(errorResponse("amountPaid must have at most two decimal places"));
+            }
+            Invoice.PaymentMethod paymentMethod = Invoice.PaymentMethod.valueOf(
+                    body.get("paymentMethod").asText().trim().toUpperCase(java.util.Locale.ROOT));
+            repositories.InvoiceRepository.PaymentConfirmation payment =
+                    invoiceService.confirmPayment(invoiceId, branchId, amountPaid, paymentMethod);
+            ObjectNode response = Json.newObject();
+            response.put("success", true);
+            response.put("invoiceId", payment.invoiceId);
+            response.put("paymentStatus", "PAID");
+            response.put("amountPaid", payment.amountPaid);
+            response.put("paymentMethod", payment.paymentMethod.name());
+            response.put("replayed", payment.replayed);
+            return ok(response);
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (IllegalArgumentException e) {
+            return badRequest(errorResponse(e.getMessage()));
+        } catch (Exception e) {
+            play.Logger.error("Failed to confirm payment for invoice " + invoiceId, e);
+            return internalServerError(errorResponse("Lỗi xác nhận thanh toán hóa đơn"));
+        }
+    }
+
     public Result getInvoicePdf(Http.Request request, Long invoiceId) {
         try {
             BranchContext context = SalesBranchSupport.context(request);
@@ -343,7 +383,7 @@ public class SalesInvoiceController extends Controller {
             SalesBranchSupport.verifyBodyBranch(request.body().asJson(), branchId);
             // Kiểm tra xem có thể hủy không
             if (!invoiceService.canCancelInvoice(invoiceId, branchId)) {
-                return badRequest(errorResponse("Hóa đơn không thể hủy (đã hủy rồi)"));
+                return status(409, errorResponse("Hóa đơn không thể hủy ở trạng thái hiện tại"));
             }
             
             // Hủy hóa đơn (gọi Inventory API hoàn trả tồn kho)
@@ -366,6 +406,8 @@ public class SalesInvoiceController extends Controller {
             return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
             return badRequest(errorResponse(e.getMessage()));
+        } catch (IllegalStateException e) {
+            return status(409, errorResponse(e.getMessage()));
         } catch (RuntimeException e) {
             return internalServerError(errorResponse("Lỗi khi hủy hóa đơn: " + e.getMessage()));
         } catch (Exception e) {
@@ -593,6 +635,15 @@ public class SalesInvoiceController extends Controller {
         
         if (invoice.getPaymentMethod() != null) {
             json.put("paymentMethod", invoice.getPaymentMethod().name());
+        }
+        if (invoice.getPaymentStatus() != null) {
+            json.put("paymentStatus", invoice.getPaymentStatus().name());
+        }
+        if (invoice.getAmountPaid() != null) {
+            json.put("amountPaid", invoice.getAmountPaid());
+        }
+        if (invoice.getPaidAt() != null) {
+            json.put("paidAt", invoice.getPaidAt().toString());
         }
         if (invoice.getNote() != null) {
             json.put("note", invoice.getNote());

@@ -36,6 +36,11 @@ public class Invoice {
         BANK_TRANSFER, // Chuyển khoản
         CARD           // Thẻ
     }
+
+    public enum PaymentStatus {
+        PENDING,
+        PAID
+    }
     
     private Long invoiceId;           // Primary Key
     private String invoiceCode;       // Unique: <mã_chi_nhánh>-<yyyyMMdd>-<số_thứ_tự>
@@ -56,9 +61,12 @@ public class Invoice {
     private String promotionCode;
     private BigDecimal promotionPercent;
     
-    // Thanh toán
-    private PaymentMethod paymentMethod;  // CASH, BANK_TRANSFER, CARD (nullable)
-    
+    // Payment confirmation is independent of COMPLETED, which only represents successful stock deduction.
+    private PaymentMethod paymentMethod;
+    private PaymentStatus paymentStatus = PaymentStatus.PENDING;
+    private BigDecimal amountPaid;
+    private LocalDateTime paidAt;
+
     // Ghi chú
     private String note;                // Ghi chú (nullable)
     
@@ -122,7 +130,16 @@ public class Invoice {
     
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }
-    
+
+    public PaymentStatus getPaymentStatus() { return paymentStatus; }
+    public void setPaymentStatus(PaymentStatus paymentStatus) { this.paymentStatus = paymentStatus; }
+
+    public BigDecimal getAmountPaid() { return amountPaid; }
+    public void setAmountPaid(BigDecimal amountPaid) { this.amountPaid = amountPaid; }
+
+    public LocalDateTime getPaidAt() { return paidAt; }
+    public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
+
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
     

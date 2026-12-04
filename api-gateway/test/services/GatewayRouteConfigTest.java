@@ -58,6 +58,10 @@ class GatewayRouteConfigTest {
                 .contains(Set.of("AD"));
         assertThat(routes.allowedRoles("/api/catalog/api/v1/catalog/prices", "PUT"))
                 .contains(Set.of("AD"));
+        assertThat(routes.findRoute("/api/sales/drugs"))
+                .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("sales-service"));
+        assertThat(routes.allowedRoles("/api/sales/drugs", "GET"))
+                .contains(Set.of("AD", "SP"));
         assertThat(routes.findRoute("/catalog/api/v1/catalog/drugs"))
                 .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("catalog-service"));
     }

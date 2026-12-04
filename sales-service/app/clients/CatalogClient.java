@@ -4,6 +4,7 @@ import com.ecwid.consul.v1.health.model.HealthService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.typesafe.config.Config;
 import integration.consul.ConsulServiceResolver;
+import integration.consul.ServiceDiscoveryException;
 import integration.consul.ServiceResolver;
 import play.libs.Json;
 import play.mvc.Http;
@@ -12,10 +13,13 @@ import security.SalesBranchSupport;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
+import java.net.SocketTimeoutException;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 
 @Singleton
@@ -32,21 +36,71 @@ public class CatalogClient {
     }
 
     public DrugInfo getDrug(long drugId, long branchId, Http.RequestHeader request) throws Exception {
-        HealthService instance = resolver.resolve(serviceName)
-                .orElseThrow(() -> new IllegalStateException(
-                        "No healthy Catalog Service instance is available"));
+        JsonNode json = Json.parse(getResource("/drugs/" + drugId, null, branchId, request));
+        if (!json.isObject()
+                || !json.hasNonNull("id")
+                || !json.hasNonNull("name")
+                || !json.has("prescriptionRequired")
+                || !json.has("controlledDrug")) {
+            throw new IllegalStateException("Catalog Service returned incomplete drug information");
+        }
+        return new DrugInfo(
+                json.get("id").asLong(),
+                json.get("name").asText(),
+                json.get("prescriptionRequired").asBoolean(),
+                json.get("controlledDrug").asBoolean());
+    }
+
+    // BE-84: Sales forwards drug search and detail lookups to Catalog without storing a local copy.
+    public String searchDrugs(
+            String query, Long groupId, String type, int page, int size,
+            Long branchId, Http.RequestHeader request) throws Exception {
+        StringBuilder queryString = new StringBuilder();
+        appendQueryParameter(queryString, "q", query);
+        if (groupId != null) appendQueryParameter(queryString, "groupId", groupId.toString());
+        appendQueryParameter(queryString, "type", type);
+        appendQueryParameter(queryString, "page", String.valueOf(page));
+        appendQueryParameter(queryString, "size", String.valueOf(size));
+        return getResource("/drugs", queryString.toString(), branchId, request);
+    }
+
+    public String getDrugByBarcode(
+            String barcode, Long branchId, Http.RequestHeader request) throws Exception {
+        return getResource("/drugs/by-barcode/" + encode(barcode), null, branchId, request);
+    }
+
+    public String getDrugDetails(
+            long drugId, Long branchId, Http.RequestHeader request) throws Exception {
+        return getResource("/drugs/" + drugId, null, branchId, request);
+    }
+
+    private String getResource(
+            String resourcePath, String query, Long branchId, Http.RequestHeader request) throws Exception {
+        HealthService instance;
+        try {
+            instance = resolver.resolve(serviceName).orElseThrow(
+                    () -> new CatalogClientException(503,
+                            "{\"error\":\"No healthy Catalog Service instance is available\"}"));
+        } catch (ServiceDiscoveryException e) {
+            throw new CatalogClientException(503,
+                    "{\"error\":\"Catalog Service discovery is unavailable\"}");
+        }
         String prefix = apiPrefix.startsWith("/") ? apiPrefix : "/" + apiPrefix;
         while (prefix.endsWith("/") && prefix.length() > 1) {
             prefix = prefix.substring(0, prefix.length() - 1);
         }
+        String urlString = ConsulServiceResolver.baseUrl(instance) + prefix + resourcePath;
+        if (query != null && !query.isEmpty()) urlString += "?" + query;
 
-        URL url = new URL(ConsulServiceResolver.baseUrl(instance) + prefix + "/drugs/" + drugId);
-        HttpURLConnection connection = (HttpURLConnection) url.openConnection();
+        HttpURLConnection connection = (HttpURLConnection) new URL(urlString).openConnection();
         connection.setRequestMethod("GET");
         request.header("Authorization").ifPresent(
                 value -> connection.setRequestProperty("Authorization", value));
-        connection.setRequestProperty("X-Branch-Id", String.valueOf(branchId));
-        connection.setRequestProperty("X-Request-Id", SalesBranchSupport.requestId(request));
+        if (branchId != null) {
+            connection.setRequestProperty("X-Branch-Id", String.valueOf(branchId));
+        }
+        String requestId = SalesBranchSupport.requestId(request);
+        if (!requestId.isBlank()) connection.setRequestProperty("X-Request-Id", requestId);
         connection.setConnectTimeout(5000);
         connection.setReadTimeout(5000);
 
@@ -56,28 +110,34 @@ public class CatalogClient {
                     ? connection.getInputStream() : connection.getErrorStream();
             String body = readResponse(responseStream);
             if (status < 200 || status >= 300) {
+                if (body.isBlank()) {
+                    body = "{\"error\":\"Catalog Service returned HTTP " + status + "\"}";
+                }
                 throw new CatalogClientException(status, body);
             }
-
-            JsonNode json = Json.parse(body);
-            if (!json.isObject()
-                    || !json.hasNonNull("id")
-                    || !json.hasNonNull("name")
-                    || !json.has("prescriptionRequired")
-                    || !json.has("controlledDrug")) {
-                throw new IllegalStateException("Catalog Service returned incomplete drug information");
-            }
-            return new DrugInfo(
-                    json.get("id").asLong(),
-                    json.get("name").asText(),
-                    json.get("prescriptionRequired").asBoolean(),
-                    json.get("controlledDrug").asBoolean());
+            return body;
+        } catch (SocketTimeoutException e) {
+            throw new CatalogClientException(504,
+                    "{\"error\":\"Catalog Service request timed out\"}");
+        } catch (IOException e) {
+            throw new CatalogClientException(502,
+                    "{\"error\":\"Catalog Service request failed\"}");
         } finally {
             connection.disconnect();
         }
     }
 
-    private String readResponse(InputStream input) throws Exception {
+    private void appendQueryParameter(StringBuilder query, String name, String value) {
+        if (value == null) return;
+        if (query.length() > 0) query.append('&');
+        query.append(encode(name)).append('=').append(encode(value));
+    }
+
+    private String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private String readResponse(InputStream input) throws IOException {
         if (input == null) {
             return "";
         }

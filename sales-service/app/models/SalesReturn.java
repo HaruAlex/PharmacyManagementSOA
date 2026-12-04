@@ -1,6 +1,8 @@
 package models;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * SalesReturn Model - Phiếu trả hàng bán lẻ
@@ -38,6 +40,7 @@ public class SalesReturn {
     // Lý do
     private String returnReasonCode;   // Mã lý do trả (tùy chọn)
     private String note;               // Ghi chú thêm
+    private List<SalesReturnDetail> details = new ArrayList<>();
     
     // Constructors
     public SalesReturn() {
@@ -75,7 +78,12 @@ public class SalesReturn {
     
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
-    
+
+    public List<SalesReturnDetail> getDetails() { return details; }
+    public void setDetails(List<SalesReturnDetail> details) {
+        this.details = details == null ? new ArrayList<>() : new ArrayList<>(details);
+    }
+
     // Business Methods
     /**
      * Kiểm tra phiếu có thể duyệt được không
@@ -88,7 +96,7 @@ public class SalesReturn {
      * Kiểm tra phiếu có thể hủy được không
      */
     public boolean canCancel() {
-        return this.status != SalesReturnStatus.CANCELLED;
+        return this.status == SalesReturnStatus.DRAFT;
     }
     
     @Override

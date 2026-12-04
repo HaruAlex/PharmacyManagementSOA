@@ -19,22 +19,20 @@ public class SalesReturnDetail {
     
     private Long salesReturnDetailId;  // Primary Key
     private Long salesReturnId;        // FK -> sales.SalesReturns
-    private Long invoiceDetailId;      // FK -> sales.InvoiceDetails
-    
-    // Dữ liệu trả
-    private BigDecimal quantityBase;   // Số lượng trả (đơn vị cơ sở)
-    
-    // Tùy chọn nhập lại kho
-    private BigDecimal restockQuantity; // Số lượng được nhập lại kho (nullable)
+    private Long invoiceDetailLotId;   // FK -> sales.InvoiceDetailLots
+    private BigDecimal quantityBase;   // Số lượng trả theo đơn vị cơ sở
+    private BigDecimal refundAmount;   // Tiền hoàn thực tế, không vượt giá trị phần hàng đã bán
     
     // Constructors
     public SalesReturnDetail() {
     }
     
-    public SalesReturnDetail(Long salesReturnId, Long invoiceDetailId, BigDecimal quantityBase) {
+    public SalesReturnDetail(Long salesReturnId, Long invoiceDetailLotId,
+                             BigDecimal quantityBase, BigDecimal refundAmount) {
         this.salesReturnId = salesReturnId;
-        this.invoiceDetailId = invoiceDetailId;
+        this.invoiceDetailLotId = invoiceDetailLotId;
         this.quantityBase = quantityBase;
+        this.refundAmount = refundAmount;
     }
     
     // Getters & Setters
@@ -44,23 +42,23 @@ public class SalesReturnDetail {
     public Long getSalesReturnId() { return salesReturnId; }
     public void setSalesReturnId(Long salesReturnId) { this.salesReturnId = salesReturnId; }
     
-    public Long getInvoiceDetailId() { return invoiceDetailId; }
-    public void setInvoiceDetailId(Long invoiceDetailId) { this.invoiceDetailId = invoiceDetailId; }
-    
+    public Long getInvoiceDetailLotId() { return invoiceDetailLotId; }
+    public void setInvoiceDetailLotId(Long invoiceDetailLotId) { this.invoiceDetailLotId = invoiceDetailLotId; }
+
     public BigDecimal getQuantityBase() { return quantityBase; }
     public void setQuantityBase(BigDecimal quantityBase) { this.quantityBase = quantityBase; }
-    
-    public BigDecimal getRestockQuantity() { return restockQuantity; }
-    public void setRestockQuantity(BigDecimal restockQuantity) { this.restockQuantity = restockQuantity; }
+
+    public BigDecimal getRefundAmount() { return refundAmount; }
+    public void setRefundAmount(BigDecimal refundAmount) { this.refundAmount = refundAmount; }
     
     @Override
     public String toString() {
         return "SalesReturnDetail{" +
                 "salesReturnDetailId=" + salesReturnDetailId +
                 ", salesReturnId=" + salesReturnId +
-                ", invoiceDetailId=" + invoiceDetailId +
+                ", invoiceDetailLotId=" + invoiceDetailLotId +
                 ", quantityBase=" + quantityBase +
-                ", restockQuantity=" + restockQuantity +
+                ", refundAmount=" + refundAmount +
                 '}';
     }
 }

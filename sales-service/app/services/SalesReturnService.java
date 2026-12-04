@@ -39,7 +39,15 @@ public class SalesReturnService {
         if (salesReturnId == null || salesReturnId <= 0) {
             return Optional.empty();
         }
-        return salesReturnRepository.findById(salesReturnId, branchScope);
+        return salesReturnRepository.findById(salesReturnId, branchScope)
+                .map(salesReturn -> {
+                    salesReturn.setDetails(salesReturnRepository.findDetailsByReturnId(salesReturnId));
+                    return salesReturn;
+                });
+    }
+
+    public List<models.SalesReturnDetail> getSalesReturnDetails(Long salesReturnId) {
+        return salesReturnRepository.findDetailsByReturnId(salesReturnId);
     }
     
     /**
@@ -53,7 +61,11 @@ public class SalesReturnService {
         if (returnCode == null || returnCode.trim().isEmpty()) {
             return Optional.empty();
         }
-        return salesReturnRepository.findByReturnCode(returnCode, branchScope);
+        return salesReturnRepository.findByReturnCode(returnCode, branchScope)
+                .map(salesReturn -> {
+                    salesReturn.setDetails(salesReturnRepository.findDetailsByReturnId(salesReturn.getSalesReturnId()));
+                    return salesReturn;
+                });
     }
     
     /**
@@ -83,6 +95,9 @@ public class SalesReturnService {
         if (salesReturn.getCreatedBy() == null || salesReturn.getCreatedBy() <= 0) {
             throw new IllegalArgumentException("CreatedBy must be > 0");
         }
+        if (salesReturn.getDetails() == null || salesReturn.getDetails().isEmpty()) {
+            throw new IllegalArgumentException("At least one return detail is required");
+        }
         if (branchScope != null
                 && !salesReturnRepository.invoiceBelongsToBranch(salesReturn.getInvoiceId(), branchScope)) {
             throw new IllegalArgumentException("Invoice not found in the selected branch");
@@ -98,14 +113,13 @@ public class SalesReturnService {
         if (salesReturn.getReturnDate() == null) {
             salesReturn.setReturnDate(LocalDateTime.now());
         }
-        if (salesReturn.getStatus() == null) {
-            salesReturn.setStatus(SalesReturn.SalesReturnStatus.DRAFT);
-        }
-        
+        salesReturn.setStatus(SalesReturn.SalesReturnStatus.DRAFT);
+
         // Lưu vào database
         Long id = salesReturnRepository.create(salesReturn);
         if (id != null) {
             salesReturn.setSalesReturnId(id);
+            salesReturn.setDetails(salesReturnRepository.findDetailsByReturnId(id));
             return salesReturn;
         }
         
@@ -136,22 +150,12 @@ public class SalesReturnService {
         }
         
         SalesReturn salesReturn = optional.get();
-        
-        // Kiểm tra status
         if (!salesReturn.canApprove()) {
             throw new IllegalStateException("SalesReturn cannot be approved with status: " + salesReturn.getStatus());
         }
-        
-        // Duyệt phiếu
-        salesReturn.setStatus(SalesReturn.SalesReturnStatus.APPROVED);
-        
-        // Cập nhật vào database
-        boolean updated = salesReturnRepository.update(salesReturn, branchScope);
-        if (!updated) {
-            throw new RuntimeException("Failed to approve SalesReturn");
-        }
-        
-        return salesReturn;
+        SalesReturn approved = salesReturnRepository.approveWithLoyaltyReversal(salesReturnId, branchScope);
+        approved.setDetails(salesReturnRepository.findDetailsByReturnId(salesReturnId));
+        return approved;
     }
     
     /**
@@ -204,7 +208,11 @@ public class SalesReturnService {
         if (invoiceId == null || invoiceId <= 0) {
             return Collections.emptyList();
         }
-        return salesReturnRepository.findByInvoiceId(invoiceId, branchScope);
+        List<SalesReturn> returns = salesReturnRepository.findByInvoiceId(invoiceId, branchScope);
+        for (SalesReturn salesReturn : returns) {
+            salesReturn.setDetails(salesReturnRepository.findDetailsByReturnId(salesReturn.getSalesReturnId()));
+        }
+        return returns;
     }
     
     /**
@@ -218,7 +226,9 @@ public class SalesReturnService {
         if (userId == null || userId <= 0) {
             return Collections.emptyList();
         }
-        return salesReturnRepository.findByCreatedBy(userId, branchScope);
+        List<SalesReturn> returns = salesReturnRepository.findByCreatedBy(userId, branchScope);
+        populateDetails(returns);
+        return returns;
     }
     
     /**
@@ -229,7 +239,9 @@ public class SalesReturnService {
     }
 
     public List<SalesReturn> getDraftSalesReturns(Long branchScope) {
-        return salesReturnRepository.findByStatusDraft(branchScope);
+        List<SalesReturn> returns = salesReturnRepository.findByStatusDraft(branchScope);
+        populateDetails(returns);
+        return returns;
     }
     
     /**
@@ -266,6 +278,12 @@ public class SalesReturnService {
     /**
      * UC-BH-07.10: Lấy số lượng phiếu trả của một hóa đơn
      */
+    private void populateDetails(List<SalesReturn> returns) {
+        for (SalesReturn salesReturn : returns) {
+            salesReturn.setDetails(salesReturnRepository.findDetailsByReturnId(salesReturn.getSalesReturnId()));
+        }
+    }
+
     public int getSalesReturnCountByInvoiceId(Long invoiceId) throws IllegalArgumentException {
         return getSalesReturnCountByInvoiceId(invoiceId, null);
     }

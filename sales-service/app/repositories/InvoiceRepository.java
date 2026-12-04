@@ -2,6 +2,7 @@ package repositories;
 
 import models.Invoice;
 import models.Invoice.InvoiceStatus;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -49,7 +50,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, " +
+                         "PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE InvoiceId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?");
             
@@ -79,7 +81,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE InvoiceCode = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?");
             
@@ -110,7 +113,8 @@ public class InvoiceRepository {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE CustomerId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC " +
@@ -147,7 +151,8 @@ public class InvoiceRepository {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE Status = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC " +
@@ -176,7 +181,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT TOP (100) InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                     "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, DiscountAmount, " +
-                    "TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                    "TotalAmount, PromotionCode, PromotionPercent, " +
+                    "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                     "FROM sales.Invoices WHERE UserId = ? AND BranchId = ? AND Status = 'DRAFT' " +
                     "ORDER BY InvoiceDate DESC";
             List<Invoice> invoices = new java.util.ArrayList<>();
@@ -200,7 +206,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE BranchId = ? AND CAST(InvoiceDate AS DATE) = ? " +
                          "ORDER BY InvoiceDate DESC";
             
@@ -229,7 +236,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE UserId = ? AND CAST(InvoiceDate AS DATE) = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC";
@@ -262,7 +270,8 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
                          "FROM sales.Invoices WHERE ShiftId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC";
@@ -453,38 +462,81 @@ public class InvoiceRepository {
     }
 
     public boolean cancel(Long invoiceId, InvoiceStatus expectedStatus, Long branchScope) {
-        return db.withConnection(conn -> {
-            String sql = "UPDATE sales.Invoices SET Status = 'CANCELLED' " +
-                    "WHERE InvoiceId = ? AND Status = ?" +
-                    (branchScope == null ? "" : " AND BranchId = ?");
-            
-            try (var stmt = conn.prepareStatement(sql)) {
-                stmt.setLong(1, invoiceId);
-                stmt.setString(2, expectedStatus.name());
-                if (branchScope != null) {
-                    stmt.setLong(3, branchScope);
+        return db.withConnection(connection -> {
+            connection.setAutoCommit(false);
+            try {
+                long customerId;
+                String paymentStatus;
+                BigDecimal totalAmount;
+                String select = "SELECT CustomerId, PaymentStatus, TotalAmount FROM sales.Invoices " +
+                        "WITH (UPDLOCK, HOLDLOCK) WHERE InvoiceId = ?" +
+                        (branchScope == null ? "" : " AND BranchId = ?");
+                try (var statement = connection.prepareStatement(select)) {
+                    statement.setLong(1, invoiceId);
+                    if (branchScope != null) statement.setLong(2, branchScope);
+                    try (var row = statement.executeQuery()) {
+                        if (!row.next()) { connection.rollback(); return false; }
+                        customerId = row.getLong("CustomerId");
+                        if (row.wasNull()) customerId = 0;
+                        paymentStatus = row.getString("PaymentStatus");
+                        totalAmount = row.getBigDecimal("TotalAmount");
+                    }
                 }
-                
-                int rowsAffected = stmt.executeUpdate();
-                return rowsAffected > 0;
+                String update = "UPDATE sales.Invoices SET Status = 'CANCELLED' " +
+                        "WHERE InvoiceId = ? AND Status = ?" +
+                        (branchScope == null ? "" : " AND BranchId = ?");
+                try (var statement = connection.prepareStatement(update)) {
+                    statement.setLong(1, invoiceId);
+                    statement.setString(2, expectedStatus.name());
+                    if (branchScope != null) statement.setLong(3, branchScope);
+                    if (statement.executeUpdate() != 1) { connection.rollback(); return false; }
+                }
+                if ("PAID".equals(paymentStatus) && customerId > 0) {
+                    try (var statement = connection.prepareStatement(
+                            "INSERT INTO sales.LoyaltyOutbox " +
+                                    "(EventId, EventType, InvoiceId, CustomerId, AmountPaid, RequestId) " +
+                                    "VALUES (?, 'CANCEL', ?, ?, ?, ?)")) {
+                        String eventId = "C:" + invoiceId;
+                        statement.setString(1, eventId);
+                        statement.setLong(2, invoiceId);
+                        statement.setLong(3, customerId);
+                        statement.setBigDecimal(4, totalAmount);
+                        statement.setString(5, "loyalty-" + eventId);
+                        statement.executeUpdate();
+                    }
+                }
+                connection.commit();
+                return true;
+            } catch (Exception e) {
+                connection.rollback();
+                if (e instanceof RuntimeException runtimeException) throw runtimeException;
+                throw new IllegalStateException("Could not cancel invoice and queue loyalty reversal", e);
+            } finally {
+                connection.setAutoCommit(true);
             }
         });
     }
 
     public boolean beginProcessing(Long invoiceId) {
-        return beginProcessing(invoiceId, null);
+        return beginProcessing(invoiceId, null, null);
     }
 
     public boolean beginProcessing(Long invoiceId, Long branchScope) {
+        return beginProcessing(invoiceId, branchScope, null);
+    }
+
+    public boolean beginProcessing(
+            Long invoiceId, Long branchScope, Invoice.PaymentMethod paymentMethod) {
         return db.withConnection(conn -> {
-            String sql = "UPDATE sales.Invoices SET Status = 'PROCESSING' " +
+            String sql = "UPDATE sales.Invoices SET Status = 'PROCESSING', " +
+                    "PaymentMethod = COALESCE(?, PaymentMethod) " +
                     "WHERE InvoiceId = ? AND Status = 'DRAFT'" +
                     (branchScope == null ? "" : " AND BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
-                stmt.setLong(1, invoiceId);
-                if (branchScope != null) {
-                    stmt.setLong(2, branchScope);
-                }
+                if (paymentMethod == null) stmt.setNull(1, java.sql.Types.VARCHAR);
+                else stmt.setString(1, paymentMethod.name());
+                stmt.setLong(2, invoiceId);
+                if (branchScope != null) stmt.setLong(3, branchScope);
                 return stmt.executeUpdate() > 0;
             }
         });
@@ -501,22 +553,163 @@ public class InvoiceRepository {
     public boolean completeProcessing(
             Long invoiceId, Long branchScope, Invoice.PaymentMethod paymentMethod) {
         return db.withConnection(conn -> {
-            String sql = "UPDATE sales.Invoices SET Status = 'COMPLETED', PaymentMethod = ? " +
-                    "WHERE InvoiceId = ? AND Status = 'PROCESSING'" +
-                    (branchScope == null ? "" : " AND BranchId = ?");
-            try (var stmt = conn.prepareStatement(sql)) {
-                if (paymentMethod == null) {
-                    stmt.setNull(1, java.sql.Types.VARCHAR);
-                } else {
-                    stmt.setString(1, paymentMethod.name());
+            conn.setAutoCommit(false);
+            try {
+                String sql = "UPDATE i SET Status = 'COMPLETED', " +
+                        "PaymentMethod = COALESCE(i.PaymentMethod, ?), " +
+                        "Subtotal = totals.Subtotal, " +
+                        "DiscountAmount = CASE WHEN i.PromotionPercent IS NULL THEN 0 " +
+                        "ELSE ROUND(totals.Subtotal * i.PromotionPercent / 100.0, 2) END, " +
+                        "TotalAmount = totals.Subtotal - CASE WHEN i.PromotionPercent IS NULL THEN 0 " +
+                        "ELSE ROUND(totals.Subtotal * i.PromotionPercent / 100.0, 2) END " +
+                        "FROM sales.Invoices i CROSS APPLY (SELECT COALESCE(SUM(d.LineTotal), 0) AS Subtotal " +
+                        "FROM sales.InvoiceDetails d WHERE d.InvoiceId = i.InvoiceId) totals " +
+                        "WHERE i.InvoiceId = ? AND i.Status = 'PROCESSING'" +
+                        (branchScope == null ? "" : " AND i.BranchId = ?");
+                int updated;
+                try (var stmt = conn.prepareStatement(sql)) {
+                    if (paymentMethod == null) stmt.setNull(1, java.sql.Types.VARCHAR);
+                    else stmt.setString(1, paymentMethod.name());
+                    stmt.setLong(2, invoiceId);
+                    if (branchScope != null) stmt.setLong(3, branchScope);
+                    updated = stmt.executeUpdate();
                 }
-                stmt.setLong(2, invoiceId);
-                if (branchScope != null) {
-                    stmt.setLong(3, branchScope);
-                }
-                return stmt.executeUpdate() > 0;
+                if (updated > 0) enqueueLoyaltyEarnIfEligible(conn, invoiceId);
+                conn.commit();
+                return updated > 0;
+            } catch (Exception e) {
+                conn.rollback();
+                if (e instanceof RuntimeException runtimeException) throw runtimeException;
+                throw new IllegalStateException("Could not complete invoice stock processing", e);
+            } finally {
+                conn.setAutoCommit(true);
             }
         });
+    }
+
+    public PaymentConfirmation confirmPayment(
+            Long invoiceId, Long branchScope, BigDecimal amountPaid, Invoice.PaymentMethod paymentMethod) {
+        if (invoiceId == null || invoiceId <= 0 || amountPaid == null || amountPaid.signum() < 0
+                || paymentMethod == null) {
+            throw new IllegalArgumentException("Invoice, non-negative amountPaid, and paymentMethod are required");
+        }
+        return db.withConnection(conn -> {
+            conn.setAutoCommit(false);
+            try {
+                String query = "SELECT Status, PaymentStatus, PaymentMethod, TotalAmount FROM sales.Invoices " +
+                        "WITH (UPDLOCK, HOLDLOCK) WHERE InvoiceId = ?" +
+                        (branchScope == null ? "" : " AND BranchId = ?");
+                String status;
+                String paymentStatus;
+                String existingMethod;
+                BigDecimal total;
+                try (var stmt = conn.prepareStatement(query)) {
+                    stmt.setLong(1, invoiceId);
+                    if (branchScope != null) stmt.setLong(2, branchScope);
+                    try (var row = stmt.executeQuery()) {
+                        if (!row.next()) throw new IllegalArgumentException("Invoice not found in the selected branch");
+                        status = row.getString("Status");
+                        paymentStatus = row.getString("PaymentStatus");
+                        existingMethod = row.getString("PaymentMethod");
+                        total = row.getBigDecimal("TotalAmount");
+                    }
+                }
+                if (!"PROCESSING".equals(status) && !"COMPLETED".equals(status)) {
+                    throw new IllegalArgumentException("Payment can only be confirmed while stock is processing or completed");
+                }
+                if (total == null || amountPaid.compareTo(total) != 0) {
+                    throw new IllegalArgumentException("amountPaid must equal the final invoice total after discounts");
+                }
+                if (existingMethod != null && !existingMethod.equals(paymentMethod.name())) {
+                    throw new IllegalArgumentException("paymentMethod does not match the invoice payment method");
+                }
+                if ("PAID".equals(paymentStatus)) {
+                    try (var stmt = conn.prepareStatement(
+                            "SELECT AmountPaid, PaymentMethod FROM sales.Invoices WHERE InvoiceId = ?")) {
+                        stmt.setLong(1, invoiceId);
+                        try (var row = stmt.executeQuery()) {
+                            row.next();
+                            BigDecimal priorAmount = row.getBigDecimal("AmountPaid");
+                            String priorMethod = row.getString("PaymentMethod");
+                            if (priorAmount.compareTo(amountPaid) != 0 || !paymentMethod.name().equals(priorMethod)) {
+                                throw new IllegalArgumentException("Invoice payment was already confirmed with different values");
+                            }
+                        }
+                    }
+                    conn.commit();
+                    return new PaymentConfirmation(invoiceId, amountPaid, paymentMethod, true);
+                }
+
+                try (var stmt = conn.prepareStatement(
+                        "UPDATE sales.Invoices SET PaymentStatus = 'PAID', AmountPaid = ?, " +
+                                "PaidAt = SYSUTCDATETIME(), PaymentMethod = ? WHERE InvoiceId = ? " +
+                                "AND PaymentStatus = 'PENDING' AND Status IN ('PROCESSING','COMPLETED')" +
+                                (branchScope == null ? "" : " AND BranchId = ?"))) {
+                    stmt.setBigDecimal(1, amountPaid);
+                    stmt.setString(2, paymentMethod.name());
+                    stmt.setLong(3, invoiceId);
+                    if (branchScope != null) stmt.setLong(4, branchScope);
+                    if (stmt.executeUpdate() != 1) {
+                        throw new IllegalStateException("Invoice payment state changed concurrently");
+                    }
+                }
+                if ("COMPLETED".equals(status)) enqueueLoyaltyEarnIfEligible(conn, invoiceId);
+                conn.commit();
+                return new PaymentConfirmation(invoiceId, amountPaid, paymentMethod, false);
+            } catch (Exception e) {
+                conn.rollback();
+                if (e instanceof RuntimeException runtimeException) throw runtimeException;
+                throw new IllegalStateException("Could not confirm invoice payment", e);
+            } finally {
+                conn.setAutoCommit(true);
+            }
+        });
+    }
+
+    private void enqueueLoyaltyEarnIfEligible(java.sql.Connection conn, Long invoiceId) throws java.sql.SQLException {
+        String sql = "SELECT CustomerId, AmountPaid FROM sales.Invoices WHERE InvoiceId = ? " +
+                "AND Status = 'COMPLETED' AND PaymentStatus = 'PAID' AND CustomerId IS NOT NULL " +
+                "AND AmountPaid IS NOT NULL AND AmountPaid >= 0 AND AmountPaid = TotalAmount";
+        Long customerId = null;
+        BigDecimal amountPaid = null;
+        try (var stmt = conn.prepareStatement(sql)) {
+            stmt.setLong(1, invoiceId);
+            try (var row = stmt.executeQuery()) {
+                if (row.next()) {
+                    customerId = row.getLong("CustomerId");
+                    amountPaid = row.getBigDecimal("AmountPaid");
+                }
+            }
+        }
+        if (customerId == null) return;
+        try (var stmt = conn.prepareStatement(
+                "IF NOT EXISTS (SELECT 1 FROM sales.LoyaltyOutbox WHERE EventId = ?) " +
+                        "INSERT INTO sales.LoyaltyOutbox (EventId, EventType, InvoiceId, CustomerId, AmountPaid, RequestId) " +
+                        "VALUES (?, 'EARN', ?, ?, ?, ?)")) {
+            String eventId = "E:" + invoiceId;
+            stmt.setString(1, eventId);
+            stmt.setString(2, eventId);
+            stmt.setLong(3, invoiceId);
+            stmt.setLong(4, customerId);
+            stmt.setBigDecimal(5, amountPaid);
+            stmt.setString(6, "loyalty-" + eventId);
+            stmt.executeUpdate();
+        }
+    }
+
+    public static final class PaymentConfirmation {
+        public final long invoiceId;
+        public final BigDecimal amountPaid;
+        public final Invoice.PaymentMethod paymentMethod;
+        public final boolean replayed;
+
+        public PaymentConfirmation(long invoiceId, BigDecimal amountPaid,
+                                   Invoice.PaymentMethod paymentMethod, boolean replayed) {
+            this.invoiceId = invoiceId;
+            this.amountPaid = amountPaid;
+            this.paymentMethod = paymentMethod;
+            this.replayed = replayed;
+        }
     }
 
     public boolean returnToDraft(Long invoiceId) {
@@ -589,6 +782,14 @@ public class InvoiceRepository {
     /**
      * Map ResultSet row to Invoice object
      */
+    private boolean hasColumn(java.sql.ResultSet rs, String columnName) throws java.sql.SQLException {
+        java.sql.ResultSetMetaData metadata = rs.getMetaData();
+        for (int i = 1; i <= metadata.getColumnCount(); i++) {
+            if (columnName.equalsIgnoreCase(metadata.getColumnLabel(i))) return true;
+        }
+        return false;
+    }
+
     private Invoice mapRowToInvoice(java.sql.ResultSet rs) throws java.sql.SQLException {
         Invoice invoice = new Invoice();
         invoice.setInvoiceId(rs.getLong("InvoiceId"));
@@ -615,7 +816,14 @@ public class InvoiceRepository {
         invoice.setTotalAmount(rs.getBigDecimal("TotalAmount"));
         invoice.setPromotionCode(rs.getString("PromotionCode"));
         invoice.setPromotionPercent(rs.getBigDecimal("PromotionPercent"));
-        
+        if (hasColumn(rs, "PaymentStatus")) {
+            String paymentStatus = rs.getString("PaymentStatus");
+            if (paymentStatus != null) invoice.setPaymentStatus(Invoice.PaymentStatus.valueOf(paymentStatus));
+            invoice.setAmountPaid(rs.getBigDecimal("AmountPaid"));
+            java.sql.Timestamp paidAt = rs.getTimestamp("PaidAt");
+            if (paidAt != null) invoice.setPaidAt(paidAt.toLocalDateTime());
+        }
+
         String paymentMethod = rs.getString("PaymentMethod");
         if (!rs.wasNull() && paymentMethod != null) {
             invoice.setPaymentMethod(Invoice.PaymentMethod.valueOf(paymentMethod));

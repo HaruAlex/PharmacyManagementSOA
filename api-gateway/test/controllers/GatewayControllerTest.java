@@ -25,6 +25,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeoutException;
 
@@ -79,6 +80,84 @@ class GatewayControllerTest {
         verify(wsRequest).addHeader("X-Branch-Id", "3");
         verify(wsRequest).addHeader("X-Request-Id", "req-123");
         verify(wsRequest).setBody(any(Source.class));
+    }
+
+    @Test
+    void configuredAuthRoutesPreserveTheirUpstreamBasePaths() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        WSResponse wsResponse = mock(WSResponse.class);
+        when(resolver.resolve(eq("auth-service"), any(Set.class)))
+                .thenReturn(Optional.of(instance("auth-1", "auth", 9001)));
+        when(wsClient.url(anyString())).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(1000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("GET")).thenReturn(CompletableFuture.completedFuture(wsResponse));
+        when(wsResponse.getStatus()).thenReturn(200);
+        when(wsResponse.getBody()).thenReturn("{\"ok\":true}");
+        when(wsResponse.getContentType()).thenReturn("application/json");
+        when(wsResponse.getHeaders()).thenReturn(Map.of());
+
+        Config config = ConfigFactory.parseString(
+                        "jwt.secret=\"" + SECRET + "\"\n"
+                                + "jwt.issuer=\"auth-service-test\"\n"
+                                + "jwt.audience=\"pharmacy-services-test\"\n"
+                                + "jwt.clock-skew-seconds=0\n"
+                                + "gateway.timeout-ms=1000")
+                .withFallback(ConfigFactory.load());
+        GatewayController controller = new GatewayController(
+                resolver,
+                wsClient,
+                new GatewayRouteConfig(config),
+                new GatewayJwtVerifier(config),
+                config);
+        String accessToken = token("AD", List.of(1));
+
+        for (String path : List.of(
+                "/api/users",
+                "/api/users/42",
+                "/api/roles",
+                "/api/permissions",
+                "/api/audit-logs")) {
+            Http.Request request = fakeRequest("GET", path)
+                    .header("Authorization", "Bearer " + accessToken)
+                    .build();
+
+            Result result = controller.proxy(request, path).toCompletableFuture().join();
+
+            assertThat(result.status()).isEqualTo(200);
+            verify(wsClient).url("http://auth:9001" + path);
+        }
+    }
+
+    @Test
+    void generatedRequestIdIsForwardedAndReturned() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        WSResponse wsResponse = mock(WSResponse.class);
+        when(resolver.resolve(eq("sales-service"), any(Set.class)))
+                .thenReturn(Optional.of(instance("sales-1", "sales", 9005)));
+        when(wsClient.url("http://sales:9005/shifts/current")).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(1000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("GET")).thenReturn(CompletableFuture.completedFuture(wsResponse));
+        when(wsResponse.getStatus()).thenReturn(200);
+        when(wsResponse.getBody()).thenReturn("{\"ok\":true}");
+        when(wsResponse.getContentType()).thenReturn("application/json");
+        when(wsResponse.getHeaders()).thenReturn(Map.of());
+
+        GatewayController controller = controller(resolver, wsClient);
+        Http.Request request = fakeRequest("GET", "/api/sales/shifts/current")
+                .header("Authorization", "Bearer " + token("SP", List.of(3)))
+                .build();
+
+        Result result = controller.proxy(request, "sales/shifts/current").toCompletableFuture().join();
+        String requestId = result.header("X-Request-Id").orElseThrow();
+
+        assertThat(requestId).isEqualTo(UUID.fromString(requestId).toString());
+        verify(wsRequest).addHeader("X-Request-Id", requestId);
     }
 
     @Test

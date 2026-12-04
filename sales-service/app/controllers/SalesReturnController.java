@@ -2,6 +2,8 @@ package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import models.SalesReturn;
+import models.SalesReturnDetail;
+import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -54,7 +56,8 @@ public class SalesReturnController extends Controller {
      *   "invoiceId": 100,
      *   "createdBy": 1,
      *   "returnReasonCode": "DAMAGED",
-     *   "note": "Hàng bị hỏng"
+     *   "note": "Hàng bị hỏng",
+     *   "details": [{"invoiceDetailLotId": 123, "quantityBase": 2}]
      * }
      * 
      * Response: 201 Created
@@ -86,7 +89,23 @@ public class SalesReturnController extends Controller {
             salesReturn.setCreatedBy(createdBy);
             salesReturn.setReturnReasonCode(returnReasonCode);
             salesReturn.setNote(note);
-            
+            JsonNode detailsNode = json.get("details");
+            if (detailsNode == null || !detailsNode.isArray() || detailsNode.isEmpty()) {
+                return badRequest("{\"error\": \"details must contain at least one return line\"}");
+            }
+            List<SalesReturnDetail> details = new ArrayList<>();
+            for (JsonNode detailNode : detailsNode) {
+                if (!detailNode.hasNonNull("invoiceDetailLotId") || !detailNode.get("invoiceDetailLotId").canConvertToLong()
+                        || !detailNode.hasNonNull("quantityBase") || !detailNode.get("quantityBase").isNumber()) {
+                    return badRequest("{\"error\": \"Each detail requires invoiceDetailLotId and numeric quantityBase\"}");
+                }
+                SalesReturnDetail detail = new SalesReturnDetail();
+                detail.setInvoiceDetailLotId(detailNode.get("invoiceDetailLotId").asLong());
+                detail.setQuantityBase(detailNode.get("quantityBase").decimalValue());
+                details.add(detail);
+            }
+            salesReturn.setDetails(details);
+
             // Create via service
             SalesReturn created = salesReturnService.createSalesReturn(salesReturn, branchId);
             
@@ -333,16 +352,17 @@ public class SalesReturnController extends Controller {
      * Convert SalesReturn to JSON string
      */
     private String toJson(SalesReturn salesReturn) {
-        return "{" +
-                "\"salesReturnId\": " + salesReturn.getSalesReturnId() + "," +
-                "\"returnCode\": \"" + salesReturn.getReturnCode() + "\"," +
-                "\"invoiceId\": " + salesReturn.getInvoiceId() + "," +
-                "\"createdBy\": " + salesReturn.getCreatedBy() + "," +
-                "\"returnDate\": \"" + salesReturn.getReturnDate() + "\"," +
-                "\"status\": \"" + salesReturn.getStatus() + "\"," +
-                "\"returnReasonCode\": \"" + (salesReturn.getReturnReasonCode() != null ? salesReturn.getReturnReasonCode() : "") + "\"," +
-                "\"note\": \"" + (salesReturn.getNote() != null ? salesReturn.getNote() : "") + "\"" +
-                "}";
+        com.fasterxml.jackson.databind.node.ObjectNode json = Json.newObject();
+        json.put("salesReturnId", salesReturn.getSalesReturnId());
+        json.put("returnCode", salesReturn.getReturnCode());
+        json.put("invoiceId", salesReturn.getInvoiceId());
+        json.put("createdBy", salesReturn.getCreatedBy());
+        json.put("returnDate", salesReturn.getReturnDate().toString());
+        json.put("status", salesReturn.getStatus().name());
+        json.put("returnReasonCode", salesReturn.getReturnReasonCode());
+        json.put("note", salesReturn.getNote());
+        json.set("details", Json.toJson(salesReturn.getDetails()));
+        return Json.stringify(json);
     }
     
     /**
