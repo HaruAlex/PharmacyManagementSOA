@@ -2,6 +2,7 @@ package repositories.adjustments;
 
 import com.google.inject.ImplementedBy;
 import models.adjustments.StockAdjustment;
+import models.adjustments.StockAdjustmentLedgerResponse;
 
 import java.util.List;
 import java.util.Optional;
@@ -53,4 +54,11 @@ public interface StockAdjustmentRepository {
 
     // Ghi nhận biến động điều chỉnh tồn kho vào sổ cái (ledger)
     void recordAdjustmentLedger(Long adjustmentId, Long branchId, Long drugId, Long lotId, int deltaQuantity, String reason);
+
+    // [BE-73] Lưu bản ghi lưu vết Stock Ledger chi tiết cho từng dòng điều chỉnh
+    StockAdjustmentLedgerResponse.StockLedgerRecord saveLedgerRecord(
+            StockAdjustmentLedgerResponse.StockLedgerRecord record);
+
+    // [BE-73] Lấy danh sách bản ghi lưu vết Stock Ledger theo ID phiếu điều chỉnh
+    List<StockAdjustmentLedgerResponse.StockLedgerRecord> findLedgerByAdjustmentId(Long adjustmentId);
 }

@@ -1,6 +1,7 @@
 package repositories.adjustments;
 
 import models.adjustments.StockAdjustment;
+import models.adjustments.StockAdjustmentLedgerResponse; // [BE-73] DTO lưu vết StockLedgerRecord
 
 import javax.inject.Singleton;
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
- * Triển khai Repository in-memory cho BE-34 khi chưa kết nối DB thật.
+ * Triển khai Repository in-memory cho BE-34 và bổ sung lưu vết cho BE-73 khi chưa kết nối DB thật.
  * Tự động seed dữ liệu mẫu để test API và unit test chạy độc lập.
  */
 @Singleton
@@ -43,6 +44,11 @@ public class InMemoryStockAdjustmentRepository implements StockAdjustmentReposit
     private final List<LedgerEntry> ledgerEntries = new ArrayList<>();
     private final AtomicLong idGenerator = new AtomicLong(1);
     private final AtomicLong itemIdGenerator = new AtomicLong(1);
+
+    // --- [BE-73] Bắt đầu vùng lưu trữ bản ghi lưu vết Stock Ledger chi tiết ---
+    private final List<StockAdjustmentLedgerResponse.StockLedgerRecord> detailedLedgerRecords = new ArrayList<>();
+    private final AtomicLong ledgerIdGenerator = new AtomicLong(1);
+    // --- [BE-73] Kết thúc vùng lưu trữ bản ghi lưu vết Stock Ledger chi tiết ---
 
     public InMemoryStockAdjustmentRepository() {
         // Seed dữ liệu mẫu khi chưa có DB thật để test nhanh mọi luồng
@@ -116,4 +122,29 @@ public class InMemoryStockAdjustmentRepository implements StockAdjustmentReposit
     private String key(Long branchId, Long lotId) {
         return branchId + ":" + lotId;
     }
+
+    // --- [BE-73] Bắt đầu các phương thức lưu và truy vấn Stock Ledger ---
+    /**
+     * [BE-73] Lưu một bản ghi lưu vết Stock Ledger vào bộ nhớ tạm (chờ nối SQL Server khi có DB thật).
+     */
+    @Override
+    public synchronized StockAdjustmentLedgerResponse.StockLedgerRecord saveLedgerRecord(
+            StockAdjustmentLedgerResponse.StockLedgerRecord record) {
+        if (record.getId() == null) {
+            record.setId(ledgerIdGenerator.getAndIncrement());
+        }
+        detailedLedgerRecords.add(record);
+        return record;
+    }
+
+    /**
+     * [BE-73] Truy vấn danh sách bản ghi lưu vết Stock Ledger theo ID phiếu điều chỉnh.
+     */
+    @Override
+    public synchronized List<StockAdjustmentLedgerResponse.StockLedgerRecord> findLedgerByAdjustmentId(Long adjustmentId) {
+        return detailedLedgerRecords.stream()
+                .filter(r -> adjustmentId != null && adjustmentId.equals(r.getAdjustmentId()))
+                .collect(Collectors.toList());
+    }
+    // --- [BE-73] Kết thúc các phương thức lưu và truy vấn Stock Ledger ---
 }

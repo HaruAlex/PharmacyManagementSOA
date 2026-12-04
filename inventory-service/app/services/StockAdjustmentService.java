@@ -5,6 +5,7 @@ import models.adjustments.StockAdjustmentActionRequest;
 import models.adjustments.StockAdjustmentCreateRequest;
 import models.adjustments.StockAdjustmentItem;
 import models.adjustments.StockAdjustmentItemRequest;
+import models.adjustments.StockAdjustmentLedgerResponse;
 import repositories.adjustments.InMemoryStockAdjustmentRepository;
 import repositories.adjustments.StockAdjustmentRepository;
 
@@ -162,5 +163,71 @@ public class StockAdjustmentService {
             adjustment.setNote(req.getReason());
         }
         return repository.save(adjustment);
+    }
+
+    /**
+     * [BE-73] Tạo phiếu điều chỉnh tồn có lý do (bắt buộc reason) và trả về kết quả bàn giao
+     * gồm Adjustment record (adjustment) + danh sách bản ghi lưu vết Stock Ledger (ledgerEntries).
+     */
+    public StockAdjustmentLedgerResponse createAdjustmentWithLedger(StockAdjustmentCreateRequest req) {
+        if (req == null) {
+            throw new IllegalArgumentException("Payload điều chỉnh tồn không được để trống");
+        }
+        if (req.getReason() == null || req.getReason().isBlank()) {
+            throw new IllegalArgumentException("Lý do điều chỉnh tồn (reason) là bắt buộc");
+        }
+
+        // Tạo phiếu điều chỉnh theo logic chuẩn
+        StockAdjustment savedAdjustment = createAdjustment(req);
+
+        String effectiveReason = req.getReason().trim();
+        List<StockAdjustmentLedgerResponse.StockLedgerRecord> ledgerList = new ArrayList<>();
+
+        // Sinh bản ghi lưu vết Stock Ledger cho từng dòng điều chỉnh
+        for (StockAdjustmentItem item : savedAdjustment.getItems()) {
+            String lineReason = (item.getReason() != null && !item.getReason().isBlank())
+                    ? item.getReason().trim()
+                    : effectiveReason;
+
+            // Ghi nhận biến động vào sổ cái
+            repository.recordAdjustmentLedger(
+                    savedAdjustment.getId(),
+                    savedAdjustment.getBranchId(),
+                    item.getDrugId(),
+                    item.getLotId(),
+                    item.getAdjustmentQuantity(),
+                    lineReason
+            );
+
+            StockAdjustmentLedgerResponse.StockLedgerRecord record =
+                    new StockAdjustmentLedgerResponse.StockLedgerRecord();
+            record.setAdjustmentId(savedAdjustment.getId());
+            record.setAdjustmentCode(savedAdjustment.getAdjustmentCode());
+            record.setBranchId(savedAdjustment.getBranchId());
+            record.setDrugId(item.getDrugId());
+            record.setLotId(item.getLotId());
+            record.setLotNumber(item.getLotNumber());
+            record.setMovementType(StockAdjustmentLedgerResponse.StockLedgerRecord.MOVEMENT_TYPE_ADJUSTMENT);
+            record.setReferenceType(StockAdjustmentLedgerResponse.StockLedgerRecord.REFERENCE_TYPE_ADJUSTMENT);
+            record.setDeltaQuantity(item.getAdjustmentQuantity());
+            record.setBalanceAfter(item.getAfterQuantity());
+            record.setReason(lineReason);
+            record.setCreatedBy(savedAdjustment.getCreatedBy());
+            record.setCreatedAt(savedAdjustment.getCreatedAt());
+
+            ledgerList.add(repository.saveLedgerRecord(record));
+        }
+
+        return new StockAdjustmentLedgerResponse(savedAdjustment, ledgerList);
+    }
+
+    /**
+     * [BE-73] Truy vấn danh sách bản ghi lưu vết Stock Ledger theo ID phiếu điều chỉnh.
+     */
+    public List<StockAdjustmentLedgerResponse.StockLedgerRecord> getLedgerByAdjustmentId(Long adjustmentId) {
+        if (adjustmentId == null || adjustmentId <= 0) {
+            throw new IllegalArgumentException("adjustmentId không hợp lệ");
+        }
+        return repository.findLedgerByAdjustmentId(adjustmentId);
     }
 }
