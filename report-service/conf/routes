@@ -12,7 +12,8 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 # REPORT SERVICE ENDPOINTS
 # ============================================================================
-# TODO: Implement các endpoint này
+GET     /api/v1/reports/purchases                 controllers.ReportController.purchaseReport(request: play.mvc.Http.Request)
+GET     /api/v1/reports/supplier-debts            controllers.ReportController.supplierDebtReport(request: play.mvc.Http.Request)
 
 # An example controller showing a sample home page
 GET     /                           controllers.HomeController.index()
