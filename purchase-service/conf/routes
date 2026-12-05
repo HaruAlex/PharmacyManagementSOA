@@ -12,7 +12,13 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 # PURCHASE SERVICE ENDPOINTS
 # ============================================================================
-# TODO: Implement các endpoint này
+GET     /api/v1/purchase/debts               controllers.PurchaseController.listDebts(request: play.mvc.Http.Request)
+GET     /api/v1/purchase/debts/:supplierId/transactions controllers.PurchaseController.debtTransactions(request: play.mvc.Http.Request, supplierId: Int)
+GET     /api/v1/purchase/debts/:supplierId   controllers.PurchaseController.getDebt(request: play.mvc.Http.Request, supplierId: Int)
+GET     /api/v1/purchase/payments            controllers.PurchaseController.listPayments(request: play.mvc.Http.Request)
+POST    /api/v1/purchase/payments            controllers.PurchaseController.createPayment(request: play.mvc.Http.Request)
+GET     /api/v1/purchase/payments/:paymentId controllers.PurchaseController.getPayment(request: play.mvc.Http.Request, paymentId: Long)
+POST    /api/v1/purchase/receipts/price-check controllers.PurchaseController.checkPrices(request: play.mvc.Http.Request)
 
 # An example controller showing a sample home page
 GET     /                           controllers.HomeController.index()
