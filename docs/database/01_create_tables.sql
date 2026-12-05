@@ -200,7 +200,6 @@ CREATE TABLE purchase.PurchaseOrders (
     OrderDate DATETIME2(0) NOT NULL CONSTRAINT DF_PurchaseOrders_Date DEFAULT SYSDATETIME(),
     Status VARCHAR(20) NOT NULL CONSTRAINT DF_PurchaseOrders_Status DEFAULT 'DRAFT',
     Note NVARCHAR(500) NULL,
-    CONSTRAINT FK_PurchaseOrders_Users FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
     CONSTRAINT CK_PurchaseOrders_Status CHECK (Status IN ('DRAFT','SUBMITTED','APPROVED','CANCELLED'))
 );
 
@@ -228,9 +227,7 @@ CREATE TABLE purchase.PurchaseReceipts (
     TotalAmount DECIMAL(18,2) NOT NULL CONSTRAINT DF_PurchaseReceipts_Total DEFAULT 0,
     Note NVARCHAR(500) NULL,
     CONSTRAINT FK_Receipts_Order FOREIGN KEY (PurchaseOrderId) REFERENCES purchase.PurchaseOrders(PurchaseOrderId),
-    CONSTRAINT FK_Receipts_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT FK_Receipts_ApprovedBy FOREIGN KEY (ApprovedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT CK_Receipts_Status CHECK (Status IN ('DRAFT','SUBMITTED','APPROVED','CANCELLED')),
+    CONSTRAINT CK_Receipts_Status CHECK (Status IN ('DRAFT','SUBMITTED','APPROVAL_PENDING','APPROVED','CANCELLED')),
     CONSTRAINT CK_Receipts_Total CHECK (TotalAmount >= 0)
 );
 
@@ -258,8 +255,7 @@ CREATE TABLE purchase.SupplierReturns (
     ReturnDate DATETIME2(0) NOT NULL CONSTRAINT DF_SupplierReturns_Date DEFAULT SYSDATETIME(),
     Status VARCHAR(20) NOT NULL CONSTRAINT DF_SupplierReturns_Status DEFAULT 'DRAFT',
     Reason NVARCHAR(300) NULL,
-    CONSTRAINT FK_SupplierReturns_Users FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT CK_SupplierReturns_Status CHECK (Status IN ('DRAFT','APPROVED','CANCELLED'))
+    CONSTRAINT CK_SupplierReturns_Status CHECK (Status IN ('DRAFT','CONFIRMATION_PENDING','APPROVED','CANCELLED'))
 );
 
 CREATE TABLE purchase.SupplierReturnDetails (
@@ -283,7 +279,6 @@ CREATE TABLE purchase.SupplierPayments (
     Amount DECIMAL(18,2) NOT NULL,
     PaymentMethod VARCHAR(20) NOT NULL,
     Note NVARCHAR(300) NULL,
-    CONSTRAINT FK_SupplierPayments_Users FOREIGN KEY (PaidBy) REFERENCES auth.Users(UserId),
     CONSTRAINT CK_SupplierPayments_Amount CHECK (Amount > 0),
     CONSTRAINT CK_SupplierPayments_Method CHECK (PaymentMethod IN ('CASH','BANK_TRANSFER'))
 );
@@ -300,7 +295,6 @@ CREATE TABLE inventory.DrugLots (
     UnitCostBase DECIMAL(18,2) NOT NULL,
     ReceivedAt DATETIME2(0) NOT NULL CONSTRAINT DF_DrugLots_ReceivedAt DEFAULT SYSDATETIME(),
     IsBlocked BIT NOT NULL CONSTRAINT DF_DrugLots_Blocked DEFAULT 0,
-    CONSTRAINT FK_DrugLots_ReceiptDetail FOREIGN KEY (PurchaseReceiptDetailId) REFERENCES purchase.PurchaseReceiptDetails(PurchaseReceiptDetailId),
     CONSTRAINT UQ_DrugLots_Branch_Drug_Lot UNIQUE (BranchId, DrugId, LotNumber),
     CONSTRAINT CK_DrugLots_Cost CHECK (UnitCostBase >= 0),
     CONSTRAINT CK_DrugLots_Expiry CHECK (ManufactureDate IS NULL OR ExpiryDate > ManufactureDate)
@@ -328,11 +322,11 @@ CREATE TABLE inventory.StockLedger (
     CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_StockLedger_Created DEFAULT SYSDATETIME(),
     Note NVARCHAR(300) NULL,
     CONSTRAINT FK_StockLedger_Lots FOREIGN KEY (LotId) REFERENCES inventory.DrugLots(LotId),
-    CONSTRAINT FK_StockLedger_Users FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
     CONSTRAINT CK_StockLedger_Type CHECK (TransactionType IN ('PURCHASE_IN','SALE_OUT','SALE_RETURN','SUPPLIER_RETURN','TRANSFER_OUT','TRANSFER_IN','STOCKTAKE','DISPOSAL')),
     CONSTRAINT CK_StockLedger_Quantity CHECK (QuantityChange <> 0)
 );
 CREATE INDEX IX_StockLedger_Branch_Drug_Date ON inventory.StockLedger(BranchId, DrugId, CreatedAt);
+CREATE INDEX IX_StockLedger_Reference ON inventory.StockLedger(ReferenceType, ReferenceId, TransactionType, LotId);
 
 CREATE TABLE inventory.StockTransfers (
     TransferId BIGINT IDENTITY(1,1) PRIMARY KEY,

@@ -8,6 +8,9 @@
 # Dùng cho Consul health check và monitoring
 GET     /health                             controllers.HealthController.health()
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
+GET     /internal/suppliers/:id/exists      controllers.InternalReferenceController.supplierExists(id: Int)
+GET     /internal/branches/:id/exists       controllers.InternalReferenceController.branchExists(id: Int)
+GET     /internal/drugs/:id/exists          controllers.InternalReferenceController.drugExists(id: Int)
 
 # ============================================================================
 # CATALOG SERVICE ENDPOINTS

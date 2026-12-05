@@ -8,6 +8,9 @@
 # Dùng cho Consul health check và monitoring
 GET     /health                             controllers.HealthController.health()
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
+GET     /internal/lots/:id                  controllers.InternalPurchaseController.getLot(id: Long)
+POST    /internal/purchase-receipts/:receiptId/receive controllers.InternalPurchaseController.receivePurchaseReceipt(request: play.mvc.Http.Request, receiptId: Long)
+POST    /internal/supplier-returns/:returnId/confirm controllers.InternalPurchaseController.confirmSupplierReturn(request: play.mvc.Http.Request, returnId: Long)
 
 # ============================================================================
 # INVENTORY SERVICE ENDPOINTS

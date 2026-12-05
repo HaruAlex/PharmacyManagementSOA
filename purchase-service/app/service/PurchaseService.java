@@ -1,8 +1,8 @@
 package service;
 
 import exception.PurchaseException;
-import play.db.Database;
-import play.mvc.Http;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import play.libs.Json;
 import repository.PurchaseRepository;
 
 import javax.inject.Inject;
@@ -20,10 +20,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 @Singleton
 public class PurchaseService {
     private final PurchaseRepository repository;
+    private final PurchaseServiceClient serviceClient;
 
     @Inject
-    public PurchaseService(PurchaseRepository repository) {
+    public PurchaseService(PurchaseRepository repository, PurchaseServiceClient serviceClient) {
         this.repository = repository;
+        this.serviceClient = serviceClient;
     }
 
     public long createPurchaseOrder(JsonNode body) {
@@ -314,14 +316,36 @@ public class PurchaseService {
         }
         Integer approvedBy = intOptional(body, "approvedBy");
         if ("APPROVED".equals(status) && approvedBy == null) approvedBy = receipt.createdBy;
+        if (status.equals(receipt.status)) return;
+        boolean approvalPending = "APPROVAL_PENDING".equals(receipt.status);
+        if ("APPROVED".equals(status) && !"SUBMITTED".equals(receipt.status) && !approvalPending) {
+            throw conflict("Only a SUBMITTED receipt can be approved");
+        }
         if (approvedBy != null) requireUser(approvedBy);
         try {
             if ("SUBMITTED".equals(status) || "APPROVED".equals(status)) {
                 validateDetailsBeforeSubmit(receiptId);
             }
-            if (!repository.transitionReceipt(receiptId, status, approvedBy)) throw notFound("Purchase receipt not found");
+            if ("APPROVED".equals(status)) {
+                if (!repository.beginReceiptApproval(receiptId)) {
+                    PurchaseRepository.ReceiptRow current = getReceipt(receiptId);
+                    if ("APPROVED".equals(current.status)) return;
+                    throw conflict("Purchase receipt status changed concurrently");
+                }
+                serviceClient.post("inventory-service", "/internal/purchase-receipts/" + receiptId + "/receive",
+                        receiptInventoryRequest(receipt, approvedBy));
+                if (!repository.finishReceiptApproval(receiptId, approvedBy)) {
+                    throw conflict("Unable to complete purchase receipt approval; retry the approval");
+                }
+                return;
+            }
+            if (!repository.transitionReceipt(receiptId, status, approvedBy)) {
+                PurchaseRepository.ReceiptRow current = getReceipt(receiptId);
+                if (!status.equals(current.status)) throw conflict("Purchase receipt status changed concurrently");
+            }
         } catch (IllegalArgumentException e) {
-            throw conflict(e.getMessage());
+            PurchaseRepository.ReceiptRow current = getReceipt(receiptId);
+            if (!status.equals(current.status)) throw conflict(e.getMessage());
         } catch (SQLException e) {
             throw sqlError(e);
         }
@@ -344,6 +368,30 @@ public class PurchaseService {
     private List<PurchaseRepository.ReceiptDetailRow> validateAndNormalizeRows(
             List<PurchaseRepository.ReceiptDetailRow> details) {
         return details;
+    }
+
+    private JsonNode receiptInventoryRequest(PurchaseRepository.ReceiptRow receipt, int approvedBy) {
+        ObjectNode request = Json.newObject().put("branchId", receipt.branchId).put("createdBy", approvedBy);
+        com.fasterxml.jackson.databind.node.ArrayNode details = Json.newArray();
+        try {
+            for (PurchaseRepository.ReceiptDetailRow detail : repository.getReceiptDetails(receipt.id)) {
+                ObjectNode item = Json.newObject()
+                        .put("purchaseReceiptDetailId", detail.id)
+                        .put("drugId", detail.drugId)
+                        .put("lotNumber", detail.lotNumber)
+                        .put("expiryDate", detail.expiryDate.toLocalDate().toString())
+                        .put("quantity", detail.quantity)
+                        .put("unitCost", detail.unitCost);
+                if (detail.manufactureDate != null) {
+                    item.put("manufactureDate", detail.manufactureDate.toLocalDate().toString());
+                }
+                details.add(item);
+            }
+        } catch (SQLException e) {
+            throw sqlError(e);
+        }
+        request.set("details", details);
+        return request;
     }
 
     private PurchaseRepository.OrderDetail parsePurchaseOrderDetail(JsonNode body) {
@@ -379,8 +427,15 @@ public class PurchaseService {
             requirePositive(d.quantity, "Quantity");
             requireNonNegative(d.unitCost, "Unit cost");
             try {
-                if (!repository.lotExists(d.lotId)) throw notFound("Lot not found");
-                if (!repository.lotBelongsToSupplier(d.lotId, supplierId, branchId)) {
+                JsonNode lot = serviceClient.get("inventory-service", "/internal/lots/" + d.lotId);
+                if (lot.path("branchId").asInt() != branchId) {
+                    throw badRequest("Lot does not belong to this branch");
+                }
+                JsonNode receiptDetailId = lot.get("purchaseReceiptDetailId");
+                if (receiptDetailId == null || !receiptDetailId.canConvertToLong()) {
+                    throw badRequest("Lot is not linked to an approved purchase receipt");
+                }
+                if (!repository.receiptDetailBelongsToSupplier(receiptDetailId.asLong(), supplierId, branchId)) {
                     throw badRequest("Lot does not belong to this supplier and branch");
                 }
             } catch (SQLException e) {
@@ -426,11 +481,35 @@ public class PurchaseService {
 
     public void confirmSupplierReturn(long id, JsonNode body) {
         PurchaseRepository.ReturnRow row = getSupplierReturn(id);
+        if ("APPROVED".equals(row.status)) return;
+        if (!"DRAFT".equals(row.status) && !"CONFIRMATION_PENDING".equals(row.status)) {
+            throw conflict("Only a DRAFT supplier return can be confirmed");
+        }
         int createdBy = body != null && body.has("createdBy")
                 ? body.get("createdBy").asInt() : row.createdBy;
         requireUser(createdBy);
         try {
-            if (!repository.confirmSupplierReturn(id, createdBy)) throw notFound("Supplier return not found");
+            List<PurchaseRepository.ReturnDetailRow> details = repository.getSupplierReturnDetails(id);
+            if (details.isEmpty()) throw badRequest("Supplier return must contain at least one detail");
+            ObjectNode request = Json.newObject().put("branchId", row.branchId).put("createdBy", createdBy);
+            com.fasterxml.jackson.databind.node.ArrayNode inventoryDetails = Json.newArray();
+            for (PurchaseRepository.ReturnDetailRow detail : details) {
+                inventoryDetails.add(Json.newObject().put("lotId", detail.lotId)
+                        .put("quantity", detail.quantity).put("unitCost", detail.unitCost));
+            }
+            request.set("details", inventoryDetails);
+            if (!repository.beginSupplierReturnConfirmation(id)) {
+                PurchaseRepository.ReturnRow current = getSupplierReturn(id);
+                if ("APPROVED".equals(current.status)) return;
+                throw conflict("Supplier return status changed concurrently");
+            }
+            serviceClient.post("inventory-service", "/internal/supplier-returns/" + id + "/confirm", request);
+            if (!repository.finishSupplierReturnConfirmation(id)) {
+                PurchaseRepository.ReturnRow current = getSupplierReturn(id);
+                if (!"APPROVED".equals(current.status)) {
+                    throw conflict("Unable to complete supplier return confirmation; retry the confirmation");
+                }
+            }
         } catch (IllegalArgumentException e) {
             throw conflict(e.getMessage());
         } catch (SQLException e) {
@@ -530,34 +609,26 @@ public class PurchaseService {
     }
 
     private void requireSupplier(int id) {
-        try {
-            if (!repository.supplierExists(id)) throw notFound("Supplier not found");
-        } catch (SQLException e) {
-            throw sqlError(e);
+        if (!serviceClient.exists("catalog-service", "/internal/suppliers/" + id + "/exists")) {
+            throw notFound("Supplier not found");
         }
     }
 
     private void requireBranch(int id) {
-        try {
-            if (!repository.branchExists(id)) throw notFound("Branch not found");
-        } catch (SQLException e) {
-            throw sqlError(e);
+        if (!serviceClient.exists("catalog-service", "/internal/branches/" + id + "/exists")) {
+            throw notFound("Branch not found");
         }
     }
 
     private void requireUser(int id) {
-        try {
-            if (!repository.userExists(id)) throw notFound("User not found");
-        } catch (SQLException e) {
-            throw sqlError(e);
+        if (!serviceClient.exists("auth-service", "/internal/users/" + id + "/exists")) {
+            throw notFound("User not found");
         }
     }
 
     private void requireDrug(int id) {
-        try {
-            if (!repository.drugExists(id)) throw notFound("Product not found");
-        } catch (SQLException e) {
-            throw sqlError(e);
+        if (!serviceClient.exists("catalog-service", "/internal/drugs/" + id + "/exists")) {
+            throw notFound("Product not found");
         }
     }
 

@@ -8,6 +8,7 @@
 # Dùng cho Consul health check và monitoring
 GET     /health                             controllers.HealthController.health()
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
+GET     /internal/users/:id/exists          controllers.InternalReferenceController.userExists(id: Int)
 
 # ============================================================================
 # AUTHENTICATION & AUTHORIZATION ENDPOINTS

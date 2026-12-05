@@ -32,14 +32,17 @@ public class GatewayController extends Controller {
     }
     
     public CompletionStage<Result> proxyAuth(String path) {
+        if (isInternalPath(path)) return internalPathNotFound();
         return proxyToService("auth-service", path);
     }
     
     public CompletionStage<Result> proxyCatalog(String path) {
+        if (isInternalPath(path)) return internalPathNotFound();
         return proxyToService("catalog-service", path);
     }
     
     public CompletionStage<Result> proxyInventory(String path) {
+        if (isInternalPath(path)) return internalPathNotFound();
         return proxyToService("inventory-service", path);
     }
     
@@ -53,6 +56,16 @@ public class GatewayController extends Controller {
     
     public CompletionStage<Result> proxyReport(String path) {
         return proxyToService("report-service", path);
+    }
+
+    private boolean isInternalPath(String path) {
+        return path != null && (path.equals("internal") || path.startsWith("internal/"));
+    }
+
+    private CompletionStage<Result> internalPathNotFound() {
+        return CompletableFuture.completedFuture(
+            Results.notFound("{\"error\":\"Not found\"}").as("application/json")
+        );
     }
     
     /**

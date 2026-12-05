@@ -20,31 +20,6 @@ public class PurchaseRepository {
         this.database = database;
     }
 
-    public boolean supplierExists(int supplierId) throws SQLException {
-        return exists("SELECT 1 FROM catalog.Suppliers WHERE SupplierId=? AND IsActive=1", supplierId);
-    }
-
-    public boolean branchExists(int branchId) throws SQLException {
-        return exists("SELECT 1 FROM catalog.Branches WHERE BranchId=? AND IsActive=1", branchId);
-    }
-
-    public boolean userExists(int userId) throws SQLException {
-        return exists("SELECT 1 FROM auth.Users WHERE UserId=? AND IsActive=1", userId);
-    }
-
-    public boolean drugExists(int drugId) throws SQLException {
-        return exists("SELECT 1 FROM catalog.Drugs WHERE DrugId=? AND IsActive=1", drugId);
-    }
-
-    private boolean exists(String sql, int id) throws SQLException {
-        try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
-            ps.setInt(1, id);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
     public long createPurchaseOrder(String code, int supplierId, int branchId, int createdBy,
                                     Timestamp orderDate, String note, List<OrderDetail> details) throws SQLException {
         Connection c = database.getConnection();
@@ -458,17 +433,14 @@ public class PurchaseRepository {
             }
             boolean valid = ("DRAFT".equals(current) && "SUBMITTED".equals(newStatus))
                     || ("DRAFT".equals(current) && "CANCELLED".equals(newStatus))
-                    || ("SUBMITTED".equals(current) && "APPROVED".equals(newStatus))
                     || ("SUBMITTED".equals(current) && "CANCELLED".equals(newStatus));
             if (!valid) throw new IllegalArgumentException("Invalid receipt status transition: " + current + " -> " + newStatus);
-            if ("APPROVED".equals(newStatus)) {
-                approveInventoryAndReceipt(c, receiptId, approvedBy);
-            } else {
-                try (PreparedStatement ps = c.prepareStatement("UPDATE purchase.PurchaseReceipts SET Status=? WHERE PurchaseReceiptId=?")) {
-                    ps.setString(1, newStatus);
-                    ps.setLong(2, receiptId);
-                    ps.executeUpdate();
-                }
+            try (PreparedStatement ps = c.prepareStatement(
+                    "UPDATE purchase.PurchaseReceipts SET Status=?,ApprovedBy=? WHERE PurchaseReceiptId=?")) {
+                ps.setString(1, newStatus);
+                if (approvedBy == null) ps.setNull(2, Types.INTEGER); else ps.setInt(2, approvedBy);
+                ps.setLong(3, receiptId);
+                ps.executeUpdate();
             }
             c.commit();
             return true;
@@ -480,108 +452,28 @@ public class PurchaseRepository {
         }
     }
 
-    private void approveInventoryAndReceipt(Connection c, long receiptId, Integer approvedBy) throws SQLException {
-        int branchId;
-        int createdBy;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT BranchId,CreatedBy FROM purchase.PurchaseReceipts WHERE PurchaseReceiptId=?")) {
+    public boolean beginReceiptApproval(long receiptId) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE purchase.PurchaseReceipts SET Status='APPROVAL_PENDING' " +
+                             "WHERE PurchaseReceiptId=? AND Status='SUBMITTED'")) {
             ps.setLong(1, receiptId);
-            try (ResultSet rs = ps.executeQuery()) {
-                rs.next();
-                branchId = rs.getInt("BranchId");
-                createdBy = rs.getInt("CreatedBy");
-            }
+            if (ps.executeUpdate() > 0) return true;
         }
-        int actor = approvedBy != null ? approvedBy : createdBy;
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT PurchaseReceiptDetailId,DrugId,LotNumber,ExpiryDate,ManufactureDate,QuantityBase,UnitCostBase " +
-                "FROM purchase.PurchaseReceiptDetails WHERE PurchaseReceiptId=?")) {
-            ps.setLong(1, receiptId);
-            try (ResultSet rs = ps.executeQuery()) {
-                while (rs.next()) {
-                    long detailId = rs.getLong("PurchaseReceiptDetailId");
-                    int drugId = rs.getInt("DrugId");
-                    String lotNumber = rs.getString("LotNumber");
-                    Date expiry = rs.getDate("ExpiryDate");
-                    Date manufacture = rs.getDate("ManufactureDate");
-                    BigDecimal quantity = rs.getBigDecimal("QuantityBase");
-                    BigDecimal cost = rs.getBigDecimal("UnitCostBase");
-                    long lotId = ensureLot(c, branchId, drugId, detailId, lotNumber, manufacture, expiry, cost);
-                    try (PreparedStatement stock = c.prepareStatement(
-                            "UPDATE inventory.StockByLot SET QuantityBase=QuantityBase+?,UpdatedAt=SYSDATETIME() WHERE LotId=?")) {
-                        stock.setBigDecimal(1, quantity);
-                        stock.setLong(2, lotId);
-                        if (stock.executeUpdate() == 0) {
-                            try (PreparedStatement insert = c.prepareStatement(
-                                    "INSERT INTO inventory.StockByLot(LotId,QuantityBase) VALUES(?,?)")) {
-                                insert.setLong(1, lotId);
-                                insert.setBigDecimal(2, quantity);
-                                insert.executeUpdate();
-                            }
-                        }
-                    }
-                    try (PreparedStatement ledger = c.prepareStatement(
-                            "INSERT INTO inventory.StockLedger(BranchId,DrugId,LotId,TransactionType,ReferenceType,ReferenceId,QuantityChange,UnitCostBase,CreatedBy,Note) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                        ledger.setInt(1, branchId);
-                        ledger.setInt(2, drugId);
-                        ledger.setLong(3, lotId);
-                        ledger.setString(4, "PURCHASE_IN");
-                        ledger.setString(5, "PURCHASE_RECEIPT");
-                        ledger.setLong(6, receiptId);
-                        ledger.setBigDecimal(7, quantity);
-                        ledger.setBigDecimal(8, cost);
-                        ledger.setInt(9, actor);
-                        ledger.setString(10, "Approved purchase receipt");
-                        ledger.executeUpdate();
-                    }
-                }
-            }
-        }
-        try (PreparedStatement ps = c.prepareStatement(
-                "UPDATE purchase.PurchaseReceipts SET Status='APPROVED',ApprovedBy=? WHERE PurchaseReceiptId=?")) {
-            ps.setInt(1, actor);
-            ps.setLong(2, receiptId);
-            ps.executeUpdate();
-        }
+        String current = getReceiptStatus(receiptId);
+        return "APPROVAL_PENDING".equals(current) || "APPROVED".equals(current);
     }
 
-    private long ensureLot(Connection c, int branchId, int drugId, long detailId, String lotNumber,
-                           Date manufacture, Date expiry, BigDecimal cost) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT LotId,ManufactureDate,ExpiryDate FROM inventory.DrugLots " +
-                "WHERE BranchId=? AND DrugId=? AND LotNumber=?")) {
-            ps.setInt(1, branchId);
-            ps.setInt(2, drugId);
-            ps.setString(3, lotNumber);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    Date existingManufacture = rs.getDate("ManufactureDate");
-                    Date existingExpiry = rs.getDate("ExpiryDate");
-                    if (!java.util.Objects.equals(existingManufacture, manufacture)
-                            || !java.util.Objects.equals(existingExpiry, expiry)) {
-                        throw new SQLException("Lot number already exists with different dates", "23000");
-                    }
-                    return rs.getLong("LotId");
-                }
-            }
+    public boolean finishReceiptApproval(long receiptId, int approvedBy) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE purchase.PurchaseReceipts SET Status='APPROVED',ApprovedBy=? " +
+                             "WHERE PurchaseReceiptId=? AND Status='APPROVAL_PENDING'")) {
+            ps.setInt(1, approvedBy);
+            ps.setLong(2, receiptId);
+            if (ps.executeUpdate() > 0) return true;
         }
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO inventory.DrugLots(BranchId,DrugId,PurchaseReceiptDetailId,LotNumber,ManufactureDate,ExpiryDate,UnitCostBase) " +
-                "VALUES(?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, branchId);
-            ps.setInt(2, drugId);
-            ps.setLong(3, detailId);
-            ps.setString(4, lotNumber);
-            if (manufacture == null) ps.setNull(5, Types.DATE); else ps.setDate(5, manufacture);
-            ps.setDate(6, expiry);
-            ps.setBigDecimal(7, cost);
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                rs.next();
-                return rs.getLong(1);
-            }
-        }
+        return "APPROVED".equals(getReceiptStatus(receiptId));
     }
 
     private void recalculateReceiptTotal(Connection c, long receiptId) throws SQLException {
@@ -681,71 +573,37 @@ public class PurchaseRepository {
         }
     }
 
-    public boolean confirmSupplierReturn(long returnId, int createdBy) throws SQLException {
-        Connection c = database.getConnection();
-        try {
-            c.setAutoCommit(false);
-            String status;
-            int branchId;
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT Status,BranchId FROM purchase.SupplierReturns WITH (UPDLOCK,ROWLOCK) WHERE SupplierReturnId=?")) {
-                ps.setLong(1, returnId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    if (!rs.next()) return false;
-                    status = rs.getString("Status");
-                    branchId = rs.getInt("BranchId");
-                }
+    public boolean beginSupplierReturnConfirmation(long returnId) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE purchase.SupplierReturns SET Status='CONFIRMATION_PENDING' " +
+                             "WHERE SupplierReturnId=? AND Status='DRAFT'")) {
+            ps.setLong(1, returnId);
+            if (ps.executeUpdate() > 0) return true;
+        }
+        String current = getSupplierReturnStatus(returnId);
+        return "CONFIRMATION_PENDING".equals(current) || "APPROVED".equals(current);
+    }
+
+    public boolean finishSupplierReturnConfirmation(long returnId) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE purchase.SupplierReturns SET Status='APPROVED' " +
+                             "WHERE SupplierReturnId=? AND Status='CONFIRMATION_PENDING'")) {
+            ps.setLong(1, returnId);
+            if (ps.executeUpdate() > 0) return true;
+        }
+        return "APPROVED".equals(getSupplierReturnStatus(returnId));
+    }
+
+    private String getSupplierReturnStatus(long returnId) throws SQLException {
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "SELECT Status FROM purchase.SupplierReturns WHERE SupplierReturnId=?")) {
+            ps.setLong(1, returnId);
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
             }
-            if (!"DRAFT".equals(status)) throw new IllegalArgumentException("Only DRAFT supplier return can be confirmed");
-            try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT d.LotId,d.QuantityBase,d.UnitCostBase,l.DrugId " +
-                    "FROM purchase.SupplierReturnDetails d JOIN inventory.DrugLots l ON l.LotId=d.LotId " +
-                    "WHERE d.SupplierReturnId=?")) {
-                ps.setLong(1, returnId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    while (rs.next()) {
-                        long lotId = rs.getLong("LotId");
-                        int drugId = rs.getInt("DrugId");
-                        BigDecimal quantity = rs.getBigDecimal("QuantityBase");
-                        BigDecimal cost = rs.getBigDecimal("UnitCostBase");
-                        try (PreparedStatement stock = c.prepareStatement(
-                                "UPDATE inventory.StockByLot SET QuantityBase=QuantityBase-?,UpdatedAt=SYSDATETIME() " +
-                                "WHERE LotId=? AND QuantityBase>=?")) {
-                            stock.setBigDecimal(1, quantity);
-                            stock.setLong(2, lotId);
-                            stock.setBigDecimal(3, quantity);
-                            if (stock.executeUpdate() != 1) throw new SQLException("Return quantity exceeds available stock");
-                        }
-                        try (PreparedStatement ledger = c.prepareStatement(
-                                "INSERT INTO inventory.StockLedger(BranchId,DrugId,LotId,TransactionType,ReferenceType,ReferenceId,QuantityChange,UnitCostBase,CreatedBy,Note) " +
-                                "VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                            ledger.setInt(1, branchId);
-                            ledger.setInt(2, drugId);
-                            ledger.setLong(3, lotId);
-                            ledger.setString(4, "SUPPLIER_RETURN");
-                            ledger.setString(5, "SUPPLIER_RETURN");
-                            ledger.setLong(6, returnId);
-                            ledger.setBigDecimal(7, quantity.negate());
-                            ledger.setBigDecimal(8, cost);
-                            ledger.setInt(9, createdBy);
-                            ledger.setString(10, "Supplier return confirmed");
-                            ledger.executeUpdate();
-                        }
-                    }
-                }
-            }
-            try (PreparedStatement ps = c.prepareStatement(
-                    "UPDATE purchase.SupplierReturns SET Status='APPROVED' WHERE SupplierReturnId=?")) {
-                ps.setLong(1, returnId);
-                ps.executeUpdate();
-            }
-            c.commit();
-            return true;
-        } catch (SQLException e) {
-            c.rollback();
-            throw e;
-        } finally {
-            c.close();
         }
     }
 
@@ -826,26 +684,15 @@ public class PurchaseRepository {
         }
     }
 
-    public boolean lotBelongsToSupplier(long lotId, int supplierId, int branchId) throws SQLException {
+    public boolean receiptDetailBelongsToSupplier(long receiptDetailId, int supplierId, int branchId) throws SQLException {
         try (Connection c = database.getConnection();
              PreparedStatement ps = c.prepareStatement(
-                     "SELECT 1 FROM inventory.DrugLots l " +
-                     "JOIN purchase.PurchaseReceiptDetails rd ON rd.PurchaseReceiptDetailId=l.PurchaseReceiptDetailId " +
+                     "SELECT 1 FROM purchase.PurchaseReceiptDetails rd " +
                      "JOIN purchase.PurchaseReceipts r ON r.PurchaseReceiptId=rd.PurchaseReceiptId " +
-                     "WHERE l.LotId=? AND r.SupplierId=? AND l.BranchId=? AND r.Status='APPROVED'")) {
-            ps.setLong(1, lotId);
+                     "WHERE rd.PurchaseReceiptDetailId=? AND r.SupplierId=? AND r.BranchId=? AND r.Status='APPROVED'")) {
+            ps.setLong(1, receiptDetailId);
             ps.setInt(2, supplierId);
             ps.setInt(3, branchId);
-            try (ResultSet rs = ps.executeQuery()) {
-                return rs.next();
-            }
-        }
-    }
-
-    public boolean lotExists(long lotId) throws SQLException {
-        try (Connection c = database.getConnection();
-             PreparedStatement ps = c.prepareStatement("SELECT 1 FROM inventory.DrugLots WHERE LotId=?")) {
-            ps.setLong(1, lotId);
             try (ResultSet rs = ps.executeQuery()) {
                 return rs.next();
             }
