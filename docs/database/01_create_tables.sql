@@ -248,6 +248,14 @@ CREATE TABLE purchase.PurchaseReceiptDetails (
     CONSTRAINT CK_PRD_Cost CHECK (UnitCostBase >= 0),
     CONSTRAINT CK_PRD_Expiry CHECK (ManufactureDate IS NULL OR ExpiryDate > ManufactureDate)
 );
+CREATE UNIQUE INDEX UX_PRD_Receipt_Drug_Lot
+    ON purchase.PurchaseReceiptDetails(PurchaseReceiptId, DrugId, LotNumber);
+CREATE INDEX IX_PRD_Drug_CostHistory
+    ON purchase.PurchaseReceiptDetails(DrugId, PurchaseReceiptId)
+    INCLUDE (QuantityBase, UnitCostBase);
+CREATE INDEX IX_PurchaseReceipts_SupplierBranchDate
+    ON purchase.PurchaseReceipts(SupplierId, BranchId, Status, ReceiptDate)
+    INCLUDE (TotalAmount);
 
 CREATE TABLE purchase.SupplierReturns (
     SupplierReturnId BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -272,6 +280,11 @@ CREATE TABLE purchase.SupplierReturnDetails (
     CONSTRAINT CK_SupplierReturnDetails_Qty CHECK (QuantityBase > 0),
     CONSTRAINT CK_SupplierReturnDetails_Cost CHECK (UnitCostBase >= 0)
 );
+CREATE INDEX IX_SupplierReturns_SupplierBranchDate
+    ON purchase.SupplierReturns(SupplierId, BranchId, Status, ReturnDate);
+CREATE INDEX IX_SupplierReturnDetails_Return
+    ON purchase.SupplierReturnDetails(SupplierReturnId)
+    INCLUDE (QuantityBase, UnitCostBase);
 
 CREATE TABLE purchase.SupplierPayments (
     SupplierPaymentId BIGINT IDENTITY(1,1) PRIMARY KEY,
@@ -283,10 +296,31 @@ CREATE TABLE purchase.SupplierPayments (
     Amount DECIMAL(18,2) NOT NULL,
     PaymentMethod VARCHAR(20) NOT NULL,
     Note NVARCHAR(300) NULL,
+    IdempotencyKey VARCHAR(100) NULL,
+    RequestHash CHAR(64) NULL,
     CONSTRAINT FK_SupplierPayments_Users FOREIGN KEY (PaidBy) REFERENCES auth.Users(UserId),
     CONSTRAINT CK_SupplierPayments_Amount CHECK (Amount > 0),
     CONSTRAINT CK_SupplierPayments_Method CHECK (PaymentMethod IN ('CASH','BANK_TRANSFER'))
 );
+
+CREATE UNIQUE INDEX UX_SupplierPayments_IdempotencyKey
+    ON purchase.SupplierPayments(IdempotencyKey) WHERE IdempotencyKey IS NOT NULL;
+CREATE INDEX IX_SupplierPayments_SupplierDate
+    ON purchase.SupplierPayments(SupplierId, PaymentDate)
+    INCLUDE (BranchId, Amount);
+
+CREATE TABLE purchase.SupplierPaymentAllocations (
+    SupplierPaymentId BIGINT NOT NULL,
+    BranchId INT NOT NULL,
+    Amount DECIMAL(18,2) NOT NULL,
+    CONSTRAINT PK_SupplierPaymentAllocations PRIMARY KEY (SupplierPaymentId, BranchId),
+    CONSTRAINT FK_SupplierPaymentAllocations_Payments
+        FOREIGN KEY (SupplierPaymentId) REFERENCES purchase.SupplierPayments(SupplierPaymentId),
+    CONSTRAINT CK_SupplierPaymentAllocations_Amount CHECK (Amount > 0)
+);
+
+CREATE INDEX IX_SupplierPaymentAllocations_Branch
+    ON purchase.SupplierPaymentAllocations(BranchId, SupplierPaymentId);
 
 /* ============================ INVENTORY SERVICE ============================ */
 CREATE TABLE inventory.DrugLots (
