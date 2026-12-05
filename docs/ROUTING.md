@@ -22,7 +22,8 @@ until the user confirms that no callers depend on it.
 | `/api/inventory/transfers` | `inventory-service` | `/api/v1/inventory/transfers` | Specific route takes precedence over `/api/inventory`. |
 | `/api/inventory/drug-lots` | `inventory-service` | `/api/drug-lots` | Specific route takes precedence over `/api/inventory`. |
 | `/api/sales` | `sales-service` | unchanged suffix | For example, `/api/sales/invoices/create` forwards to `/invoices/create`. |
-| `/report` | `report-service` | unchanged suffix | Existing Gateway route retained; the Report Service itself remains out of scope. Requests now require a valid token. |
+| `/api/reports` | `report-service` | `/api/v1/reports` | Các API doanh thu, lợi nhuận và xuất báo cáo được chuyển tới Report Service. |
+| `/report` | `report-service` | unchanged suffix | Alias cũ được giữ tương thích; yêu cầu phải có token hợp lệ. |
 
 The resolver queries only passing Consul instances, caches results for the
 configured short TTL, and selects instances round-robin. Network failures and
@@ -49,6 +50,7 @@ The configured policy uses Auth role codes:
 | `/api/inventory` | GET, HEAD | AD, WH, SP |
 | `/api/inventory` | POST, PUT, PATCH, DELETE | AD, WH |
 | `/api/sales` | GET, HEAD, POST, PUT, PATCH, DELETE | AD, SP |
+| `/api/reports` | GET, HEAD | AD, SP (Report Service giới hạn lợi nhuận cho AD) |
 | `/api/catalog`, `/catalog` | GET, HEAD | AD, WH, SP |
 | `/api/catalog`, `/catalog` | POST, PUT, PATCH, DELETE | AD |
 | `/api/catalog/api/v1/catalog/customers`, `/catalog/api/v1/catalog/customers` | POST, PUT, DELETE | AD, SP |
