@@ -7,6 +7,24 @@
 # ============================================================================
 # Gateway forward requests tới microservices qua Consul service discovery + load balancing
 
+GET     /api/v1/auth/*path                  controllers.GatewayController.proxyV1Auth(path, request: play.mvc.Http.Request)
+POST    /api/v1/auth/*path                  controllers.GatewayController.proxyV1Auth(path, request: play.mvc.Http.Request)
+PUT     /api/v1/auth/*path                  controllers.GatewayController.proxyV1Auth(path, request: play.mvc.Http.Request)
+PATCH   /api/v1/auth/*path                  controllers.GatewayController.proxyV1Auth(path, request: play.mvc.Http.Request)
+DELETE  /api/v1/auth/*path                  controllers.GatewayController.proxyV1Auth(path, request: play.mvc.Http.Request)
+
+GET     /api/v1/purchase/*path              controllers.GatewayController.proxyV1Purchase(path, request: play.mvc.Http.Request)
+POST    /api/v1/purchase/*path              controllers.GatewayController.proxyV1Purchase(path, request: play.mvc.Http.Request)
+PUT     /api/v1/purchase/*path              controllers.GatewayController.proxyV1Purchase(path, request: play.mvc.Http.Request)
+PATCH   /api/v1/purchase/*path              controllers.GatewayController.proxyV1Purchase(path, request: play.mvc.Http.Request)
+DELETE  /api/v1/purchase/*path              controllers.GatewayController.proxyV1Purchase(path, request: play.mvc.Http.Request)
+
+GET     /api/v1/reports/*path               controllers.GatewayController.proxyV1Report(path, request: play.mvc.Http.Request)
+POST    /api/v1/reports/*path               controllers.GatewayController.proxyV1Report(path, request: play.mvc.Http.Request)
+PUT     /api/v1/reports/*path               controllers.GatewayController.proxyV1Report(path, request: play.mvc.Http.Request)
+PATCH   /api/v1/reports/*path               controllers.GatewayController.proxyV1Report(path, request: play.mvc.Http.Request)
+DELETE  /api/v1/reports/*path               controllers.GatewayController.proxyV1Report(path, request: play.mvc.Http.Request)
+
 GET     /auth/*path                         controllers.GatewayController.proxyAuth(path)
 POST    /auth/*path                         controllers.GatewayController.proxyAuth(path)
 PUT     /auth/*path                         controllers.GatewayController.proxyAuth(path)

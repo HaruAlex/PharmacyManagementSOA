@@ -42,6 +42,10 @@ public class IdempotencyFilter extends Filter {
             Function<Http.RequestHeader, CompletionStage<Result>> next,
             Http.RequestHeader requestHeader
     ) {
+        if ("/api/v1/purchase/payments".equals(requestHeader.path())) {
+            return next.apply(requestHeader);
+        }
+
         // Chỉ kiểm tra POST, PUT, DELETE (write operations)
         String method = requestHeader.method();
         if (!isWriteOperation(method)) {
