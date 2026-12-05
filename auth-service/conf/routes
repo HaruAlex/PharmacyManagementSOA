@@ -12,12 +12,8 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 # AUTHENTICATION & AUTHORIZATION ENDPOINTS
 # ============================================================================
-# TODO: Implement các endpoint này
-
-# POST    /api/v1/auth/login                  controllers.AuthController.login()
-# POST    /api/v1/auth/refresh                controllers.AuthController.refreshToken()
-# POST    /api/v1/auth/logout                 controllers.AuthController.logout()
-# GET     /api/v1/auth/me                     controllers.AuthController.getCurrentUser()
+POST    /api/v1/auth/login                  controllers.AuthController.login(request: play.mvc.Http.Request)
+GET     /api/v1/auth/me                     controllers.AuthController.getProfile(request: play.mvc.Http.Request)
 
 # ============================================================================
 # USER MANAGEMENT ENDPOINTS
