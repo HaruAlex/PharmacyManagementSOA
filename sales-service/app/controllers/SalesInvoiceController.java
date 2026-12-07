@@ -8,6 +8,7 @@ import services.InvoiceService;
 import play.mvc.Controller;
 import play.mvc.Result;
 import play.mvc.Http;
+import play.libs.concurrent.HttpExecutionContext;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -22,6 +23,10 @@ import java.time.LocalDateTime;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionStage;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 
 /**
  * SalesInvoiceController - REST API endpoints cho Invoice (Hóa đơn)
@@ -38,15 +43,23 @@ public class SalesInvoiceController extends Controller {
     private final InvoiceService invoiceService;
     private final AuditLogClient auditLogClient;
     private final InvoicePdfService invoicePdfService;
-    
+    private final HttpExecutionContext httpExecutionContext;
+
     @Inject
     public SalesInvoiceController(
             InvoiceService invoiceService,
             AuditLogClient auditLogClient,
-            InvoicePdfService invoicePdfService) {
+            InvoicePdfService invoicePdfService,
+            HttpExecutionContext httpExecutionContext) {
         this.invoiceService = invoiceService;
         this.auditLogClient = auditLogClient;
         this.invoicePdfService = invoicePdfService;
+        this.httpExecutionContext = httpExecutionContext;
+    }
+
+    public SalesInvoiceController(
+            InvoiceService invoiceService, AuditLogClient auditLogClient, InvoicePdfService invoicePdfService) {
+        this(invoiceService, auditLogClient, invoicePdfService, null);
     }
 
     public Result getDraftInvoices(Http.Request request) {
@@ -91,7 +104,13 @@ public class SalesInvoiceController extends Controller {
         }
     }
 
-    public Result completeInvoice(Http.Request request, Long invoiceId) {
+    public CompletionStage<Result> completeInvoice(Http.Request request, Long invoiceId) {
+        Executor executor = httpExecutionContext == null
+                ? ForkJoinPool.commonPool() : httpExecutionContext.current();
+        return CompletableFuture.supplyAsync(() -> completeInvoiceBlocking(request, invoiceId), executor);
+    }
+
+    private Result completeInvoiceBlocking(Http.Request request, Long invoiceId) {
         try {
             BranchContext context = SalesBranchSupport.context(request);
             context.requireRole("SP", "AD");
@@ -110,10 +129,34 @@ public class SalesInvoiceController extends Controller {
             return ok(invoiceToJson(completed));
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
+        } catch (clients.InventoryClientException e) {
+            play.Logger.warn("[BE-86] requestId=" + SalesBranchSupport.requestId(request)
+                    + " invoiceId=" + invoiceId + " Inventory rejected completion with HTTP " + e.getStatusCode());
+            ObjectNode response = inventoryErrorResponse(e);
+            if (e.getStatusCode() >= 500) {
+                response.put("code", "INVENTORY_UNAVAILABLE");
+                response.put("message", "Hóa đơn đang được xử lý; vui lòng không thanh toán lại");
+                ObjectNode details = response.withObject("details");
+                details.put("invoiceId", invoiceId);
+                details.put("status", "PROCESSING");
+                return status(503, response);
+            }
+            return status(e.getStatusCode(), response);
+        } catch (services.InventoryPendingException e) {
+            ObjectNode response = errorResponse("INVENTORY_PENDING",
+                    "Hóa đơn đang được đối soát; vui lòng không thanh toán lại");
+            response.putObject("details").put("invoiceId", e.getInvoiceId());
+            return status(503, response);
+        } catch (services.InvoiceCompletionCancelledException e) {
+            ObjectNode response = errorResponse("INVOICE_CANCELLED_AFTER_STOCK_RESTORE",
+                    "Không thể hoàn tất hóa đơn; tồn kho đã được hoàn lại và hóa đơn đã hủy");
+            response.putObject("details").put("invoiceId", e.getInvoiceId());
+            return status(500, response);
         } catch (IllegalArgumentException e) {
             return badRequest(errorResponse(e.getMessage()));
         } catch (Exception e) {
-            play.Logger.error("Failed to complete invoice " + invoiceId, e);
+            play.Logger.error("[BE-86] requestId=" + SalesBranchSupport.requestId(request)
+                    + " invoiceId=" + invoiceId + " completion failed", e);
             return internalServerError(errorResponse("Lỗi hoàn tất hóa đơn"));
         }
     }
@@ -657,5 +700,21 @@ public class SalesInvoiceController extends Controller {
         response.put("success", false);
         response.put("message", message);
         return response;
+    }
+
+    private ObjectNode errorResponse(String code, String message) {
+        ObjectNode response = errorResponse(message);
+        response.put("code", code);
+        return response;
+    }
+
+    private ObjectNode inventoryErrorResponse(clients.InventoryClientException error) {
+        try {
+            JsonNode parsed = Json.parse(error.getResponseBody());
+            if (parsed.isObject()) return (ObjectNode) parsed;
+        } catch (RuntimeException ignored) {
+            // Return a stable envelope if the upstream response is not JSON.
+        }
+        return errorResponse("INVENTORY_ERROR", "Inventory Service returned HTTP " + error.getStatusCode());
     }
 }

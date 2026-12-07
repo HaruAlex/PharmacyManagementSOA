@@ -20,6 +20,11 @@ public class SalesStockService {
 
     public List<SalesStockAllocation> deductInvoice(
             Long branchId, Long invoiceId, List<SalesStockLine> lines) {
+        return deductInvoice(branchId, invoiceId, null, lines);
+    }
+
+    public List<SalesStockAllocation> deductInvoice(
+            Long branchId, Long invoiceId, Long userId, List<SalesStockLine> lines) {
         validateIds(branchId, invoiceId);
         if (lines == null || lines.isEmpty()) {
             throw new IllegalArgumentException("Invoice must contain at least one stock line");
@@ -36,12 +41,18 @@ public class SalesStockService {
                 throw new IllegalArgumentException("Invoice detail IDs must be unique");
             }
         }
-        return repository.deductInvoice(branchId, invoiceId, lines);
+        return userId == null
+                ? repository.deductInvoice(branchId, invoiceId, lines)
+                : repository.deductInvoice(branchId, invoiceId, userId, lines);
     }
 
     public boolean restoreInvoice(Long branchId, Long invoiceId) {
+        return restoreInvoice(branchId, invoiceId, null);
+    }
+
+    public boolean restoreInvoice(Long branchId, Long invoiceId, Long userId) {
         validateIds(branchId, invoiceId);
-        return repository.restoreInvoice(branchId, invoiceId);
+        return repository.restoreInvoice(branchId, invoiceId, userId);
     }
 
     private void validateIds(Long branchId, Long invoiceId) {

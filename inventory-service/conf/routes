@@ -31,6 +31,8 @@ GET     /api/v1/inventory/ledger            controllers.StockLedgerController.ge
 # Sales stock operations use the canonical inventory tables and are idempotent per invoice.
 POST    /api/v1/inventory/sales/deduct                   controllers.SalesStockController.deductInvoice(request: Request)
 POST    /api/v1/inventory/sales/restore/:invoiceId       controllers.SalesStockController.restoreInvoice(request: Request, invoiceId: Long)
+POST    /api/v1/inventory/internal/sales/deduct          controllers.InternalSalesStockController.deduct(request: Request)
+POST    /api/v1/inventory/internal/sales/restore/:invoiceId controllers.InternalSalesStockController.restore(request: Request, invoiceId: Long)
 
 # API chuyển kho (BE-31)
 POST    /api/v1/inventory/transfers          controllers.StockTransferController.createTransfer(request: Request)

@@ -142,7 +142,7 @@ class SalesBranchControllerTest {
                         .bodyJson(Json.parse("{\"paymentMethod\":\"CRYPTO\"}")),
                 "SP", 7, List.of(2));
 
-        Result result = controller.completeInvoice(request, 41L);
+        Result result = controller.completeInvoice(request, 41L).toCompletableFuture().join();
 
         assertEquals(Http.Status.BAD_REQUEST, result.status());
         verifyNoInteractions(invoiceService);

@@ -18,7 +18,7 @@ import java.math.BigDecimal;
  * - DRAFT: Hóa đơn đang soạn thảo (chưa thanh toán)
  * - PROCESSING: Hóa đơn được xác nhận, đang gọi Inventory trừ tồn
  * - COMPLETED: Trừ tồn thành công, hóa đơn hoàn tất
- * - CANCELLED: Hóa đơn bị hủy, tồn đã hoàn trả
+ * - CANCELLED: Hóa đơn bị hủy, tồn đã được xác nhận không trừ hoặc đã hoàn trả
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
@@ -66,6 +66,8 @@ public class Invoice {
     private PaymentStatus paymentStatus = PaymentStatus.PENDING;
     private BigDecimal amountPaid;
     private LocalDateTime paidAt;
+    private String inventoryOperation = "DEDUCT";
+    private int inventoryAttemptCount;
 
     // Ghi chú
     private String note;                // Ghi chú (nullable)
@@ -139,6 +141,11 @@ public class Invoice {
 
     public LocalDateTime getPaidAt() { return paidAt; }
     public void setPaidAt(LocalDateTime paidAt) { this.paidAt = paidAt; }
+
+    public String getInventoryOperation() { return inventoryOperation; }
+    public void setInventoryOperation(String inventoryOperation) { this.inventoryOperation = inventoryOperation; }
+    public int getInventoryAttemptCount() { return inventoryAttemptCount; }
+    public void setInventoryAttemptCount(int inventoryAttemptCount) { this.inventoryAttemptCount = inventoryAttemptCount; }
 
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }

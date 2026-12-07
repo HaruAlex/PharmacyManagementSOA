@@ -13,14 +13,16 @@ public class StartupModule extends AbstractModule {
     protected void configure() {
         bind(ServiceInitializer.class).asEagerSingleton();
         bind(services.LoyaltyOutboxWorker.class).asEagerSingleton();
+        bind(services.InventoryReconciliationWorker.class).asEagerSingleton();
     }
     
     @Singleton
     public static class ServiceInitializer {
         @Inject
         public ServiceInitializer(ConsulClient consulClient, HealthController healthController,
-                                  services.LoyaltyOutboxWorker loyaltyOutboxWorker) {
-            Logger.info("[ServiceInitializer] ConsulModule, HealthController, and loyalty outbox initialized");
+                                  services.LoyaltyOutboxWorker loyaltyOutboxWorker,
+                                  services.InventoryReconciliationWorker inventoryReconciliationWorker) {
+            Logger.info("[ServiceInitializer] ConsulModule, HealthController, loyalty outbox, and inventory reconciliation initialized");
         }
     }
 }

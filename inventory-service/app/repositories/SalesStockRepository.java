@@ -1,5 +1,6 @@
 package repositories;
 
+import models.OutOfStockException;
 import models.SalesStockAllocation;
 import models.SalesStockLine;
 import play.db.Database;
@@ -28,6 +29,11 @@ public class SalesStockRepository {
 
     public List<SalesStockAllocation> deductInvoice(
             Long branchId, Long invoiceId, List<SalesStockLine> lines) {
+        return deductInvoice(branchId, invoiceId, null, lines);
+    }
+
+    public List<SalesStockAllocation> deductInvoice(
+            Long branchId, Long invoiceId, Long userId, List<SalesStockLine> lines) {
         return inTransaction(connection -> {
             acquireInvoiceLock(connection, invoiceId);
 
@@ -39,13 +45,17 @@ public class SalesStockRepository {
 
             List<SalesStockAllocation> allocations = new ArrayList<>();
             for (SalesStockLine line : lines) {
-                allocateLine(connection, branchId, invoiceId, line, allocations);
+                allocateLine(connection, branchId, invoiceId, userId, line, allocations);
             }
             return allocations;
         });
     }
 
     public boolean restoreInvoice(Long branchId, Long invoiceId) {
+        return restoreInvoice(branchId, invoiceId, null);
+    }
+
+    public boolean restoreInvoice(Long branchId, Long invoiceId, Long userId) {
         return inTransaction(connection -> {
             acquireInvoiceLock(connection, invoiceId);
             List<LedgerEntry> saleEntries = findInvoiceEntries(connection, invoiceId, "SALE_OUT");
@@ -60,9 +70,9 @@ public class SalesStockRepository {
             }
 
             for (LedgerEntry entry : saleEntries) {
-                restoreEntry(connection, branchId, invoiceId, entry);
+                restoreEntry(connection, branchId, invoiceId, userId, entry);
             }
-            return false;
+            return true;
         });
     }
 
@@ -70,6 +80,7 @@ public class SalesStockRepository {
             Connection connection,
             Long branchId,
             Long invoiceId,
+            Long userId,
             SalesStockLine line,
             List<SalesStockAllocation> allocations) throws SQLException {
         String selectSql = "SELECT l.LotId, l.UnitCostBase, s.QuantityBase " +
@@ -80,19 +91,22 @@ public class SalesStockRepository {
                 "ORDER BY l.ExpiryDate, l.ReceivedAt, l.LotId";
 
         BigDecimal remaining = line.getQuantityBase();
+        BigDecimal totalAvailable = BigDecimal.ZERO;
         try (PreparedStatement statement = connection.prepareStatement(selectSql)) {
             statement.setLong(1, branchId);
             statement.setLong(2, line.getDrugId());
             try (ResultSet rows = statement.executeQuery()) {
-                while (rows.next() && remaining.signum() > 0) {
+                while (rows.next()) {
                     long lotId = rows.getLong("LotId");
                     BigDecimal available = rows.getBigDecimal("QuantityBase");
+                    totalAvailable = totalAvailable.add(available);
+                    if (remaining.signum() <= 0) continue;
                     BigDecimal quantity = available.min(remaining);
                     BigDecimal cost = rows.getBigDecimal("UnitCostBase");
 
                     updateStock(connection, lotId, quantity.negate());
                     insertLedger(connection, branchId, line.getDrugId(), lotId,
-                            "SALE_OUT", invoiceId, quantity.negate(), cost,
+                            "SALE_OUT", invoiceId, quantity.negate(), cost, userId,
                             "INVOICE_DETAIL:" + line.getInvoiceDetailId());
                     allocations.add(new SalesStockAllocation(
                             line.getInvoiceDetailId(), line.getDrugId(), lotId, quantity, cost));
@@ -102,9 +116,7 @@ public class SalesStockRepository {
         }
 
         if (remaining.signum() > 0) {
-            throw new IllegalStateException(
-                    "Insufficient eligible stock for drug " + line.getDrugId()
-                            + "; unavailable quantity: " + remaining);
+            throw new OutOfStockException(line.getDrugId(), totalAvailable);
         }
     }
 
@@ -157,7 +169,7 @@ public class SalesStockRepository {
     }
 
     private void restoreEntry(
-            Connection connection, Long branchId, Long invoiceId, LedgerEntry entry)
+            Connection connection, Long branchId, Long invoiceId, Long userId, LedgerEntry entry)
             throws SQLException {
         if (entry.branchId != branchId.intValue()) {
             throw new IllegalStateException("Invoice stock belongs to a different branch");
@@ -165,7 +177,7 @@ public class SalesStockRepository {
         BigDecimal restoredQuantity = entry.quantityChange.abs();
         updateStock(connection, entry.lotId, restoredQuantity);
         insertLedger(connection, branchId, (long) entry.drugId, entry.lotId,
-                "SALE_RETURN", invoiceId, restoredQuantity, entry.unitCost,
+                "SALE_RETURN", invoiceId, restoredQuantity, entry.unitCost, userId,
                 entry.note);
     }
 
@@ -191,11 +203,12 @@ public class SalesStockRepository {
             Long invoiceId,
             BigDecimal quantity,
             BigDecimal unitCost,
+            Long userId,
             String note) throws SQLException {
         String sql = "INSERT INTO inventory.StockLedger " +
                 "(BranchId, DrugId, LotId, TransactionType, ReferenceType, ReferenceId, " +
                 "QuantityChange, UnitCostBase, CreatedBy, Note) " +
-                "VALUES (?, ?, ?, ?, 'INVOICE', ?, ?, ?, NULL, ?)";
+                "VALUES (?, ?, ?, ?, 'INVOICE', ?, ?, ?, ?, ?)";
         try (PreparedStatement statement = connection.prepareStatement(sql)) {
             statement.setLong(1, branchId);
             statement.setLong(2, drugId);
@@ -208,7 +221,9 @@ public class SalesStockRepository {
             } else {
                 statement.setBigDecimal(7, unitCost);
             }
-            statement.setString(8, note);
+            if (userId == null) statement.setNull(8, Types.INTEGER);
+            else statement.setLong(8, userId);
+            statement.setString(9, note);
             statement.executeUpdate();
         }
     }

@@ -42,11 +42,11 @@ class InvoiceLoyaltyPaymentTest {
 		invoice.setStatus(Invoice.InvoiceStatus.COMPLETED);
 		invoice.setPaymentStatus(Invoice.PaymentStatus.PAID);
 		when(invoiceRepository.findById(41L, 2L)).thenReturn(Optional.of(invoice));
-		when(inventoryClient.restoreStockByInvoiceId(2L, 41L, null)).thenReturn(true);
+		when(inventoryClient.restoreStockByInvoiceIdInternal(2L, 41L, null, "")).thenReturn(true);
 		when(invoiceRepository.cancel(41L, Invoice.InvoiceStatus.COMPLETED, 2L)).thenReturn(true);
 
 		assertTrue(invoiceService.cancelInvoice(41L, 2L, null));
-		verify(inventoryClient).restoreStockByInvoiceId(2L, 41L, null);
+		verify(inventoryClient).restoreStockByInvoiceIdInternal(2L, 41L, null, "");
 		verify(invoiceRepository).cancel(41L, Invoice.InvoiceStatus.COMPLETED, 2L);
 	}
 
