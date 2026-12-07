@@ -53,6 +53,8 @@ public class Invoice {
     private BigDecimal subtotal;        // Tổng tiền trước giảm giá (sum của tất cả dòng)
     private BigDecimal discountAmount;  // Tiền giảm giá
     private BigDecimal totalAmount;     // Tổng tiền = subtotal - discountAmount
+    private String promotionCode;
+    private BigDecimal promotionPercent;
     
     // Thanh toán
     private PaymentMethod paymentMethod;  // CASH, BANK_TRANSFER, CARD (nullable)
@@ -111,6 +113,12 @@ public class Invoice {
     
     public BigDecimal getTotalAmount() { return totalAmount; }
     public void setTotalAmount(BigDecimal totalAmount) { this.totalAmount = totalAmount; }
+
+    public String getPromotionCode() { return promotionCode; }
+    public void setPromotionCode(String promotionCode) { this.promotionCode = promotionCode; }
+
+    public BigDecimal getPromotionPercent() { return promotionPercent; }
+    public void setPromotionPercent(BigDecimal promotionPercent) { this.promotionPercent = promotionPercent; }
     
     public PaymentMethod getPaymentMethod() { return paymentMethod; }
     public void setPaymentMethod(PaymentMethod paymentMethod) { this.paymentMethod = paymentMethod; }

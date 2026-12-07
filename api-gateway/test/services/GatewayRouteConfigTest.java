@@ -62,6 +62,23 @@ class GatewayRouteConfigTest {
                 .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("catalog-service"));
     }
 
+    // BE-98 va BE-105: report routes phai dinh tuyen den report-service va cho phep cac role doc.
+    @Test
+    void reportRoutesMapToReportServiceAndRequireAuthorizedReadRole() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/reports/drug-sales"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("report-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/reports");
+                });
+        assertThat(routes.findRoute("/api/reports/prescription-journal"))
+                .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("report-service"));
+        assertThat(routes.allowedRoles("/api/reports/drug-sales", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
+    }
+
     @Test
     void crossBranchStockRouteMapsToInventoryV1Endpoint() {
         Config applicationConfig = ConfigFactory.load("application.conf");

@@ -50,7 +50,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return Optional.empty();
     }
@@ -71,7 +71,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return Optional.empty();
     }
@@ -93,7 +93,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return prescriptions;
     }
@@ -115,7 +115,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return prescriptions;
     }
@@ -137,7 +137,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return prescriptions;
     }
@@ -174,7 +174,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return null;
     }
@@ -197,9 +197,8 @@ public class PrescriptionRepository {
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
-        return false;
     }
     
     /**
@@ -215,9 +214,8 @@ public class PrescriptionRepository {
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
-        return false;
     }
     
     /**
@@ -236,7 +234,7 @@ public class PrescriptionRepository {
                 }
             }
         } catch (SQLException e) {
-            e.printStackTrace();
+            throw new IllegalStateException("Failed to access prescription records", e);
         }
         return 0;
     }

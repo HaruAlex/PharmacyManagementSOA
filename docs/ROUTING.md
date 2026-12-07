@@ -24,6 +24,10 @@ until the user confirms that no callers depend on it.
 | `/api/sales` | `sales-service` | unchanged suffix | For example, `/api/sales/invoices/create` forwards to `/invoices/create`. |
 | `/report` | `report-service` | unchanged suffix | Existing Gateway route retained; the Report Service itself remains out of scope. Requests now require a valid token. |
 
+Sales invoice workflow endpoints are available through the existing `/api/sales`
+mapping: `GET /api/sales/invoices/drafts`, `POST /api/sales/invoices/{id}/promotion`,
+`POST /api/sales/invoices/{id}/complete`, and `GET /api/sales/invoices/{id}/pdf`.
+
 The resolver queries only passing Consul instances, caches results for the
 configured short TTL, and selects instances round-robin. Network failures and
 upstream 502/503/504 responses exclude that instance for the remainder of the

@@ -12,7 +12,12 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 # REPORT SERVICE ENDPOINTS
 # ============================================================================
-# TODO: Implement các endpoint này
+GET     /api/v1/reports/drug-sales                 controllers.ReportController.drugSales(from: String, to: String, branchId: java.lang.Long ?= null, sort: String ?= "fast", limit: java.lang.Integer ?= null)
+GET     /api/v1/reports/prescription-journal       controllers.ReportController.prescriptionJournal(from: String, to: String, branchId: java.lang.Long ?= null, limit: java.lang.Integer ?= null)
+
+# Gateway alias for deployments that expose the report prefix without /api/v1.
+GET     /reports/drug-sales                         controllers.ReportController.drugSales(from: String, to: String, branchId: java.lang.Long ?= null, sort: String ?= "fast", limit: java.lang.Integer ?= null)
+GET     /reports/prescription-journal               controllers.ReportController.prescriptionJournal(from: String, to: String, branchId: java.lang.Long ?= null, limit: java.lang.Integer ?= null)
 
 # An example controller showing a sample home page
 GET     /                           controllers.HomeController.index()

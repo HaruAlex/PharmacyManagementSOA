@@ -9,6 +9,11 @@ scalaVersion := "2.13.18"
 
 libraryDependencies += guice
 
+// Testing
+libraryDependencies += "org.junit.jupiter" % "junit-jupiter" % "5.10.2" % Test
+libraryDependencies += "org.mockito" % "mockito-core" % "5.11.0" % Test
+libraryDependencies += "org.mockito" % "mockito-junit-jupiter" % "5.11.0" % Test
+
 // Consul Client - Service Discovery & Registration (Đợt 2)
 libraryDependencies += "com.ecwid.consul" % "consul-api" % "1.4.5"
 

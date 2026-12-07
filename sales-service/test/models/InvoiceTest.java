@@ -16,6 +16,7 @@ import java.time.LocalDateTime;
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
+// BE-78/BE-83/BE-85: UnitTest trang thai nhap hoa don, khuyen mai va gia tri giao dich.
 public class InvoiceTest {
     
     /**
@@ -65,6 +66,7 @@ public class InvoiceTest {
      * TC003: Tính toán totalAmount với discount = 0
      * Verify: totalAmount = subtotal khi discount = 0
      */
+    // BE-83: test khong co khuyen mai thi total khong bi giam.
     @Test
     public void testInvoiceCalculateTotalNoDiscount() {
         // Arrange
@@ -83,6 +85,7 @@ public class InvoiceTest {
      * TC004: Tính toán totalAmount âm (discount > subtotal)
      * Verify: totalAmount không âm, bằng 0
      */
+    // BE-83: muc giam khong duoc lam total thanh am.
     @Test
     public void testInvoiceCalculateTotalNegative() {
         // Arrange

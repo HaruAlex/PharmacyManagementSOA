@@ -136,11 +136,23 @@ POST    /prescriptions/:prescriptionId/deduct-stock     controllers.SalesPrescri
 # ============================================================================
 # UC-BH-04: Hủy hóa đơn, Trả hàng
 
+# Tiếp tục hóa đơn nháp của nhân viên tại chi nhánh hiện hành
+GET     /invoices/drafts                   controllers.SalesInvoiceController.getDraftInvoices(request: Request)
+
 # Lập hóa đơn mới - POST /sales/invoices/create
 POST    /invoices/create                    controllers.SalesInvoiceController.createInvoice(request: Request)
 
+# Áp dụng hoặc thay thế một mã khuyến mãi cho hóa đơn nháp
+POST    /invoices/:invoiceId/promotion       controllers.SalesInvoiceController.applyPromotion(request: Request, invoiceId: Long)
+
+# Xác nhận hóa đơn, kiểm tra đơn thuốc và trừ tồn kho
+POST    /invoices/:invoiceId/complete        controllers.SalesInvoiceController.completeInvoice(request: Request, invoiceId: Long)
+
 # Lấy hóa đơn theo ID - GET /sales/invoices/:invoiceId
 GET     /invoices/:invoiceId                controllers.SalesInvoiceController.getInvoiceById(request: Request, invoiceId: Long)
+
+# Xuất hóa đơn đã hoàn tất thành PDF
+GET     /invoices/:invoiceId/pdf            controllers.SalesInvoiceController.getInvoicePdf(request: Request, invoiceId: Long)
 
 # Lấy hóa đơn theo code - GET /sales/invoices/code/:code
 GET     /invoices/code/:code                controllers.SalesInvoiceController.getInvoiceByCode(request: Request, code: String)

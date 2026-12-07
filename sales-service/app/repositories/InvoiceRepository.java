@@ -23,6 +23,7 @@ import play.db.Database;
  * - InvoiceDate DATETIME2
  * - Status VARCHAR(20): DRAFT, PROCESSING, COMPLETED, CANCELLED
  * - Subtotal, DiscountAmount, TotalAmount DECIMAL(18,2)
+ * - PromotionCode and PromotionPercent are snapshots of the applied promotion
  * - PaymentMethod VARCHAR(20): CASH, BANK_TRANSFER, CARD (nullable)
  * - Note NVARCHAR(300) (nullable)
  * 
@@ -48,7 +49,7 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE InvoiceId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?");
             
@@ -78,7 +79,7 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE InvoiceCode = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?");
             
@@ -109,7 +110,7 @@ public class InvoiceRepository {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE CustomerId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC " +
@@ -146,7 +147,7 @@ public class InvoiceRepository {
             int offset = (page - 1) * pageSize;
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE Status = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC " +
@@ -170,6 +171,27 @@ public class InvoiceRepository {
             return invoices;
         });
     }
+
+    public List<Invoice> findDraftsByUserAndBranch(Long userId, Long branchId) {
+        return db.withConnection(conn -> {
+            String sql = "SELECT TOP (100) InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
+                    "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, DiscountAmount, " +
+                    "TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
+                    "FROM sales.Invoices WHERE UserId = ? AND BranchId = ? AND Status = 'DRAFT' " +
+                    "ORDER BY InvoiceDate DESC";
+            List<Invoice> invoices = new java.util.ArrayList<>();
+            try (var stmt = conn.prepareStatement(sql)) {
+                stmt.setLong(1, userId);
+                stmt.setLong(2, branchId);
+                try (var rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        invoices.add(mapRowToInvoice(rs));
+                    }
+                }
+            }
+            return invoices;
+        });
+    }
     
     /**
      * Lấy invoices theo chi nhánh và ngày
@@ -178,7 +200,7 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE BranchId = ? AND CAST(InvoiceDate AS DATE) = ? " +
                          "ORDER BY InvoiceDate DESC";
             
@@ -207,7 +229,7 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE UserId = ? AND CAST(InvoiceDate AS DATE) = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC";
@@ -240,7 +262,7 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
                          "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
-                         "DiscountAmount, TotalAmount, PaymentMethod, Note " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, PaymentMethod, Note " +
                          "FROM sales.Invoices WHERE ShiftId = ?" +
                          (branchScope == null ? "" : " AND BranchId = ?") +
                          " ORDER BY InvoiceDate DESC";
@@ -299,8 +321,9 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "INSERT INTO sales.Invoices " +
                          "(InvoiceCode, BranchId, UserId, ShiftId, CustomerId, PrescriptionId, " +
-                         "InvoiceDate, Status, Subtotal, DiscountAmount, TotalAmount, PaymentMethod, Note) " +
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); " +
+                         "InvoiceDate, Status, Subtotal, DiscountAmount, TotalAmount, PromotionCode, " +
+                         "PromotionPercent, PaymentMethod, Note) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); " +
                          "SELECT CAST(SCOPE_IDENTITY() AS BIGINT)";
             
             try (var stmt = conn.prepareStatement(sql)) {
@@ -331,17 +354,28 @@ public class InvoiceRepository {
                 stmt.setBigDecimal(9, invoice.getSubtotal());
                 stmt.setBigDecimal(10, invoice.getDiscountAmount());
                 stmt.setBigDecimal(11, invoice.getTotalAmount());
-                
-                if (invoice.getPaymentMethod() != null) {
-                    stmt.setString(12, invoice.getPaymentMethod().name());
+
+                if (invoice.getPromotionCode() != null) {
+                    stmt.setString(12, invoice.getPromotionCode());
                 } else {
                     stmt.setNull(12, java.sql.Types.VARCHAR);
                 }
+                if (invoice.getPromotionPercent() != null) {
+                    stmt.setBigDecimal(13, invoice.getPromotionPercent());
+                } else {
+                    stmt.setNull(13, java.sql.Types.DECIMAL);
+                }
+                
+                if (invoice.getPaymentMethod() != null) {
+                    stmt.setString(14, invoice.getPaymentMethod().name());
+                } else {
+                    stmt.setNull(14, java.sql.Types.VARCHAR);
+                }
                 
                 if (invoice.getNote() != null) {
-                    stmt.setString(13, invoice.getNote());
+                    stmt.setString(15, invoice.getNote());
                 } else {
-                    stmt.setNull(13, java.sql.Types.VARCHAR);
+                    stmt.setNull(15, java.sql.Types.VARCHAR);
                 }
                 
                 try (var rs = stmt.executeQuery()) {
@@ -363,27 +397,39 @@ public class InvoiceRepository {
         return db.withConnection(conn -> {
             String sql = "UPDATE sales.Invoices SET " +
                          "Status = ?, Subtotal = ?, DiscountAmount = ?, TotalAmount = ?, " +
-                         "PaymentMethod = ?, Note = ? WHERE InvoiceId = ?";
+                         "PromotionCode = ?, PromotionPercent = ?, PaymentMethod = ?, Note = ? " +
+                         "WHERE InvoiceId = ?";
             
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setString(1, invoice.getStatus().name());
                 stmt.setBigDecimal(2, invoice.getSubtotal());
                 stmt.setBigDecimal(3, invoice.getDiscountAmount());
                 stmt.setBigDecimal(4, invoice.getTotalAmount());
-                
-                if (invoice.getPaymentMethod() != null) {
-                    stmt.setString(5, invoice.getPaymentMethod().name());
+
+                if (invoice.getPromotionCode() != null) {
+                    stmt.setString(5, invoice.getPromotionCode());
                 } else {
                     stmt.setNull(5, java.sql.Types.VARCHAR);
                 }
-                
-                if (invoice.getNote() != null) {
-                    stmt.setString(6, invoice.getNote());
+                if (invoice.getPromotionPercent() != null) {
+                    stmt.setBigDecimal(6, invoice.getPromotionPercent());
                 } else {
-                    stmt.setNull(6, java.sql.Types.VARCHAR);
+                    stmt.setNull(6, java.sql.Types.DECIMAL);
                 }
                 
-                stmt.setLong(7, invoice.getInvoiceId());
+                if (invoice.getPaymentMethod() != null) {
+                    stmt.setString(7, invoice.getPaymentMethod().name());
+                } else {
+                    stmt.setNull(7, java.sql.Types.VARCHAR);
+                }
+                
+                if (invoice.getNote() != null) {
+                    stmt.setString(8, invoice.getNote());
+                } else {
+                    stmt.setNull(8, java.sql.Types.VARCHAR);
+                }
+                
+                stmt.setLong(9, invoice.getInvoiceId());
                 
                 int rowsAffected = stmt.executeUpdate();
                 return rowsAffected > 0;
@@ -449,14 +495,24 @@ public class InvoiceRepository {
     }
 
     public boolean completeProcessing(Long invoiceId, Long branchScope) {
+        return completeProcessing(invoiceId, branchScope, null);
+    }
+
+    public boolean completeProcessing(
+            Long invoiceId, Long branchScope, Invoice.PaymentMethod paymentMethod) {
         return db.withConnection(conn -> {
-            String sql = "UPDATE sales.Invoices SET Status = 'COMPLETED' " +
+            String sql = "UPDATE sales.Invoices SET Status = 'COMPLETED', PaymentMethod = ? " +
                     "WHERE InvoiceId = ? AND Status = 'PROCESSING'" +
                     (branchScope == null ? "" : " AND BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
-                stmt.setLong(1, invoiceId);
+                if (paymentMethod == null) {
+                    stmt.setNull(1, java.sql.Types.VARCHAR);
+                } else {
+                    stmt.setString(1, paymentMethod.name());
+                }
+                stmt.setLong(2, invoiceId);
                 if (branchScope != null) {
-                    stmt.setLong(2, branchScope);
+                    stmt.setLong(3, branchScope);
                 }
                 return stmt.executeUpdate() > 0;
             }
@@ -472,6 +528,54 @@ public class InvoiceRepository {
             String sql = "UPDATE sales.Invoices SET Status = 'DRAFT' " +
                     "WHERE InvoiceId = ? AND Status = 'PROCESSING'" +
                     (branchScope == null ? "" : " AND BranchId = ?");
+            try (var stmt = conn.prepareStatement(sql)) {
+                stmt.setLong(1, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(2, branchScope);
+                }
+                return stmt.executeUpdate() > 0;
+            }
+        });
+    }
+
+    public boolean applyPromotion(Long invoiceId, Long branchScope, String code,
+                                  java.math.BigDecimal percent) {
+        return db.withConnection(conn -> {
+            String sql = "UPDATE i SET PromotionCode = ?, PromotionPercent = ?, " +
+                    "Subtotal = totals.Subtotal, " +
+                    "DiscountAmount = ROUND(totals.Subtotal * ? / 100.0, 2), " +
+                    "TotalAmount = totals.Subtotal - ROUND(totals.Subtotal * ? / 100.0, 2) " +
+                    "FROM sales.Invoices i " +
+                    "CROSS APPLY (SELECT COALESCE(SUM(d.LineTotal), 0) AS Subtotal " +
+                    "FROM sales.InvoiceDetails d WHERE d.InvoiceId = i.InvoiceId) totals " +
+                    "WHERE i.InvoiceId = ? AND i.Status = 'DRAFT'" +
+                    (branchScope == null ? "" : " AND i.BranchId = ?");
+            try (var stmt = conn.prepareStatement(sql)) {
+                stmt.setString(1, code);
+                stmt.setBigDecimal(2, percent);
+                stmt.setBigDecimal(3, percent);
+                stmt.setBigDecimal(4, percent);
+                stmt.setLong(5, invoiceId);
+                if (branchScope != null) {
+                    stmt.setLong(6, branchScope);
+                }
+                return stmt.executeUpdate() > 0;
+            }
+        });
+    }
+
+    public boolean recalculateDraftAmounts(Long invoiceId, Long branchScope) {
+        return db.withConnection(conn -> {
+            String sql = "UPDATE i SET Subtotal = totals.Subtotal, " +
+                    "DiscountAmount = CASE WHEN i.PromotionPercent IS NULL THEN 0 " +
+                    "ELSE ROUND(totals.Subtotal * i.PromotionPercent / 100.0, 2) END, " +
+                    "TotalAmount = totals.Subtotal - CASE WHEN i.PromotionPercent IS NULL THEN 0 " +
+                    "ELSE ROUND(totals.Subtotal * i.PromotionPercent / 100.0, 2) END " +
+                    "FROM sales.Invoices i " +
+                    "CROSS APPLY (SELECT COALESCE(SUM(d.LineTotal), 0) AS Subtotal " +
+                    "FROM sales.InvoiceDetails d WHERE d.InvoiceId = i.InvoiceId) totals " +
+                    "WHERE i.InvoiceId = ? AND i.Status = 'DRAFT'" +
+                    (branchScope == null ? "" : " AND i.BranchId = ?");
             try (var stmt = conn.prepareStatement(sql)) {
                 stmt.setLong(1, invoiceId);
                 if (branchScope != null) {
@@ -509,6 +613,8 @@ public class InvoiceRepository {
         invoice.setSubtotal(rs.getBigDecimal("Subtotal"));
         invoice.setDiscountAmount(rs.getBigDecimal("DiscountAmount"));
         invoice.setTotalAmount(rs.getBigDecimal("TotalAmount"));
+        invoice.setPromotionCode(rs.getString("PromotionCode"));
+        invoice.setPromotionPercent(rs.getBigDecimal("PromotionPercent"));
         
         String paymentMethod = rs.getString("PaymentMethod");
         if (!rs.wasNull() && paymentMethod != null) {
