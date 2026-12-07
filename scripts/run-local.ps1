@@ -24,6 +24,7 @@ param(
     [int[]]$InventoryPorts = @(9003),
     [int[]]$PurchasePorts = @(9004),
     [int[]]$SalesPorts = @(9005),
+    [int[]]$ReportPorts = @(9006),
     [switch]$Stop,
     [int]$StopPort = 0,
     [switch]$SkipConsul,
@@ -321,6 +322,7 @@ Start-PlayService -Name "catalog-service" -Ports $CatalogPorts -BasePort 9002
 Start-PlayService -Name "inventory-service" -Ports $InventoryPorts -BasePort 9003
 Start-PlayService -Name "purchase-service" -Ports $PurchasePorts -BasePort 9004
 Start-PlayService -Name "sales-service" -Ports $SalesPorts -BasePort 9005
+Start-PlayService -Name "report-service" -Ports $ReportPorts -BasePort 9006
 Start-PlayService -Name "api-gateway" -Ports $GatewayPorts -BasePort 9000
 
 foreach ($port in $GatewayPorts) { Wait-Http -Port $port -Name "api-gateway" }

@@ -16,7 +16,11 @@ public class HomeControllerTest extends WithApplication {
 
     @Override
     protected Application provideApplication() {
-        return new GuiceApplicationBuilder().build();
+        return new GuiceApplicationBuilder()
+                .configure("jwt.secret", "report-service-test-secret-0123456789")
+                .configure("jwt.issuer", "report-service-test")
+                .configure("jwt.audience", "pharmacy-test")
+                .build();
     }
 
     @Test

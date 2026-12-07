@@ -6,8 +6,10 @@ version := "1.0-SNAPSHOT"
 lazy val root = (project in file(".")).enablePlugins(PlayJava)
 
 scalaVersion := "2.13.18"
+Compile / unmanagedSourceDirectories += baseDirectory.value.getParentFile / "shared" / "src" / "main" / "java"
 
 libraryDependencies += guice
+libraryDependencies += "com.auth0" % "java-jwt" % "4.4.0"
 
 // Testing
 libraryDependencies += "org.junit.jupiter" % "junit-jupiter" % "5.10.2" % Test

@@ -84,6 +84,20 @@ class GatewayRouteConfigTest {
     }
 
     @Test
+    void reportPrefixRoutesToReportServiceAndAllowsConfiguredRoles() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/reports/revenue"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("report-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/reports");
+                });
+        assertThat(routes.allowedRoles("/api/reports/revenue", "GET"))
+                .contains(Set.of("AD", "SP"));
+    }
+
+    @Test
     void crossBranchStockRouteMapsToInventoryV1Endpoint() {
         Config applicationConfig = ConfigFactory.load("application.conf");
         GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);

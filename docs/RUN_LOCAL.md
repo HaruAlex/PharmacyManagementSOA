@@ -1,7 +1,7 @@
 # Chạy cổng tích hợp trực tiếp trên Windows
 
-Quy trình này chạy Consul, Gateway và năm service bằng PowerShell/SBT trực tiếp
-trên máy; không cần container runtime.
+Quy trình này chạy Consul, Gateway và sáu service (bao gồm Report) bằng
+PowerShell/SBT trực tiếp trên máy; không cần container runtime.
 
 ## 1. Cài đặt điều kiện tiên quyết
 
@@ -115,7 +115,7 @@ $random.Dispose()
 
 ## 3. Khởi động
 
-Chạy một Gateway duy nhất tại `9000`, cùng năm service mặc định:
+Chạy một Gateway duy nhất tại `9000`, cùng sáu service backend mặc định:
 
 ```powershell
 .\scripts\run-local.ps1
@@ -130,6 +130,7 @@ Chạy một Gateway duy nhất tại `9000`, cùng năm service mặc định:
 | Inventory | 9003 |
 | Purchase | 9004 |
 | Sales | 9005 |
+| Report | 9006 |
 
 Mỗi service bổ sung dùng cổng cách instance đầu `+10`. Ví dụ chạy hai
 Inventory:
