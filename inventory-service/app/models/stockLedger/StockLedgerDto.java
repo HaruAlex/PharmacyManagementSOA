@@ -5,26 +5,26 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
- * DTO trả về cho API tra cứu thẻ kho (GET /api/v1/inventory/ledger).
- * Bổ sung thêm số lô và hạn dùng từ bảng LoThuoc để phục vụ tra cứu nhanh trên giao diện.
+ * DTO tráº£ vá» cho API tra cá»©u tháº» kho (GET /api/v1/inventory/ledger).
+ * Bá»• sung thÃªm sá»‘ lÃ´ vÃ  háº¡n dÃ¹ng tá»« báº£ng LoThuoc Ä‘á»ƒ phá»¥c vá»¥ tra cá»©u nhanh trÃªn giao diá»‡n.
  */
 public class StockLedgerDto {
     public Long id;
     public Integer branchId;
     public Integer drugId;
     public Integer lotId;
-    public String lotNumber;          // Số lô (lấy từ LoThuoc.so_lo)
-    public LocalDate expiryDate;      // Hạn dùng của lô (lấy từ LoThuoc.han_dung)
-    public String movementType;       // Loại biến động kho
-    public Integer quantityChange;    // Số lượng biến động (+ / -)
-    public Integer balanceAfter;      // Tồn lô sau biến động
-    public BigDecimal unitCost;       // Giá vốn
-    public String referenceType;      // Loại chứng từ
-    public Long referenceId;          // ID chứng từ
-    public String referenceCode;      // Mã chứng từ
-    public String note;               // Ghi chú
-    public Integer createdBy;         // Người thực hiện
-    public LocalDateTime createdAt;   // Thời gian biến động
+    public String lotNumber;          
+    public LocalDate expiryDate;      
+    public String movementType;       
+    public Integer quantityChange;   
+    public Integer balanceAfter;     
+    public BigDecimal unitCost;       
+    public String referenceType;      
+    public Long referenceId;         
+    public String referenceCode;      
+    public String note;               
+    public Integer createdBy;        
+    public LocalDateTime createdAt;  
 
     public StockLedgerDto() {}
 }

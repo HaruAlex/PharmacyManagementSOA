@@ -13,7 +13,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Tầng Repository (DAO) truy xuất bảng BienDongKho trên SQL Server bằng JDBC + PreparedStatement.
+ * Tầng Repository truy xuất bảng BienDongKho trên SQL Server bằng JDBC + PreparedStatement.
  */
 @Singleton
 public class StockLedgerRepository {
@@ -26,8 +26,7 @@ public class StockLedgerRepository {
     }
 
     /**
-     * Thêm một bản ghi biến động kho sử dụng chung Connection/Transaction của nghiệp vụ gọi
-     * (nhập kho, bán hàng FEFO, trả hàng, chuyển kho, kiểm kê, hủy thuốc) để đảm bảo tính nguyên tử.
+     * Ghi bản ghi biến động kho dùng chung Connection/Transaction của nghiệp vụ gọi.
      */
     public Long insert(Connection conn, StockLedger ledger) throws SQLException {
         String sql = "INSERT INTO BienDongKho (" +
@@ -44,7 +43,6 @@ public class StockLedgerRepository {
             ps.setInt(5, ledger.getQuantityChange());
             ps.setInt(6, ledger.getBalanceAfter());
 
-            // Cho phép null nếu biến động không gắn giá vốn riêng
             if (ledger.getUnitCost() != null) {
                 ps.setBigDecimal(7, ledger.getUnitCost());
             } else {
@@ -53,7 +51,6 @@ public class StockLedgerRepository {
 
             ps.setString(8, ledger.getReferenceType());
 
-            // Cho phép null nếu chứng từ chưa có ID số
             if (ledger.getReferenceId() != null) {
                 ps.setLong(9, ledger.getReferenceId());
             } else {
@@ -69,7 +66,6 @@ public class StockLedgerRepository {
 
             ps.executeUpdate();
 
-            // Lấy ID bản ghi vừa sinh tự động từ SQL Server
             try (ResultSet rs = ps.getGeneratedKeys()) {
                 if (rs.next()) {
                     return rs.getLong(1);
@@ -80,8 +76,7 @@ public class StockLedgerRepository {
     }
 
     /**
-     * Truy vấn danh sách biến động thẻ kho theo chi nhánh và các bộ lọc tùy chọn (drugId, lotId, type, from, to),
-     * có phân trang chuẩn { items, page, size, total } theo quy ước API của Proposal.
+     * Truy vấn danh sách biến động thẻ kho theo chi nhánh và bộ lọc, trả về PagedResponse.
      */
     public PagedResponse findLedger(
             Integer branchId,
@@ -123,7 +118,7 @@ public class StockLedgerRepository {
             params.add(Timestamp.valueOf(toDate));
         }
 
-        // Chỉ chấp nhận ASC hoặc DESC để tránh SQL injection ở mệnh đề ORDER BY
+        // Chỉ chấp nhận ASC hoặc DESC để an toàn mệnh đề ORDER BY
         String orderDirection = "ASC".equalsIgnoreCase(sortOrder) ? "ASC" : "DESC";
         int offset = (page - 1) * size;
 
@@ -141,7 +136,6 @@ public class StockLedgerRepository {
                 " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
 
         try (Connection conn = db.getConnection()) {
-            // 1. Đếm tổng số bản ghi khớp điều kiện
             long total = 0;
             try (PreparedStatement countPs = conn.prepareStatement(countSql)) {
                 setParameters(countPs, params);
@@ -152,7 +146,6 @@ public class StockLedgerRepository {
                 }
             }
 
-            // 2. Lấy dữ liệu trang hiện tại
             List<Object> items = new ArrayList<>();
             try (PreparedStatement dataPs = conn.prepareStatement(dataSql)) {
                 setParameters(dataPs, params);
@@ -171,9 +164,6 @@ public class StockLedgerRepository {
         }
     }
 
-    /**
-     * Gán tham số động vào PreparedStatement đúng kiểu dữ liệu SQL.
-     */
     private void setParameters(PreparedStatement ps, List<Object> params) throws SQLException {
         for (int i = 0; i < params.size(); i++) {
             Object param = params.get(i);
@@ -187,23 +177,20 @@ public class StockLedgerRepository {
         }
     }
 
-    /**
-     * Chuyển đổi một dòng ResultSet thành StockLedgerDto.
-     */
     private StockLedgerDto mapRowToDto(ResultSet rs) throws SQLException {
         StockLedgerDto dto = new StockLedgerDto();
         dto.id = rs.getLong("id");
-        dto.branchId = rs.getInt("branch_id");
-        dto.drugId = rs.getInt("drug_id");
-        dto.lotId = rs.getInt("lot_id");
+        dto.branchId = rs.getObject("branch_id", Integer.class);
+        dto.drugId = rs.getObject("drug_id", Integer.class);
+        dto.lotId = rs.getObject("lot_id", Integer.class);
         dto.lotNumber = rs.getString("so_lo");
 
         Date hanDung = rs.getDate("han_dung");
         dto.expiryDate = (hanDung != null) ? hanDung.toLocalDate() : null;
 
         dto.movementType = rs.getString("loai_bien_dong");
-        dto.quantityChange = rs.getInt("so_luong_thay_doi");
-        dto.balanceAfter = rs.getInt("ton_sau_bien_dong");
+        dto.quantityChange = rs.getObject("so_luong_thay_doi", Integer.class);
+        dto.balanceAfter = rs.getObject("ton_sau_bien_dong", Integer.class);
         dto.unitCost = rs.getBigDecimal("don_gia_von");
         dto.referenceType = rs.getString("loai_chung_tu");
 
@@ -212,7 +199,7 @@ public class StockLedgerRepository {
 
         dto.referenceCode = rs.getString("ma_chung_tu");
         dto.note = rs.getString("ghi_chu");
-        dto.createdBy = rs.getInt("nguoi_thuc_hien");
+        dto.createdBy = rs.getObject("nguoi_thuc_hien", Integer.class);
 
         Timestamp ngayTao = rs.getTimestamp("ngay_tao");
         dto.createdAt = (ngayTao != null) ? ngayTao.toLocalDateTime() : null;

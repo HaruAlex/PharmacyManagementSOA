@@ -19,3 +19,17 @@ GET     /                           controllers.HomeController.index()
 
 # Map static resources from the /public folder to the /assets URL path
 GET     /assets/*file               controllers.Assets.versioned(path="/public", file: Asset)
+
+
+
+
+# ============================================================================
+# REPORT SERVICE ENDPOINTS (BE-99)
+# ============================================================================
+GET     /api/v1/reports/inventory             controllers.reports.InventoryReportController.getInventoryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, fromDate: String ?= null, toDate: String ?= null, groupByLot: Boolean ?= false)
+
+# BE-102: Bao cao thuoc het han, can date va gia tri ton that
+GET     /api/v1/reports/expiry                controllers.reports.ExpiryReportController.getExpiryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, asOfDate: String ?= null, nearExpiryDays: Integer ?= null, status: String ?= null)
+
+# BE-103: Bao cao chuyen kho (Phieu, Hang dang chuyen, Chenh lech)
+GET     /api/v1/reports/transfers           controllers.reports.StockTransferReportController.getTransferReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, fromDate: String ?= null, toDate: String ?= null, status: String ?= null, onlyDiscrepancy: Boolean ?= false)

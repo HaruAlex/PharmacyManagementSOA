@@ -3,6 +3,7 @@ package services;
 
 import repositories.stocktakes.StocktakeRepository.BranchLotSnapshot;
 import models.stocktakes.Stocktake;
+import models.stocktakes.StocktakeComparisonResponse;
 import models.stocktakes.StocktakeCompleteRequest;
 import models.stocktakes.StocktakeCreateRequest;
 import models.stocktakes.StocktakeItem;
@@ -235,5 +236,113 @@ public class StocktakeService {
         String datePart = LocalDate.now().format(DateTimeFormatter.BASIC_ISO_DATE);
         String shortRand = UUID.randomUUID().toString().substring(0, 6).toUpperCase();
         return "KK-" + datePart + "-" + shortRand;
+    }
+
+    /**
+     * [BE-72] Hoàn thiện phiếu kiểm kê và trả về bảng so sánh systemQuantity / actualQuantity.
+     * Khi chưa có dữ liệu đếm thực tế (countedQuantity == null), mặc định lấy bằng systemQuantity.
+     */
+    public StocktakeComparisonResponse completeAndCompare(Long stocktakeId, StocktakeCompleteRequest request) {
+        Stocktake stocktake = stocktakeRepository.findById(stocktakeId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu kiểm kê ID: " + stocktakeId));
+
+        ensureInProgress(stocktake);
+
+        List<StocktakeItem> items = stocktake.getItems() != null ? stocktake.getItems() : List.of();
+        List<StocktakeComparisonResponse.StocktakeComparisonItem> comparisonLines = new ArrayList<>();
+
+        int matchedCount = 0;
+        int discrepantCount = 0;
+        int sumSystemQty = 0;
+        int sumActualQty = 0;
+
+        Long completedBy = (request != null && request.getCompletedBy() != null)
+                ? request.getCompletedBy()
+                : stocktake.getCreatedBy();
+
+        if (request != null && request.getNote() != null && !request.getNote().isBlank()) {
+            stocktake.setNote(request.getNote());
+        }
+
+        // Đối chiếu từng dòng giữa tồn hệ thống (systemQuantity) và tồn thực tế (actualQuantity)
+        for (StocktakeItem item : items) {
+            int sysQty = Math.max(0, item.getSystemQuantity());
+            int actQty = item.getCountedQuantity() != null
+                    ? Math.max(0, item.getCountedQuantity())
+                    : sysQty;
+            int diff = actQty - sysQty;
+
+            item.setCountedQuantity(actQty);
+            item.setDiscrepancy(diff);
+
+            if (diff != 0) {
+                int newBalance = stocktakeRepository.adjustBranchLotStock(
+                        stocktake.getBranchId(),
+                        item.getDrugId(),
+                        item.getLotId(),
+                        actQty);
+
+                String ledgerNote = (item.getReason() != null && !item.getReason().isBlank())
+                        ? item.getReason()
+                        : ("Điều chỉnh kiểm kê phiếu " + stocktake.getStocktakeCode());
+
+                stocktakeRepository.recordStocktakeLedger(
+                        stocktake.getBranchId(),
+                        item.getDrugId(),
+                        item.getLotId(),
+                        stocktake.getId(),
+                        diff,
+                        newBalance,
+                        completedBy,
+                        ledgerNote);
+            }
+
+            StocktakeComparisonResponse.StocktakeComparisonItem line = new StocktakeComparisonResponse.StocktakeComparisonItem();
+            line.setItemId(item.getId());
+            line.setDrugId(item.getDrugId());
+            line.setLotId(item.getLotId());
+            line.setLotNumber(item.getLotNumber());
+            line.setSystemQuantity(sysQty);
+            line.setActualQuantity(actQty);
+            line.setDiscrepancy(diff);
+            line.setReason(item.getReason());
+
+            if (diff == 0) {
+                line.setComparisonStatus("KHOP");
+                matchedCount++;
+            } else if (diff < 0) {
+                line.setComparisonStatus("THIEU");
+                discrepantCount++;
+            } else {
+                line.setComparisonStatus("THUA");
+                discrepantCount++;
+            }
+
+            sumSystemQty += sysQty;
+            sumActualQty += actQty;
+            comparisonLines.add(line);
+        }
+
+        stocktake.setStatus(Stocktake.STATUS_COMPLETED);
+        stocktake.setCompletedBy(completedBy);
+        stocktake.setCompletedAt(Instant.now());
+        Stocktake saved = stocktakeRepository.save(stocktake);
+
+        StocktakeComparisonResponse response = new StocktakeComparisonResponse();
+        response.setStocktakeId(saved.getId());
+        response.setStocktakeCode(saved.getStocktakeCode());
+        response.setBranchId(saved.getBranchId());
+        response.setStatus(saved.getStatus());
+        response.setCompletedBy(saved.getCompletedBy());
+        response.setCompletedAt(saved.getCompletedAt());
+        response.setTotalItems(comparisonLines.size());
+        response.setMatchedItems(matchedCount);
+        response.setDiscrepantItems(discrepantCount);
+        response.setTotalSystemQuantity(sumSystemQty);
+        response.setTotalActualQuantity(sumActualQty);
+        response.setTotalDiscrepancy(sumActualQty - sumSystemQty);
+        response.setItems(comparisonLines);
+
+        return response;
     }
 }

@@ -18,12 +18,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
- * Tầng Controller tiếp nhận HTTP request tra cứu thẻ kho (FR-KH-03 / BE-30),
- * kiểm tra quyền RBAC, header X-Branch-Id, tham số phân trang và trả lỗi chuẩn hóa.
+ * Controller xử lý API tra cứu thẻ kho và truy vết biến động (FR-KH-03 / BE-68).
+ * Kiểm tra vai trò RBAC, header X-Branch-Id, tham số phân trang và định dạng lỗi chuẩn.
  */
 public class StockLedgerController extends Controller {
 
-    // Chỉ vai trò Nhân viên kho (WH) và Admin (AD) được phép xem thẻ kho
+    // Chỉ cho phép vai trò Nhân viên kho (WH) và Admin (AD) tra cứu thẻ kho
     private static final Set<String> ALLOWED_ROLES = Set.of("WH", "AD");
     private final StockLedgerService ledgerService;
 
@@ -34,7 +34,7 @@ public class StockLedgerController extends Controller {
 
     /**
      * GET /api/v1/inventory/ledger
-     * Hỗ trợ lọc theo drugId, lotId, type, from, to và phân trang page, size, sort.
+     * Lọc theo drugId, lotId, type, from, to và phân trang theo page, size, sort.
      */
     public CompletionStage<Result> getLedger(
             Http.Request request,

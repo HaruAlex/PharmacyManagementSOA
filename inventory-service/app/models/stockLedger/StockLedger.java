@@ -4,8 +4,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * Thực thể (Entity) ánh xạ bảng BienDongKho (Thẻ kho / Stock Ledger) trong SQL Server.
- * Lưu vết mọi biến động tồn kho theo chi nhánh, thuốc và từng lô cụ thể.
+ * Thực thể ánh xạ bảng BienDongKho (Thẻ kho / Stock Ledger) trong SQL Server.
+ * Lưu vết biến động tồn kho theo chi nhánh, thuốc và từng lô cụ thể.
  */
 public class StockLedger {
     private Long id;
@@ -13,14 +13,14 @@ public class StockLedger {
     private Integer drugId;            // Mã thuốc
     private Integer lotId;             // Mã lô thuốc (LoThuoc)
     private String movementType;       // Loại biến động: NHAP, BAN, TRA_KH, TRA_NCC, HUY, CHUYEN_XUAT, CHUYEN_NHAN, DIEU_CHINH
-    private Integer quantityChange;    // Số lượng thay đổi theo đơn vị cơ sở (+ khi tăng tồn, - khi giảm tồn)
-    private Integer balanceAfter;      // Tồn kho của lô tại chi nhánh ngay sau khi ghi nhận biến động
+    private Integer quantityChange;    // Số lượng thay đổi theo đơn vị cơ sở (+ tăng, - giảm)
+    private Integer balanceAfter;      // Tồn của lô tại chi nhánh ngay sau biến động
     private BigDecimal unitCost;       // Giá vốn tại thời điểm giao dịch (nếu có)
     private String referenceType;      // Loại chứng từ tham chiếu: INVOICE, RECEIPT, TRANSFER, STOCKTAKE, DISPOSAL...
     private Long referenceId;          // ID bản ghi chứng từ gốc
-    private String referenceCode;      // Mã chứng từ hiển thị (VD: CN02-20261126-0001)
-    private String note;               // Ghi chú / lý do biến động
-    private Integer createdBy;         // ID người dùng thực hiện thao tác
+    private String referenceCode;      // Mã chứng từ hiển thị
+    private String note;               // Ghi chú hoặc lý do biến động
+    private Integer createdBy;         // ID người thực hiện thao tác
     private LocalDateTime createdAt;   // Thời điểm ghi nhận biến động
 
     public StockLedger() {}
