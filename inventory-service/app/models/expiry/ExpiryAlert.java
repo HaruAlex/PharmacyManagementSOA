@@ -2,6 +2,7 @@ package models.expiry;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 
 /**
  * Thực thể cảnh báo thuốc cận date / hết hạn sử dụng (BE-36).
@@ -25,7 +26,7 @@ public class ExpiryAlert {
     private String lotNumber;
     private LocalDate expiryDate;
     private long daysRemaining;
-    private int remainingQuantity;
+    private BigDecimal remainingQuantity;
     private String severity;
     private String status;
     private String note;
@@ -52,8 +53,8 @@ public class ExpiryAlert {
     public void setExpiryDate(LocalDate expiryDate) { this.expiryDate = expiryDate; }
     public long getDaysRemaining() { return daysRemaining; }
     public void setDaysRemaining(long daysRemaining) { this.daysRemaining = daysRemaining; }
-    public int getRemainingQuantity() { return remainingQuantity; }
-    public void setRemainingQuantity(int remainingQuantity) { this.remainingQuantity = remainingQuantity; }
+    public BigDecimal getRemainingQuantity() { return remainingQuantity; }
+    public void setRemainingQuantity(BigDecimal remainingQuantity) { this.remainingQuantity = remainingQuantity; }
     public String getSeverity() { return severity; }
     public void setSeverity(String severity) { this.severity = severity; }
     public String getStatus() { return status; }

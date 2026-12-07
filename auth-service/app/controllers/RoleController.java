@@ -125,6 +125,21 @@ public class RoleController extends Controller {
     }
 
     /**
+     * DELETE /api/roles/:id - Vô hiệu hóa role.
+     */
+    public CompletionStage<Result> delete(Integer id, Http.Request request) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                TokenService.TokenPayload payload = requireAdmin(request);
+                rbacService.deleteRole(id, payload.getUserId(), request.remoteAddress());
+                return noContent();
+            } catch (ApiException e) {
+                return errorResponse(e);
+            }
+        }, dbContext.current());
+    }
+
+    /**
      * GET /api/roles/:id/permissions - Lấy permissions của role
      */
     public CompletionStage<Result> getPermissions(Integer id, Http.Request request) {

@@ -28,6 +28,23 @@ public class PurchaseServiceTest {
     }
 
     @Test
+    public void lowStockSuggestionsAreScopedToSelectedBranch() {
+        TestPurchaseRepository repository = new TestPurchaseRepository();
+        PurchaseRepository.LowStockSuggestionRow expected = new PurchaseRepository.LowStockSuggestionRow();
+        expected.branchId = 7;
+        expected.drugId = 3;
+        expected.minimumStock = new java.math.BigDecimal("10.00");
+        expected.availableQuantity = new java.math.BigDecimal("4.00");
+        repository.lowStockRows = Collections.singletonList(expected);
+        PurchaseService service = new PurchaseService(repository);
+
+        java.util.List<PurchaseRepository.LowStockSuggestionRow> rows = service.getLowStockSuggestions(7);
+
+        assertEquals(7, repository.lowStockBranchId);
+        assertEquals(expected, rows.get(0));
+    }
+
+    @Test
     public void cancellingReceiptDoesNotValidateExpiryDates() {
         TestPurchaseRepository repository = new TestPurchaseRepository();
         PurchaseRepository.ReceiptRow receipt = new PurchaseRepository.ReceiptRow();
@@ -148,6 +165,8 @@ public class PurchaseServiceTest {
         private PurchaseRepository.PurchaseRow order;
         private java.math.BigDecimal addedQuantity;
         private boolean transitioned;
+        private int lowStockBranchId;
+        private java.util.List<PurchaseRepository.LowStockSuggestionRow> lowStockRows = Collections.emptyList();
 
         private TestPurchaseRepository() {
             super(null);
@@ -159,6 +178,12 @@ public class PurchaseServiceTest {
             this.fromDate = fromDate;
             this.toDate = toDate;
             return Collections.emptyList();
+        }
+
+        @Override
+        public java.util.List<PurchaseRepository.LowStockSuggestionRow> getLowStockSuggestions(int branchId) {
+            lowStockBranchId = branchId;
+            return lowStockRows;
         }
 
         @Override

@@ -45,3 +45,35 @@ caller. Chi tiết mapping ở [ROUTING.md](./ROUTING.md).
   bằng token SP; cần cung cấp ID fixture hợp lệ. HTTP 200 là bằng chứng tái
   hiện tồn đọng, HTTP 403 cho thấy đã được khắc phục. Chưa ghi nhận kết quả
   runtime trong môi trường hiện tại.
+
+## Cập nhật backlog BE (2026-12-07)
+
+### Đã triển khai ở mức mã nguồn và test module
+
+- **BE-51:** API xóa mềm Role và xóa Permission có điều kiện, audit và test Auth; `sbt -batch test` đạt 88/88.
+- **BE-62:** API gợi ý thuốc dưới tồn tối thiểu, yêu cầu branch scope; Purchase đạt 12/12 test. Chưa chạy đối chiếu query trên SQL Server.
+- **BE-104/106:** API so sánh chi nhánh và dashboard cùng role policy; Report đạt 29/29, Gateway đạt 3/3 test. Chưa xác minh SQL/runtime.
+- **BE-71 (một phần):** Có route approve, branch scope, transaction tạo phiếu/chi tiết theo FEFO và schema request mới; Inventory đạt 120/120 test. Chưa xác minh SQL Server. Các API đọc/gửi/nhận transfer hiện hữu chưa được chứng minh tương thích với transfer sinh từ luồng này, nên chưa kết luận hoàn tất end-to-end.
+- **BE-46 (một phần):** Đã tạo Postman collection/environment không chứa credential thật; JSON hợp lệ. Collection chưa chạy trên môi trường tích hợp và không có cleanup tự động.
+
+### Chưa đạt / rủi ro còn mở
+
+- **BE-47 chưa đạt:** Consul, Gateway, các backend và SQL Server chưa được xác minh cùng hoạt động trong lần chạy hiện tại; chưa có bằng chứng HTTP end-to-end hoặc SQL Server write/read-back. Unit test không thay thế được cổng tích hợp.
+- Sales `InventoryClient` còn hai đường gọi ném `UnsupportedOperationException`; luồng FEFO Sales–Inventory chưa hoàn tất.
+- Một số interface Inventory vẫn bind in-memory (low-stock alert, adjustment, Sales return, FEFO và stocktake); các chức năng đó không bền vững qua restart. Route nhận chuyển kho hiện dùng JDBC nhưng repository còn truy cập tên bảng legacy (`PhieuChuyenKho`, `ChiTietChuyenKho`, `TonKhoLo`, `LoThuoc`) không có trong schema import chuẩn, nên chưa thể coi đã tích hợp với database mới.
+- Prescription chưa có branch ownership đáng tin cậy; chưa đóng rủi ro đọc cross-branch qua ID.
+- Schema mới BE-71 chỉ được thêm vào `00_import_schema.sql`; chưa chạy trên database hiện hữu. Trước khi áp dụng cần sao lưu và xác minh dữ liệu legacy/request; không chạy script trên DB dùng chung như một phần test này.
+
+### Kết quả kiểm thử và giới hạn
+
+| Thành phần | Lệnh | Kết quả |
+|---|---|---|
+| Auth | `sbt -batch test` | PASS, 88/88 |
+| Purchase | `sbt -batch test` | PASS, 12/12 |
+| Report | `sbt -batch test` | PASS, 29/29 |
+| API Gateway | `sbt -batch test` | PASS, 3/3 |
+| Inventory | `sbt -batch test` | PASS, 120/120 |
+| Postman collection | Parse JSON | PASS; chưa gửi request |
+| SQL Server/Gateway/Consul E2E | Chưa chạy | UNVERIFIED |
+
+Các kết quả trên là bằng chứng tại tầng module/JSON, không phải xác nhận các tính năng hoạt động trên database hay triển khai runtime.

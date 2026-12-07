@@ -133,6 +133,33 @@ class RbacServiceTest {
     }
 
     @Test
+    void deleteRole_deactivatesUnusedRoleAndRevokesItsUsersTokens() {
+        Role role = new Role(2, "WH", "Warehouse", true);
+        when(roleRepository.getById(2)).thenReturn(Optional.of(role));
+        when(roleRepository.deactivateIfNoActiveUsers(2)).thenReturn(true);
+        when(userRepository.getUserIdsByRoleId(2)).thenReturn(List.of(12));
+
+        service.deleteRole(2, 1, "127.0.0.1");
+
+        verify(roleRepository).deactivateIfNoActiveUsers(2);
+        verify(userStatusCache).evictMultiple(List.of(12));
+        verify(refreshTokenRepository).revokeAllByUserId(12);
+        verify(auditService).write(eq(1), eq(null), eq(AuditActions.ROLE_DEACTIVATED),
+                eq("Role"), eq(2L), any());
+    }
+
+    @Test
+    void deleteRole_withActiveUsersReturnsConflict() {
+        when(roleRepository.getById(2)).thenReturn(Optional.of(new Role(2, "WH", "Warehouse", true)));
+        when(roleRepository.deactivateIfNoActiveUsers(2)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.deleteRole(2, 1, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus()).isEqualTo(409));
+        verify(auditService, never()).write(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
     void createPermission_validRequest_normalizesCodeAndAudits() {
         CreatePermissionRequest request = new CreatePermissionRequest();
         request.setCode(" stock_view ");
@@ -162,6 +189,42 @@ class RbacServiceTest {
         assertThat(service.updatePermission(9, request, 1, "127.0.0.1").getPermissionName())
                 .isEqualTo("View inventory");
         verify(permissionRepository).update(permission);
+    }
+
+    @Test
+    void deletePermission_unassignedPermissionIsDeletedAndAudited() {
+        Permission permission = new Permission(9, "STOCK_VIEW", "View stock");
+        when(permissionRepository.getById(9)).thenReturn(Optional.of(permission));
+        when(permissionRepository.deleteIfUnassigned(9)).thenReturn(true);
+
+        service.deletePermission(9, 1, "127.0.0.1");
+
+        verify(permissionRepository).deleteIfUnassigned(9);
+        verify(auditService).write(eq(1), eq(null), eq(AuditActions.PERMISSION_DELETED),
+                eq("Permission"), eq(9L), any());
+    }
+
+    @Test
+    void deletePermission_assignedPermissionReturnsConflict() {
+        Permission permission = new Permission(9, "STOCK_VIEW", "View stock");
+        when(permissionRepository.getById(9)).thenReturn(Optional.of(permission));
+        when(permissionRepository.deleteIfUnassigned(9)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.deletePermission(9, 1, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus()).isEqualTo(409));
+        verify(auditService, never()).write(any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void deletePermission_cannotDeleteAdminManagementPermission() {
+        when(permissionRepository.getById(1))
+                .thenReturn(Optional.of(new Permission(1, "USER_MANAGE", "Manage users")));
+
+        assertThatThrownBy(() -> service.deletePermission(1, 1, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .satisfies(error -> assertThat(((ApiException) error).getStatus()).isEqualTo(403));
+        verify(permissionRepository, never()).deleteIfUnassigned(1);
     }
 
     @Test

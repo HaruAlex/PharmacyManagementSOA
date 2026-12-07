@@ -3,7 +3,7 @@ Bạn là Senior Backend Engineer (Java). Hãy xây dựng **Auth Service** cho 
 
 # NGUYÊN TẮC LÀM VIỆC
 1. Làm **theo từng đợt (Phase)** ở mục "KẾ HOẠCH". Hết mỗi đợt phải: `sbt compile` thành công, `sbt test` pass toàn bộ, rồi báo cáo ngắn (file đã tạo/sửa, API đã xong, kết quả test, giả định đã đặt ra) và **DỪNG, chờ tôi xác nhận** mới sang đợt tiếp theo.
-2. Không tự ý sửa `01_create_tables.sql`. Nếu bắt buộc phải đổi schema, tạo file mới `03_auth_patch.sql` (idempotent) và giải thích lý do. Ưu tiên không cần patch.
+2. Dùng `docs/database/00_import_schema.sql` làm script schema tổng hợp. Chỉ sửa schema khi yêu cầu nghiệp vụ cần thiết; giữ tính chạy lặp an toàn và cập nhật script so sánh schema.
 3. Không có FK liên service: `auth.UserBranches.BranchId` chỉ là số nguyên. Tên/trạng thái chi nhánh lấy từ Catalog Service qua interface `BranchLookupClient` (viết bản HTTP client dùng Play WS và bản fake/in-memory cho test và dev).
 4. Code sạch, tách tầng: Controller -> Service -> Repository. Dùng Guice DI (constructor injection, `@Inject`, `@Singleton`). Không hardcode secret; dùng `application.conf` + biến môi trường (`${?JWT_SECRET}`).
 5. Nếu thiếu thông tin, đặt giả định hợp lý, ghi vào `docs/auth-assumptions.md` rồi tiếp tục, không hỏi lan man.

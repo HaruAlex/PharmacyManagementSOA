@@ -124,6 +124,21 @@ public class PermissionController extends Controller {
         }, dbContext.current());
     }
 
+    /**
+     * DELETE /api/permissions/:id - Xóa permission chưa được gán.
+     */
+    public CompletionStage<Result> delete(Integer id, Http.Request request) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                TokenService.TokenPayload payload = requireAdmin(request);
+                rbacService.deletePermission(id, payload.getUserId(), request.remoteAddress());
+                return noContent();
+            } catch (ApiException e) {
+                return errorResponse(e);
+            }
+        }, dbContext.current());
+    }
+
     private TokenService.TokenPayload requireAdmin(Http.Request request) {
         String token = request.header("Authorization")
             .filter(h -> h.startsWith("Bearer "))

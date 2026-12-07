@@ -34,6 +34,7 @@ public final class AuditActions {
     public static final String ROLE_UPDATED = "ROLE_UPDATED";
     public static final String ROLE_DEACTIVATED = "ROLE_DEACTIVATED";
     public static final String ROLE_ACTIVATED = "ROLE_ACTIVATED";
+    public static final String PERMISSION_DELETED = "PERMISSION_DELETED";
     public static final String PERMISSION_CREATED = "PERMISSION_CREATED";
     public static final String PERMISSION_UPDATED = "PERMISSION_UPDATED";
     public static final String ROLE_PERMISSIONS_CHANGED = "ROLE_PERMISSIONS_CHANGED";

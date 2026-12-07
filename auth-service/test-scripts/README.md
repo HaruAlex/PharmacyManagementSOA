@@ -8,7 +8,7 @@ Các script test tự động cho từng Phase của Auth Service. Dev khác có
 
 - PowerShell 5.0 trở lên (Windows) hoặc PowerShell Core (cross-platform)
 - Auth Service đang chạy trên `http://localhost:9001`
-- Database đã có dữ liệu seed (01_create_tables.sql, 02_seed_data.sql)
+- Database đã được tạo bằng `00_import_schema.sql` và có dữ liệu seed tùy chọn từ `02_seed_data.sql`
 - AdminDevSeeder đã chạy (tạo tài khoản test)
 
 ## Cách chạy

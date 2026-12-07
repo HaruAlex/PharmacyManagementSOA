@@ -121,3 +121,5 @@ Các instance được đăng ký là `auth-1`, `catalog-1`, `inventory-1`, `pur
 | RT-05 | P1 | Consul data directory trong repo hiện cũ hơn ngưỡng rejoin Consul. | Agent dev thử trên `consul-data` bị từ chối rejoin (`server_rejoin_age_max`); cần data directory mới hoặc xoá data cũ bằng quy trình tách biệt. |
 
 > Không sửa code trong Giai đoạn 0. Các mục RT-01–RT-05 cùng danh sách P0/P1 hiện có là đầu vào cho Giai đoạn 1.
+
+> **Cập nhật 2026-12-07:** RT-03 đã được khắc phục sau lần rà soát này. `scripts/start-all.ps1` hiện có UTF-8 BOM để Windows PowerShell 5.1 phân tích đúng; parser báo 0 lỗi. Hàm kiểm tra cổng cũng đã được sửa và kiểm chứng với cổng TCP đang bận/trống. Việc khởi động toàn bộ stack và kiểm thử end-to-end vẫn chưa được xác nhận; các RT khác trong bảng không thay đổi.

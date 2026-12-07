@@ -17,6 +17,7 @@ public interface PermissionRepository {
     
     Integer create(Permission permission);
     void update(Permission permission);
+    boolean deleteIfUnassigned(Integer permissionId);
     
     /**
      * Kiểm tra permission có đang được gán cho role nào không

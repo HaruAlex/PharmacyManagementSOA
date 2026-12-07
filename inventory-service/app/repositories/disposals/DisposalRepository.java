@@ -2,7 +2,7 @@ package repositories.disposals;
 
 import com.google.inject.ImplementedBy;
 import models.disposals.Disposal;
-import models.disposals.DisposalDetail;
+import models.disposals.DisposalResult;
 
 import java.util.List;
 import java.util.Optional;
@@ -10,7 +10,7 @@ import java.util.Optional;
 /**
  * [BE-74] Hợp đồng lưu trữ cho phiếu hủy thuốc (Disposals) và chi tiết hủy (DisposalDetails).
  */
-@ImplementedBy(InMemoryDisposalRepository.class)
+@ImplementedBy(JdbcDisposalRepository.class)
 public interface DisposalRepository {
 
     /**
@@ -34,13 +34,14 @@ public interface DisposalRepository {
 
     Optional<LotStockSnapshot> findLotStock(Long branchId, Long lotId);
 
-    int updateLotStock(Long branchId, Long drugId, Long lotId, int newQuantity);
-
-    Disposal saveDisposal(Disposal disposal);
+    DisposalResult commitDisposal(Disposal disposal);
 
     Optional<Disposal> findById(Long disposalId);
 
-    List<Disposal> findByBranchId(Long branchId);
+    default Optional<Disposal> findById(Long disposalId, Long branchScope) {
+        return findById(disposalId)
+                .filter(disposal -> branchScope == null || branchScope.equals(disposal.getBranchId()));
+    }
 
-    List<DisposalDetail> findDetailsByDisposalId(Long disposalId);
+    List<Disposal> findByBranchId(Long branchId);
 }

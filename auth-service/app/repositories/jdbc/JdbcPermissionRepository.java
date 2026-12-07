@@ -157,6 +157,20 @@ public class JdbcPermissionRepository implements PermissionRepository {
     }
 
     @Override
+    public boolean deleteIfUnassigned(Integer permissionId) {
+        String sql = "DELETE FROM auth.Permissions " +
+                "WHERE PermissionId = ? AND NOT EXISTS (" +
+                "SELECT 1 FROM auth.RolePermissions WHERE PermissionId = ?)";
+        return database.withConnection(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, permissionId);
+                ps.setInt(2, permissionId);
+                return ps.executeUpdate() == 1;
+            }
+        });
+    }
+
+    @Override
     public boolean isAssignedToAnyRole(Integer permissionId) {
         String sql = "SELECT COUNT(*) FROM auth.RolePermissions WHERE PermissionId = ?";
         return database.withConnection(conn -> {

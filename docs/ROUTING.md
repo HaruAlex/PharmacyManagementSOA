@@ -21,6 +21,8 @@ until the user confirms that no callers depend on it.
 | `/api/inventory/ledger` | `inventory-service` | `/api/v1/inventory/ledger` | Specific route takes precedence over `/api/inventory`. |
 | `/api/inventory/transfers` | `inventory-service` | `/api/v1/inventory/transfers` | Specific route takes precedence over `/api/inventory`. |
 | `/api/inventory/drug-lots` | `inventory-service` | `/api/drug-lots` | Specific route takes precedence over `/api/inventory`. |
+| `/api/inventory/alerts/expiry` | `inventory-service` | `/api/v1/inventory/alerts/expiry` | API BE-36; service further limits access to AD/WH and enforces branch scope. |
+| `/api/inventory/disposals` | `inventory-service` | `/api/v1/inventory/disposals` | BE-74; service giới hạn AD/WH và áp dụng branch scope. |
 | `/api/sales` | `sales-service` | unchanged suffix | For example, `/api/sales/invoices/create` forwards to `/invoices/create`. |
 | `/api/reports` | `report-service` | `/api/v1/reports` | Các API doanh thu, lợi nhuận và xuất báo cáo được chuyển tới Report Service. |
 | `/report` | `report-service` | unchanged suffix | Alias cũ được giữ tương thích; yêu cầu phải có token hợp lệ. |
@@ -118,3 +120,49 @@ upstream 400/401/403/404 errors use:
 
 The same request ID is logged, forwarded, returned in the JSON envelope, and
 exposed as `X-Request-Id`. CORS is enabled for `/api` (including the legacy `/catalog` alias).
+
+## API cảnh báo thuốc cận date (BE-36)
+
+Inventory phục vụ các route nội bộ sau; Gateway công khai chúng dưới tiền tố
+`/api/inventory/alerts/expiry` và chuyển tiếp tới
+`/api/v1/inventory/alerts/expiry`:
+
+| Method | Đường dẫn nội bộ | Ý nghĩa |
+|---|---|---|
+| GET | `/api/v1/inventory/alerts/expiry` | Tra cứu cảnh báo theo chi nhánh, trạng thái và mức độ |
+| GET | `/api/v1/inventory/alerts/expiry/:id` | Xem cảnh báo trong phạm vi chi nhánh được cấp |
+| POST | `/api/v1/inventory/alerts/expiry/scan` | Quét lô còn tồn để tạo/cập nhật cảnh báo |
+| PUT | `/api/v1/inventory/alerts/expiry/window` | Cập nhật số ngày cảnh báo của một lô |
+| POST | `/api/v1/inventory/alerts/expiry/:id/resolve` | Đánh dấu cảnh báo đã xử lý |
+| POST | `/api/v1/inventory/alerts/expiry/:id/ignore` | Bỏ qua cảnh báo |
+
+Các API này yêu cầu JWT hợp lệ, chỉ cho phép vai trò AD/WH, lấy người thao tác
+và chi nhánh từ ngữ cảnh đã xác thực thay vì tin giá trị actor do client gửi.
+Thông tin cảnh báo và ngưỡng theo lô được lưu trong SQL Server qua các bảng
+`inventory.ExpiryAlerts` và `inventory.ExpiryAlertSettings`; cần chạy
+[`00_import_schema.sql`](database/00_import_schema.sql) để tạo/cập nhật schema
+trước khi chạy API.
+
+## API phiếu hủy thuốc (BE-74)
+
+Inventory phục vụ các route nội bộ sau; Gateway công khai chúng dưới tiền tố
+`/api/inventory/disposals` và chuyển tiếp tới
+`/api/v1/inventory/disposals`:
+
+| Method | Đường dẫn nội bộ | Ý nghĩa |
+|---|---|---|
+| POST | `/api/v1/inventory/disposals` | Tạo phiếu hủy thuốc hết hạn/hư hỏng và trừ tồn |
+| GET | `/api/v1/inventory/disposals` | Tra cứu danh sách phiếu theo phạm vi chi nhánh |
+| GET | `/api/v1/inventory/disposals/:id` | Tra cứu phiếu và chi tiết trong phạm vi chi nhánh |
+
+Tạo phiếu hoàn tất ngay ở trạng thái `APPROVED`: trong một transaction SQL,
+Inventory khóa các lô theo thứ tự ID, kiểm tra tồn trước/sau, ghi `Disposals`,
+`DisposalDetails` và `StockLedger`, rồi mới trừ `StockByLot`. Nếu một bước
+không thành công, transaction rollback. Chỉ AD/WH được gọi; branch và actor
+được lấy từ JWT/branch context, không tin các giá trị do body gửi. Thao tác
+tạo phiếu được gửi tới Audit Service.
+
+Trước khi chạy API trên database hiện hữu, cần chạy
+[`00_import_schema.sql`](database/00_import_schema.sql). Số lượng hủy hiện nhận
+đơn vị nguyên theo kiểu model hiện hành; dữ liệu tồn có phần lẻ không thể
+được hủy bằng endpoint này. Chưa có kiểm chứng runtime với SQL Server thật.

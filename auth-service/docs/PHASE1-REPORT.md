@@ -157,7 +157,7 @@ Tất cả giả định đã được ghi trong `docs/auth-assumptions.md`:
 
 ### Điều kiện tiên quyết:
 1. SQL Server đang chạy
-2. Đã chạy `docs/database/01_create_tables.sql`
+2. Trước đây đã chạy `01_create_tables.sql`; hiện schema này đã được gộp vào `../../docs/database/00_import_schema.sql`.
 3. Đã chạy `docs/database/02_seed_data.sql`
 
 ### Chạy service:

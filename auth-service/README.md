@@ -6,7 +6,7 @@ Dịch vụ xác thực, quản lý phiên đăng nhập và phân quyền cho P
 
 - JDK 17 trở lên
 - sbt 1.9 trở lên (repo hiện dùng sbt 1.13.1)
-- SQL Server 2019 trở lên; đã chạy `database/scripts/01_create_tables.sql` và `database/scripts/02_seed_data.sql`
+- SQL Server 2019 trở lên; đã chạy `../docs/database/00_import_schema.sql`; có thể chạy thêm `../docs/database/02_seed_data.sql` cho dữ liệu dev/test
 - Catalog Service chỉ cần khi chạy production; môi trường dev/test dùng Fake Branch Lookup Client
 
 ## Chạy local

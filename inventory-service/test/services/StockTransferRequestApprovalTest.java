@@ -75,7 +75,7 @@ class StockTransferRequestApprovalTest {
     void approveRequestAndCreateTransfer_validRequested_approvesAndGeneratesTransferCode() throws Exception {
         // Chuẩn bị dữ liệu yêu cầu đang chờ duyệt (REQUESTED)
         StockTransferRequestDto currentDto = createSampleRequestedDto();
-        when(requestRepository.findById(10L)).thenReturn(Optional.of(currentDto));
+        when(requestRepository.findById(10L, 1)).thenReturn(Optional.of(currentDto));
 
         StockTransferRequestDto approvedDto = createSampleRequestedDto();
         approvedDto.status = "APPROVED";
@@ -119,7 +119,7 @@ class StockTransferRequestApprovalTest {
         // Giả lập phiếu đã được duyệt trước đó
         StockTransferRequestDto alreadyApproved = createSampleRequestedDto();
         alreadyApproved.status = "APPROVED";
-        when(requestRepository.findById(10L)).thenReturn(Optional.of(alreadyApproved));
+        when(requestRepository.findById(10L, 1)).thenReturn(Optional.of(alreadyApproved));
 
         CompletionException ex = assertThrows(
                 CompletionException.class,
@@ -139,7 +139,7 @@ class StockTransferRequestApprovalTest {
     @Test
     void approveRequestAndCreateTransfer_notFound_throwsIllegalArgumentException() throws Exception {
         // Giả lập không tìm thấy phiếu yêu cầu theo ID
-        when(requestRepository.findById(999L)).thenReturn(Optional.empty());
+        when(requestRepository.findById(999L, 1)).thenReturn(Optional.empty());
 
         CompletionException ex = assertThrows(
                 CompletionException.class,
@@ -159,7 +159,7 @@ class StockTransferRequestApprovalTest {
         StockTransferRequestDto currentDto = createSampleRequestedDto();
         currentDto.requestingBranchId = 2;
         currentDto.sourceBranchId = null;
-        when(requestRepository.findById(10L)).thenReturn(Optional.of(currentDto));
+        when(requestRepository.findById(10L, 2)).thenReturn(Optional.of(currentDto));
 
         ApproveStockTransferRequestPayload payload = new ApproveStockTransferRequestPayload();
         payload.sourceBranchId = 2;
@@ -181,7 +181,7 @@ class StockTransferRequestApprovalTest {
         // Phiếu yêu cầu không có dòng thuốc nào
         StockTransferRequestDto emptyItemsDto = createSampleRequestedDto();
         emptyItemsDto.items = Collections.emptyList();
-        when(requestRepository.findById(10L)).thenReturn(Optional.of(emptyItemsDto));
+        when(requestRepository.findById(10L, 1)).thenReturn(Optional.of(emptyItemsDto));
 
         CompletionException ex = assertThrows(
                 CompletionException.class,

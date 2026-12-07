@@ -68,6 +68,14 @@ public class PurchaseService {
         }
     }
 
+    public List<PurchaseRepository.LowStockSuggestionRow> getLowStockSuggestions(int branchId) {
+        try {
+            return repository.getLowStockSuggestions(branchId);
+        } catch (SQLException e) {
+            throw sqlError(e);
+        }
+    }
+
     public PurchaseRepository.PurchaseRow getPurchaseOrder(long id) {
         return getPurchaseOrder(id, null);
     }

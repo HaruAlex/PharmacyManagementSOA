@@ -3,6 +3,7 @@ package repositories.expiry;
 import models.expiry.ExpiryAlert;
 
 import javax.inject.Singleton;
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
@@ -45,7 +46,8 @@ public class InMemoryExpiryAlertRepository implements ExpiryAlertRepository {
         lotRecords.put(
                 key(branchId, lotId),
                 new DrugLotExpiryRecord(
-                        branchId, drugId, drugName, lotId, lotNumber, expiryDate, remainingQuantity, warningDays
+                        branchId, drugId, drugName, lotId, lotNumber, expiryDate,
+                        BigDecimal.valueOf(remainingQuantity), warningDays
                 )
         );
     }
@@ -100,7 +102,7 @@ public class InMemoryExpiryAlertRepository implements ExpiryAlertRepository {
     }
 
     @Override
-    public void updateWarningDays(Long branchId, Long lotId, int newWarningDays) {
+    public void updateWarningDays(Long branchId, Long lotId, int newWarningDays, Long updatedBy) {
         DrugLotExpiryRecord record = lotRecords.get(key(branchId, lotId));
         if (record != null) {
             record.warningDays = newWarningDays;

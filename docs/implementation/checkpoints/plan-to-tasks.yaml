@@ -1,0 +1,149 @@
+# Checkpoint Plan → Tasks
+metadata:
+  generated: "2026-12-07"
+  source_plan: "docs/implementation/plan.md"
+  target_tasks: "Task Breakdown inline trong docs/implementation/plan.md"
+
+summary:
+  total_plan_items: 9
+  covered_plan_items: 9
+  missing_plan_items: 0
+  coverage_percentage: 100.0
+  total_tasks_generated: 18
+  orphan_tasks: 0
+
+phases:
+  - phase_id: "Phase-1"
+    phase_name: "Setup và xác nhận đầu vào"
+    items:
+      - item_id: "P1.1"
+        description: "Chốt các contract/decision chặn"
+        tasks:
+          - task_id: "T001"
+            description: "Chốt routes/role/payload/status và permission delete semantics"
+          - task_id: "T002"
+            description: "Chốt prescription ownership, threshold, metrics, DB test/runtime approvals"
+        notes: "Không bắt đầu contract-specific implementation trước khi có xác nhận."
+      - item_id: "P1.2"
+        description: "Hoàn thiện truy vấn theo branch"
+        tasks:
+          - task_id: "T003"
+            description: "Truyền branch scope qua transfer request controller/service/repository"
+          - task_id: "T004"
+            description: "Áp prescription branch scope vào toàn bộ read call paths"
+        notes: ""
+  - phase_id: "Phase-2"
+    phase_name: "Nền tảng bảo mật và persistence"
+    items:
+      - item_id: "P2.1"
+        description: "Lưu bền vững repository Inventory"
+        tasks:
+          - task_id: "T005"
+            description: "Thiết kế schema additive đã duyệt cho alert/adjustment"
+          - task_id: "T006"
+            description: "JDBC repository low-stock alert và binding"
+          - task_id: "T007"
+            description: "JDBC repository stock adjustment và transaction/ledger"
+          - task_id: "T008"
+            description: "JDBC repository Sales return"
+          - task_id: "T009"
+            description: "SQL Server FEFO repository"
+        notes: "T005 là prerequisite cho implementation nào cần schema mới."
+      - item_id: "P2.2"
+        description: "Hoàn tất FEFO Sales–Inventory"
+        tasks:
+          - task_id: "T009"
+            description: "SQL Server FEFO repository"
+          - task_id: "T010"
+            description: "Thay unsupported InventoryClient calls theo contract đã duyệt"
+        notes: "T009 thuộc đồng thời P2.1 và P2.2."
+  - phase_id: "Phase-3"
+    phase_name: "User stories"
+    items:
+      - item_id: "P3.1"
+        description: "BE-51 Role/Permission lifecycle"
+        tasks:
+          - task_id: "T011"
+            description: "Hoàn thiện RBAC routes/controllers/services/repositories"
+        notes: ""
+      - item_id: "P3.2"
+        description: "BE-62 Gợi ý đặt hàng"
+        tasks:
+          - task_id: "T012"
+            description: "Thêm read-only recommendation đã duyệt"
+        notes: ""
+      - item_id: "P3.3"
+        description: "BE-71 Duyệt và sinh transfer"
+        tasks:
+          - task_id: "T013"
+            description: "Transaction approve/create transfer và chống trùng"
+          - task_id: "T014"
+            description: "Thêm handler/route approve được duyệt"
+        notes: "T014 phụ thuộc contract được duyệt và T013."
+      - item_id: "P4.1"
+        description: "BE-104/106 báo cáo"
+        tasks:
+          - task_id: "T015"
+            description: "Thêm report query/controller/route trên metric đã duyệt"
+        notes: "T015 phụ thuộc quyết định KPI/contract trong T001."
+  - phase_id: "Phase-4"
+    phase_name: "Tích hợp, Postman và bàn giao"
+    items:
+      - item_id: "P5.1"
+        description: "Collection Sales và kiểm thử tích hợp BE-47"
+        tasks:
+          - task_id: "T016"
+            description: "Tạo Sales collection/environment"
+          - task_id: "T017"
+            description: "Thêm/rà soát integration tests"
+          - task_id: "T018"
+            description: "Chạy test/runtime có quyền, lập evidence và cập nhật Integration Report"
+        notes: ""
+
+missing_plan_items: []
+orphan_tasks: []
+
+upstream_trace:
+  - plan_item: "P1.1"
+    source_requirements: ["REQ-001", "REQ-002", "REQ-003", "REQ-008", "REQ-009", "REQ-012"]
+    tasks: ["T001", "T002"]
+    full_trace: "REQ-001,002,003,008,009,012 → P1.1 → T001,T002"
+  - plan_item: "P1.2"
+    source_requirements: ["REQ-004", "REQ-005"]
+    tasks: ["T003", "T004"]
+    full_trace: "REQ-004,005 → P1.2 → T003,T004"
+  - plan_item: "P2.1"
+    source_requirements: ["REQ-006"]
+    tasks: ["T005", "T006", "T007", "T008", "T009"]
+    full_trace: "REQ-006 → P2.1 → T005,T006,T007,T008,T009"
+  - plan_item: "P2.2"
+    source_requirements: ["REQ-006", "REQ-007"]
+    tasks: ["T009", "T010"]
+    full_trace: "REQ-006,007 → P2.2 → T009,T010"
+  - plan_item: "P3.1"
+    source_requirements: ["REQ-001"]
+    tasks: ["T011"]
+    full_trace: "REQ-001 → P3.1 → T011"
+  - plan_item: "P3.2"
+    source_requirements: ["REQ-002"]
+    tasks: ["T012"]
+    full_trace: "REQ-002 → P3.2 → T012"
+  - plan_item: "P3.3"
+    source_requirements: ["REQ-003", "REQ-004"]
+    tasks: ["T013", "T014"]
+    full_trace: "REQ-003,004 → P3.3 → T013,T014"
+  - plan_item: "P4.1"
+    source_requirements: ["REQ-008", "REQ-009", "REQ-012"]
+    tasks: ["T015"]
+    full_trace: "REQ-008,009,012 → P4.1 → T015"
+  - plan_item: "P5.1"
+    source_requirements: ["REQ-007", "REQ-010", "REQ-011", "REQ-012"]
+    tasks: ["T016", "T017", "T018"]
+    full_trace: "REQ-007,010,011,012 → P5.1 → T016,T017,T018"
+
+validation:
+  passed: true
+  errors: []
+  warnings:
+    - "T005/T011/T012/T014/T015 chưa được phép thực thi trước khi các contract/schema decisions tương ứng được duyệt."
+    - "Một task T009 được map vào hai plan item vì cùng xử lý SQL FEFO repository; tổng số task duy nhất là 18."

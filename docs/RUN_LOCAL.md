@@ -31,9 +31,9 @@ Không dùng `-dev` cho môi trường production.
 2. Bật TCP/IP trong SQL Server Configuration Manager, cấu hình TCP port `1433`,
    rồi khởi động lại SQL Server. Có thể cài SSMS để quản trị, nhưng SSMS không
    phải dịch vụ cơ sở dữ liệu.
-3. Tạo/khôi phục database `PharmacyManagementSOA` với schema mà repo yêu cầu.
-   Dùng database kiểm thử riêng hoặc backup trước khi chạy Auth: cấu hình Auth
-   có thể seed tài khoản development.
+3. Import schema `PharmacyManagementSOA` theo hướng dẫn tại
+   [`database/README.md`](database/README.md). Dùng database kiểm thử riêng hoặc
+   backup trước khi chạy Auth: cấu hình Auth có thể seed tài khoản development.
 4. Kiểm tra kết nối:
 
    ```powershell
@@ -115,6 +115,24 @@ $random.Dispose()
 
 ## 3. Khởi động
 
+Nếu chỉ cần Consul cho service được chạy riêng (không cần khởi động Gateway hay
+các backend), dùng:
+
+```powershell
+.\scripts\run-local.ps1 -ConsulOnly
+```
+
+Chế độ này không yêu cầu cấu hình SQL Server/JWT và không khởi động service
+SOA nào. Dừng Consul do launcher quản lý bằng:
+
+```powershell
+.\scripts\run-local.ps1 -Stop -StopPort 8500
+```
+
+Khởi động backend riêng bằng `sbt run` không tự khởi động Consul. Hãy bật
+Consul trước; backend đăng ký service ngay khi khởi tạo và request có thể trả
+HTTP 500 nếu Consul chưa sẵn sàng.
+
 Chạy một Gateway duy nhất tại `9000`, cùng sáu service backend mặc định:
 
 ```powershell
@@ -131,6 +149,65 @@ Chạy một Gateway duy nhất tại `9000`, cùng sáu service backend mặc �
 | Purchase | 9004 |
 | Sales | 9005 |
 | Report | 9006 |
+
+### 3.1 Tự động khởi chạy instance dự phòng
+
+Để giám sát các service backend và tự khởi chạy instance 2 khi instance 1
+không còn khỏe mạnh trong Consul:
+
+```powershell
+.\scripts\run-local.ps1 -MonitorFailover
+```
+
+Lệnh này khởi động stack như bình thường, sau đó giữ cửa sổ PowerShell để
+giám sát các service chính được cấu hình trong `services.conf`. Mặc định, cứ
+5 giây kiểm tra một lần; sau 2 lần liên tiếp không đồng thời đạt HTTP
+`/health` và Consul `passing`, launcher khởi động instance 2 ở cổng instance 1
+`+10`.
+Instance dự phòng dùng build directory riêng, chờ HTTP health và trạng thái
+Consul `passing`; Gateway chỉ nhận các instance khỏe qua Service Resolver.
+Sau khi instance 1 hồi phục, instance 2 vẫn chạy và Consul/Gateway tiếp tục
+phân phối tới các instance đang khỏe.
+
+Có thể đổi ngưỡng giám sát:
+
+```powershell
+.\scripts\run-local.ps1 `
+  -MonitorFailover `
+  -FailoverPollSeconds 5 `
+  -FailoverFailureThreshold 2 `
+  -FailoverRetryDelaySeconds 60
+```
+
+`Ctrl+C` dừng vòng giám sát, không dừng những service đã khởi chạy; dùng
+`.\scripts\run-local.ps1 -Stop` để dừng stack. Nếu cổng dự phòng đã bị một
+process khác chiếm, launcher không tự kết thúc process đó. Nếu Consul không
+truy cập được, cơ chế failover tạm dừng và cảnh báo thay vì khởi chạy instance
+không thể đăng ký.
+
+Đây là failover phản ứng: thời gian khôi phục còn phụ thuộc thời gian biên
+dịch và khởi động JVM; request đang xử lý tại thời điểm instance lỗi có thể
+thất bại và không được tự phát lại. Muốn giảm thời gian gián đoạn, có thể khởi
+chạy cả hai instance từ đầu, ví dụ:
+
+```powershell
+.\scripts\run-local.ps1 `
+  -AuthPorts @(9001, 9011) `
+  -CatalogPorts @(9002, 9012) `
+  -InventoryPorts @(9003, 9013) `
+  -PurchasePorts @(9004, 9014) `
+  -SalesPorts @(9005, 9015) `
+  -ReportPorts @(9006, 9016) `
+  -MonitorFailover
+```
+
+Launcher hiện giám sát sáu backend; Gateway vẫn chỉ có một instance tại
+`9000`, còn Consul local chạy chế độ `-dev`. Vì vậy cấu hình này không phải
+HA production: Gateway và Consul vẫn là điểm lỗi đơn. Môi trường production
+cần Consul server cluster trên nhiều host cùng một bộ điều phối tiến trình
+(ví dụ Kubernetes/Nomad hoặc Windows Service Manager); Consul tự kiểm tra
+health và discovery, không tự tạo JVM process. Các backend hiện phải build
+được trước khi dùng monitor; xem kết quả build/test tại báo cáo rà soát dự án.
 
 Mỗi service bổ sung dùng cổng cách instance đầu `+10`. Ví dụ chạy hai
 Inventory:

@@ -15,7 +15,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import static org.mockito.Mockito.mock;
 /**
  * Chạy riêng từng kiểm thử kho dữ liệu hoặc bộ điều khiển trên H2.
- * Cấu trúc bảng Catalog khớp với các cột trong docs/database/01_create_tables.sql.
+ * Cấu trúc bảng Catalog khớp với các cột trong docs/database/00_import_schema.sql.
  */
 public abstract class CatalogTestSupport extends WithApplication {
     private static final AtomicLong DATABASE_SEQUENCE = new AtomicLong();

@@ -178,7 +178,8 @@ public class StockAdjustmentService {
         }
 
         // Tạo phiếu điều chỉnh theo logic chuẩn
-        StockAdjustment savedAdjustment = createAdjustment(req);
+        StockAdjustment savedAdjustment = createAdjustment(
+                req, req.getBranchId(), req.getCreatedBy());
 
         String effectiveReason = req.getReason().trim();
         List<StockAdjustmentLedgerResponse.StockLedgerRecord> ledgerList = new ArrayList<>();

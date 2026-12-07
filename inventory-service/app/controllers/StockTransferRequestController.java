@@ -3,6 +3,7 @@ package controllers;
 import com.fasterxml.jackson.databind.JsonNode;
 import models.common.ErrorResponse;
 import models.stockTransfers.CreateStockTransferRequestPayload;
+import models.stockTransfers.ApproveStockTransferRequestPayload;
 import models.stockTransfers.StockTransferRequestItem;
 import play.libs.Json;
 import play.mvc.Controller;
@@ -20,6 +21,7 @@ import java.util.concurrent.CompletionStage;
  * - POST /api/v1/inventory/transfer-requests
  * - GET  /api/v1/inventory/transfer-requests
  * - GET  /api/v1/inventory/transfer-requests/:id
+ * - POST /api/v1/inventory/transfer-requests/:id/approve
  * - POST /api/v1/inventory/transfer-requests/:id/reject
  */
 public class StockTransferRequestController extends Controller {
@@ -42,7 +44,7 @@ public class StockTransferRequestController extends Controller {
             return CompletableFuture.completedFuture(authError);
         }
 
-        int requestingBranchId = Integer.parseInt(request.header("X-Branch-Id").get().trim());
+        int requestingBranchId = (int) InventoryBranchSupport.requireWriteBranch(request);
         JsonNode body = request.body().asJson();
         if (body == null || body.isNull()) {
             return CompletableFuture.completedFuture(
@@ -56,7 +58,8 @@ public class StockTransferRequestController extends Controller {
 
         try {
             CreateStockTransferRequestPayload payload = parseCreatePayload(body);
-            int userId = resolveUserId(request, payload.createdBy);
+            int userId = (int) InventoryBranchSupport.actorId(request);
+            InventoryBranchSupport.verifyBodyActor(body, "createdBy", userId);
 
             return requestService.createRequest(
                             requestingBranchId,
@@ -94,7 +97,7 @@ public class StockTransferRequestController extends Controller {
             return CompletableFuture.completedFuture(authError);
         }
 
-        int branchId = Integer.parseInt(request.header("X-Branch-Id").get().trim());
+        int branchId = (int) InventoryBranchSupport.requireWriteBranch(request);
         try {
             return requestService.listRequests(branchId, sourceBranchId, status, page, size, sort)
                     .thenApply(paged -> ok(Json.toJson(paged)))
@@ -120,7 +123,8 @@ public class StockTransferRequestController extends Controller {
         }
 
         try {
-            return requestService.getRequestById(id)
+            int branchId = (int) InventoryBranchSupport.requireWriteBranch(request);
+            return requestService.getRequestById(id, branchId)
                     .thenApply(opt -> opt
                             .<Result>map(dto -> ok(Json.toJson(dto)))
                             .orElseGet(() -> notFound(Json.toJson(new ErrorResponse(
@@ -149,7 +153,7 @@ public class StockTransferRequestController extends Controller {
             return CompletableFuture.completedFuture(authError);
         }
 
-        int branchId = Integer.parseInt(request.header("X-Branch-Id").get().trim());
+        int branchId = (int) InventoryBranchSupport.requireWriteBranch(request);
         String reason = null;
         JsonNode body = request.body().asJson();
         if (body != null && body.hasNonNull("reason")) {
@@ -175,6 +179,32 @@ public class StockTransferRequestController extends Controller {
                     )))
             );
         }
+    }
+
+    public CompletionStage<Result> approveRequest(Http.Request request, long id) {
+        Result authError = validateRoleAndBranch(request);
+        if (authError != null) {
+            return CompletableFuture.completedFuture(authError);
+        }
+        int branchId = (int) InventoryBranchSupport.requireWriteBranch(request);
+        JsonNode body = request.body().asJson();
+        ApproveStockTransferRequestPayload payload = new ApproveStockTransferRequestPayload();
+        if (body != null) {
+            if (body.hasNonNull("sourceBranchId")) {
+                if (!body.get("sourceBranchId").canConvertToInt()) {
+                    return CompletableFuture.completedFuture(badRequest(Json.toJson(new ErrorResponse(
+                            "INVALID_PARAMETER", "sourceBranchId phải là số nguyên", Collections.emptyMap()))));
+                }
+                payload.sourceBranchId = body.get("sourceBranchId").asInt();
+            }
+            if (body.hasNonNull("note")) {
+                payload.note = body.get("note").asText();
+            }
+        }
+        int userId = (int) InventoryBranchSupport.actorId(request);
+        return requestService.approveRequestAndCreateTransfer(branchId, id, userId, payload)
+                .thenApply(result -> ok(Json.toJson(result)))
+                .exceptionally(this::handleException);
     }
 
     private CreateStockTransferRequestPayload parseCreatePayload(JsonNode body) {
@@ -213,58 +243,22 @@ public class StockTransferRequestController extends Controller {
     }
 
     private Result validateRoleAndBranch(Http.Request request) {
-        Optional<String> roleOpt = request.header("X-User-Role");
-        if (roleOpt.isEmpty() || !ALLOWED_ROLES.contains(roleOpt.get().trim().toUpperCase())) {
-            return forbidden(Json.toJson(new ErrorResponse(
-                    "FORBIDDEN",
-                    "Chỉ Nhân viên kho (WH) hoặc Admin (AD) mới được thao tác yêu cầu bổ sung hàng",
-                    Collections.emptyMap()
-            )));
-        }
-
-        Optional<String> branchOpt = request.header("X-Branch-Id");
-        if (branchOpt.isEmpty() || branchOpt.get().isBlank()) {
-            return badRequest(Json.toJson(new ErrorResponse(
-                    "MISSING_BRANCH_ID",
-                    "Thiếu header X-Branch-Id cho chi nhánh hiện hành",
-                    Collections.emptyMap()
-            )));
-        }
-
         try {
-            int branchId = Integer.parseInt(branchOpt.get().trim());
-            if (branchId <= 0) {
-                return badRequest(Json.toJson(new ErrorResponse(
-                        "INVALID_BRANCH_ID",
-                        "Header X-Branch-Id phải lớn hơn 0",
-                        Map.of("X-Branch-Id", branchOpt.get())
-                )));
-            }
-        } catch (NumberFormatException e) {
-            return badRequest(Json.toJson(new ErrorResponse(
-                    "INVALID_BRANCH_ID",
-                    "Header X-Branch-Id phải là số nguyên hợp lệ",
-                    Map.of("X-Branch-Id", branchOpt.get())
-            )));
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            InventoryBranchSupport.requireWriteBranch(request);
+        } catch (security.BranchContext.BranchContextException e) {
+            return InventoryBranchSupport.error(request, e);
         }
-
         return null;
-    }
-
-    private int resolveUserId(Http.Request request, Integer bodyUserId) {
-        Optional<String> headerUser = request.header("X-User-Id");
-        if (headerUser.isPresent() && !headerUser.get().isBlank()) {
-            try {
-                return Integer.parseInt(headerUser.get().trim());
-            } catch (NumberFormatException ignored) {
-            }
-        }
-        return (bodyUserId != null && bodyUserId > 0) ? bodyUserId : 1;
     }
 
     private Result handleException(Throwable ex) {
         Throwable cause = ex.getCause() != null ? ex.getCause() : ex;
-        if (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException) {
+        if (cause instanceof IllegalStateException) {
+            return status(CONFLICT, Json.toJson(new ErrorResponse(
+                    "INVALID_STATE", cause.getMessage(), Collections.emptyMap())));
+        }
+        if (cause instanceof IllegalArgumentException) {
             return badRequest(Json.toJson(new ErrorResponse(
                     "INVALID_PARAMETER",
                     cause.getMessage(),

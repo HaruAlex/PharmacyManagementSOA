@@ -147,6 +147,20 @@ public class JdbcRoleRepository implements RoleRepository {
     }
 
     @Override
+    public boolean deactivateIfNoActiveUsers(Integer roleId) {
+        String sql = "UPDATE auth.Roles SET IsActive = 0 " +
+                "WHERE RoleId = ? AND NOT EXISTS (" +
+                "SELECT 1 FROM auth.Users WHERE RoleId = ? AND IsActive = 1)";
+        return database.withConnection(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setInt(1, roleId);
+                ps.setInt(2, roleId);
+                return ps.executeUpdate() == 1;
+            }
+        });
+    }
+
+    @Override
     public boolean isInUseByActiveUsers(Integer roleId) {
         String sql = "SELECT COUNT(*) FROM auth.Users WHERE RoleId = ? AND IsActive = 1";
         return database.withConnection(conn -> {

@@ -1,0 +1,203 @@
+{
+  "info": {
+    "_postman_id": "00ddf983-f58c-4229-85cc-c4ee81dd49cf",
+    "name": "Sales Service API",
+    "description": "Bộ request kiểm thử thủ công qua API Gateway. Các thao tác tạo hóa đơn, thêm dòng hàng, hoàn tất và xác nhận thanh toán có ghi dữ liệu, trừ tồn kho; chỉ chạy với dữ liệu kiểm thử đã chuẩn bị và token/chi nhánh hợp lệ. Không chứa thông tin xác thực thật.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "test",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "const expectedStatus = pm.info.requestName.match(/\\((\\d{3})/);",
+          "if (expectedStatus) pm.test('Mã trạng thái đúng theo tên request', () => pm.expect(pm.response.code).to.eql(Number(expectedStatus[1])));",
+          "pm.test('Phản hồi là JSON', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'));",
+          "const body = pm.response.json();",
+          "pm.test('Phản hồi có nội dung', () => pm.expect(body).to.be.an('object'));",
+          "if (pm.request.url.toString().endsWith('/api/auth/login') && pm.response.code >= 200 && pm.response.code < 300) {",
+          "  if (body.accessToken) pm.environment.set('accessToken', body.accessToken);",
+          "  if (body.refreshToken) pm.environment.set('refreshToken', body.refreshToken);",
+          "}",
+          "if (pm.request.url.toString().endsWith('/api/sales/invoices/create') && pm.response.code >= 200 && pm.response.code < 300 && body.invoiceId) pm.environment.set('invoiceId', body.invoiceId);",
+          "if (pm.response.code >= 400) pm.test('Lỗi có thông tin chẩn đoán', () => pm.expect(Object.keys(body).length).to.be.greaterThan(0));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Xác thực",
+      "item": [
+        {
+          "name": "Đăng nhập (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"usernameOrEmail\":\"{{username}}\",\"password\":\"{{password}}\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/auth/login"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Bán hàng",
+      "item": [
+        {
+          "name": "Lấy ca đang mở (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sales/shifts/current"
+          }
+        },
+        {
+          "name": "Tạo hóa đơn nháp (201, ghi dữ liệu)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"branchId\":{{branchId}},\"userId\":{{userId}},\"shiftId\":{{shiftId}},\"customerId\":{{customerId}}}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales/invoices/create"
+          }
+        },
+        {
+          "name": "Thêm dòng thuốc (201, ghi dữ liệu)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"invoiceId\":{{invoiceId}},\"drugId\":{{drugId}},\"unitId\":{{unitId}},\"quantity\":1,\"quantityBase\":{{quantityBase}},\"unitPrice\":{{unitPrice}},\"discountAmount\":0}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales/invoice-details/create"
+          }
+        },
+        {
+          "name": "Hoàn tất hóa đơn (200, trừ tồn kho)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"paymentMethod\":\"CASH\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales/invoices/{{invoiceId}}/complete"
+          }
+        },
+        {
+          "name": "Xác nhận thanh toán (200, ghi dữ liệu)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"amountPaid\":{{amountPaid}},\"paymentMethod\":\"CASH\"}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales/invoices/{{invoiceId}}/payment"
+          }
+        },
+        {
+          "name": "Đọc lại hóa đơn (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sales/invoices/{{invoiceId}}"
+          }
+        }
+      ]
+    }
+  ]
+}

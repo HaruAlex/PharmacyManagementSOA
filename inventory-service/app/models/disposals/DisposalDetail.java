@@ -16,9 +16,9 @@ public class DisposalDetail {
     private Long drugId;           // ID thuốc
     private Long lotId;            // ID lô thuốc
     private String lotNumber;      // Số lô thuốc
-    private int beforeQuantity;    // Tồn kho hiện tại của lô trước khi hủy
+    private Integer beforeQuantity; // Tồn kho hiện tại của lô trước khi hủy
     private int quantity;          // Số lượng hủy (> 0)
-    private int afterQuantity;     // Tồn kho sau khi hủy = beforeQuantity - quantity
+    private Integer afterQuantity; // Tồn kho sau khi hủy = beforeQuantity - quantity
     private String disposalReason; // Lý do hủy dòng (HET_HAN / HU_HONG hoặc mô tả chi tiết)
     private String note;           // Ghi chú thêm cho dòng hủy
     private Instant createdAt;     // Thời điểm tạo dòng chi tiết
@@ -66,11 +66,11 @@ public class DisposalDetail {
         this.lotNumber = lotNumber;
     }
 
-    public int getBeforeQuantity() {
+    public Integer getBeforeQuantity() {
         return beforeQuantity;
     }
 
-    public void setBeforeQuantity(int beforeQuantity) {
+    public void setBeforeQuantity(Integer beforeQuantity) {
         this.beforeQuantity = beforeQuantity;
     }
 
@@ -82,11 +82,11 @@ public class DisposalDetail {
         this.quantity = quantity;
     }
 
-    public int getAfterQuantity() {
+    public Integer getAfterQuantity() {
         return afterQuantity;
     }
 
-    public void setAfterQuantity(int afterQuantity) {
+    public void setAfterQuantity(Integer afterQuantity) {
         this.afterQuantity = afterQuantity;
     }
 

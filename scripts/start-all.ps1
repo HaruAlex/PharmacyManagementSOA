@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Start all services, gateway, and frontend
 
@@ -102,13 +102,12 @@ function Create-Directories {
 function Test-PortFree {
     param([int]$Port)
     
-    try {
-        $result = netstat -ano 2>$null | Select-String ":$Port "
-        return $false  # Port đang dùng
+    if (-not (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
+        throw "Get-NetTCPConnection is required to check whether a service port is available."
     }
-    catch {
-        return $true   # Port libre
-    }
+    $listener = Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    return $null -eq $listener
 }
 
 function Start-Service {

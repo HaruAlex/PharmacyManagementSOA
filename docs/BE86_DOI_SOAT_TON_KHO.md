@@ -54,7 +54,7 @@ Ghi chú dưới đây bao gồm các tệp code, cấu hình, kiểm thử và 
 
 | Tệp | Tác dụng và ý nghĩa |
 |---|---|
-| `docs/database/09_be86_inventory_reconciliation_migration.sql` | Thêm `InventoryOperation`, số lần/thời điểm/lỗi retry và filtered index cho invoice `PROCESSING`; kiểm tra trước khi thêm để chạy migration lặp không tạo trùng. |
+| `docs/database/00_import_schema.sql` | Chứa schema BE-86 gồm `InventoryOperation`, số lần/thời điểm/lỗi retry và filtered index cho invoice `PROCESSING`; có thể chạy lặp. |
 | `.env.example` | Ghi tên biến token và mục đích cấu hình; chỉ chứa giá trị mẫu, không phải secret dùng thật. |
 | `scripts/run-local.ps1` | Chặn khởi động nếu token BE-86 thiếu, ngắn hơn 32 byte hoặc trùng JWT/application/audit secret để phát hiện cấu hình sai sớm. |
 | `docs/RUN_LOCAL.md` | Nêu biến môi trường token và liên kết hướng dẫn BE-86. |
@@ -62,7 +62,7 @@ Ghi chú dưới đây bao gồm các tệp code, cấu hình, kiểm thử và 
 
 ## 3. Migration database
 
-Chạy [`database/09_be86_inventory_reconciliation_migration.sql`](database/09_be86_inventory_reconciliation_migration.sql) trên database ứng dụng trước khi triển khai service đã sửa. Migration thêm cột ý định thao tác, số lần/thời điểm/lỗi retry và filtered index để tìm invoice cần đối soát. Hãy sao lưu hoặc thử trên môi trường không production trước; kiểm thử tự động không thực thi migration SQL Server.
+Chạy [`00_import_schema.sql`](database/00_import_schema.sql) trên database ứng dụng trước khi triển khai service đã sửa. Script thêm cột ý định thao tác, số lần/thời điểm/lỗi retry và filtered index để tìm invoice cần đối soát. Hãy sao lưu hoặc thử trên môi trường không production trước; kiểm thử tự động không thực thi script SQL Server.
 
 Invoice `PROCESSING` đang tồn tại khi chạy migration nhận mặc định `InventoryOperation='DEDUCT'`. Worker sẽ gọi lại phép trừ idempotent để xác định kết quả. Chỉ đổi thủ công thành `RESTORE` sau khi đối chiếu ledger Inventory và xác nhận cần hoàn kho.
 

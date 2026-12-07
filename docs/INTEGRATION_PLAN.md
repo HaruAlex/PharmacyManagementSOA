@@ -3,7 +3,8 @@
 **Trạng thái:** Giai đoạn 0/1 đã hoàn tất; người dùng đã duyệt Giai đoạn 1.
 Giai đoạn 2 đang triển khai; schema Catalog hiện khớp manifest theo phép so
 sánh chỉ đọc và các kiểm tra chọn lọc đã chạy. Cổng vẫn chưa đạt do chưa xác
-minh được audit adjustment với kho DB-backed. Chưa bắt đầu Giai đoạn 3.
+minh được audit adjustment với kho DB-backed. Giai đoạn 3 đã có mã BE-36 và
+BE-74; các luồng tích hợp nghiệp vụ còn lại chưa được triển khai.
 
 ## Giai đoạn 0 — Khảo sát
 
@@ -174,6 +175,8 @@ Lệnh khởi chạy và kiểm thử nằm trong `docs/RUN_LOCAL.md`.
 
 ## Giai đoạn 3 — Tích hợp nghiệp vụ
 
+- [x] BE-36: thêm API cảnh báo cận date, lưu ngưỡng/cảnh báo bằng JDBC trên schema inventory chuẩn và kiểm tra quyền/branch. Unit/controller tests đạt; migration còn chờ áp dụng trên database và xác minh runtime.
+- [x] BE-74: thêm API lập/tra cứu phiếu hủy; JDBC transaction ghi phiếu, chi tiết, StockLedger và trừ tồn có khóa lô, kiểm tra tồn trước/sau; controller giới hạn AD/WH và branch, ghi audit. Inventory `120/120` test và Gateway `3/3` test đạt; schema đã được gộp vào `docs/database/00_import_schema.sql` nhưng chưa chạy trên SQL Server, runtime chưa xác minh.
 - [ ] Thêm HTTP client có timeout/retry phù hợp; không retry thao tác ghi nếu chưa idempotent.
 - [ ] Purchase/Inventory/Sales lấy thuốc, đơn vị, supplier/customer/branch từ Catalog; validate ID trước khi ghi; ghi nhận riêng các yêu cầu giá/tồn tối thiểu còn thiếu.
 - [ ] Purchase receipt được duyệt -> Inventory tạo/cập nhật lô và tồn idempotent; supplier return trừ tồn.

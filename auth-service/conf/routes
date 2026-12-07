@@ -43,6 +43,8 @@ POST    /api/roles                          controllers.RoleController.create(re
 GET     /api/roles/:id                      controllers.RoleController.get(id: Integer, request: Request)
 +nocsrf
 PUT     /api/roles/:id                      controllers.RoleController.update(id: Integer, request: Request)
++nocsrf
+DELETE  /api/roles/:id                      controllers.RoleController.delete(id: Integer, request: Request)
 GET     /api/roles/:id/permissions          controllers.RoleController.getPermissions(id: Integer, request: Request)
 +nocsrf
 PUT     /api/roles/:id/permissions          controllers.RoleController.updatePermissions(id: Integer, request: Request)
@@ -54,6 +56,8 @@ POST    /api/permissions                    controllers.PermissionController.cre
 GET     /api/permissions/:id                controllers.PermissionController.get(id: Integer, request: Request)
 +nocsrf
 PUT     /api/permissions/:id                controllers.PermissionController.update(id: Integer, request: Request)
++nocsrf
+DELETE  /api/permissions/:id                controllers.PermissionController.delete(id: Integer, request: Request)
 
 # Audit Logs
 GET     /api/audit-logs                     controllers.AuditLogController.search(request: Request)

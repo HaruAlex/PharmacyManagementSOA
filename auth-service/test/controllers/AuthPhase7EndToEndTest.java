@@ -362,6 +362,15 @@ class AuthPhase7EndToEndTest {
         }
 
         @Override
+        public boolean deactivateIfNoActiveUsers(Integer roleId) {
+            if (store.roleIsInUseByActiveUsers(roleId)) {
+                return false;
+            }
+            store.setRoleActive(roleId, false);
+            return true;
+        }
+
+        @Override
         public boolean isInUseByActiveUsers(Integer roleId) {
             return store.roleIsInUseByActiveUsers(roleId);
         }
@@ -422,6 +431,14 @@ class AuthPhase7EndToEndTest {
         @Override
         public void update(Permission permission) {
             store.updatePermission(permission);
+        }
+
+        @Override
+        public boolean deleteIfUnassigned(Integer permissionId) {
+            if (store.permissionIsAssignedToAnyRole(permissionId)) {
+                return false;
+            }
+            return store.permissions.remove(permissionId) != null;
         }
 
         @Override

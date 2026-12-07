@@ -5,11 +5,10 @@ import play.db.Database;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
-import java.sql.SQLException;
+import java.sql.ResultSetMetaData;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -139,7 +138,7 @@ public class ReportRepository {
         });
     }
 
-    public List> revenue(LocalDate from, LocalDate to, Long branchId,
+    public List<Map<String, Object>> revenue(LocalDate from, LocalDate to, Long branchId,
                                              String groupBy, String paymentMethod) {
         String periodExpression;
         switch (groupBy) {
@@ -178,7 +177,65 @@ public class ReportRepository {
         return queryRows(sql.toString(), parameters);
     }
 
-    public List> profit(LocalDate from, LocalDate to, Long branchId, String groupBy) {
+    public List<Map<String, Object>> branchKpis(LocalDate from, LocalDate to, Long branchId) {
+        List<Object> parameters = new ArrayList<>();
+        parameters.add(from);
+        parameters.add(to);
+        if (branchId != null) {
+            parameters.add(branchId);
+        }
+        parameters.add(from);
+        parameters.add(to);
+        if (branchId != null) {
+            parameters.add(branchId);
+        }
+        if (branchId != null) {
+            parameters.add(branchId);
+        }
+        if (branchId != null) {
+            parameters.add(branchId);
+        }
+        return queryRows(buildBranchKpisSql(branchId != null), parameters);
+    }
+
+    static String buildBranchKpisSql(boolean filterBranch) {
+        String salesBranchFilter = filterBranch ? "AND BranchId = ? " : "";
+        String invoiceBranchFilter = filterBranch ? "AND i.BranchId = ? " : "";
+        String stockBranchFilter = filterBranch ? "AND l.BranchId = ? " : "";
+        String selectedBranchFilter = filterBranch ? "AND b.BranchId = ? " : "";
+        return "WITH sales_kpis AS (" +
+                "SELECT BranchId, COUNT_BIG(*) AS completedInvoiceCount, " +
+                "SUM(TotalAmount) AS revenue " +
+                "FROM sales.Invoices " +
+                "WHERE Status = 'COMPLETED' AND CAST(InvoiceDate AS date) BETWEEN ? AND ? " +
+                salesBranchFilter +
+                "GROUP BY BranchId), " +
+                "quantity_kpis AS (" +
+                "SELECT i.BranchId, SUM(d.QuantityBase) AS quantitySold " +
+                "FROM sales.Invoices i JOIN sales.InvoiceDetails d ON d.InvoiceId = i.InvoiceId " +
+                "WHERE i.Status = 'COMPLETED' AND CAST(i.InvoiceDate AS date) BETWEEN ? AND ? " +
+                invoiceBranchFilter +
+                "GROUP BY i.BranchId), " +
+                "stock_kpis AS (" +
+                "SELECT l.BranchId, SUM(s.QuantityBase) AS currentStockBase " +
+                "FROM inventory.DrugLots l JOIN inventory.StockByLot s ON s.LotId = l.LotId " +
+                "WHERE l.IsBlocked = 0 AND l.ExpiryDate >= CAST(GETDATE() AS date) " +
+                stockBranchFilter +
+                "GROUP BY l.BranchId) " +
+                "SELECT b.BranchId AS branchId, b.BranchName AS branchName, " +
+                "COALESCE(s.completedInvoiceCount, 0) AS completedInvoiceCount, " +
+                "COALESCE(s.revenue, 0) AS revenue, " +
+                "COALESCE(q.quantitySold, 0) AS quantitySold, " +
+                "COALESCE(st.currentStockBase, 0) AS currentStockBase " +
+                "FROM catalog.Branches b " +
+                "LEFT JOIN sales_kpis s ON s.BranchId = b.BranchId " +
+                "LEFT JOIN quantity_kpis q ON q.BranchId = b.BranchId " +
+                "LEFT JOIN stock_kpis st ON st.BranchId = b.BranchId " +
+                "WHERE b.IsActive = 1 " + selectedBranchFilter +
+                "ORDER BY b.BranchName, b.BranchId";
+    }
+
+    public List<Map<String, Object>> profit(LocalDate from, LocalDate to, Long branchId, String groupBy) {
         boolean groupByDrugGroup = "group".equals(groupBy);
         List<Object> parameters = new ArrayList<>();
         parameters.add(from);
@@ -224,4 +281,101 @@ public class ReportRepository {
                 .append("GROUP BY i.BranchId, ").append(itemId).append(", id.InvoiceDetailId, id.QuantityBase), ")
                 .append("detail_cost AS (")
                 .append("SELECT BranchId, itemId, SUM(lineCost) AS cost, ")
-                .append("SUM(
+                .append("SUM(CASE WHEN allocatedQuantity = soldQuantity THEN 0 ELSE 1 END) AS incompleteLineCount ")
+                .append("FROM cost_by_line GROUP BY BranchId, itemId) ")
+                .append("SELECT r.BranchId AS branchId, r.itemId, r.itemName, r.groupName, ")
+                .append("r.revenue, c.cost, r.revenue - c.cost AS profit ")
+                .append("FROM detail_revenue r JOIN detail_cost c ")
+                .append("ON c.BranchId = r.BranchId AND c.itemId = r.itemId ")
+                .append("WHERE c.incompleteLineCount = 0 ")
+                .append("ORDER BY profit DESC, r.itemName")
+                .toString();
+    }
+
+    private List<Map<String, Object>> queryRows(String sql, List<Object> parameters) {
+        return database.withConnection(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(sql)) {
+                for (int i = 0; i < parameters.size(); i++) {
+                    Object parameter = parameters.get(i);
+                    if (parameter instanceof LocalDate date) {
+                        statement.setDate(i + 1, java.sql.Date.valueOf(date));
+                    } else {
+                        statement.setObject(i + 1, parameter);
+                    }
+                }
+
+                List<Map<String, Object>> rows = new ArrayList<>();
+                try (ResultSet result = statement.executeQuery()) {
+                    ResultSetMetaData metadata = result.getMetaData();
+                    while (result.next()) {
+                        Map<String, Object> row = new LinkedHashMap<>();
+                        for (int i = 1; i <= metadata.getColumnCount(); i++) {
+                            row.put(metadata.getColumnLabel(i), result.getObject(i));
+                        }
+                        rows.add(row);
+                    }
+                }
+                return rows;
+            }
+        });
+    }
+
+    public static final class DrugSalesRow {
+        public final long drugId;
+        public final String drugCode;
+        public final String drugName;
+        public final BigDecimal quantitySold;
+        public final BigDecimal revenue;
+
+        public DrugSalesRow(long drugId, String drugCode, String drugName,
+                            BigDecimal quantitySold, BigDecimal revenue) {
+            this.drugId = drugId;
+            this.drugCode = drugCode;
+            this.drugName = drugName;
+            this.quantitySold = quantitySold;
+            this.revenue = revenue;
+        }
+    }
+
+    public static final class PrescriptionJournalRow {
+        public final long prescriptionId;
+        public final String prescriptionCode;
+        public final Long customerId;
+        public final String prescriberName;
+        public final String facilityName;
+        public final String prescriptionDate;
+        public final long createdBy;
+        public final String createdAt;
+        public final int invoiceCount;
+        public final BigDecimal totalAmount;
+        public final BigDecimal controlledQuantity;
+        public final BigDecimal prescriptionQuantity;
+
+        public PrescriptionJournalRow(
+                long prescriptionId,
+                String prescriptionCode,
+                Long customerId,
+                String prescriberName,
+                String facilityName,
+                String prescriptionDate,
+                long createdBy,
+                String createdAt,
+                int invoiceCount,
+                BigDecimal totalAmount,
+                BigDecimal controlledQuantity,
+                BigDecimal prescriptionQuantity) {
+            this.prescriptionId = prescriptionId;
+            this.prescriptionCode = prescriptionCode;
+            this.customerId = customerId;
+            this.prescriberName = prescriberName;
+            this.facilityName = facilityName;
+            this.prescriptionDate = prescriptionDate;
+            this.createdBy = createdBy;
+            this.createdAt = createdAt;
+            this.invoiceCount = invoiceCount;
+            this.totalAmount = totalAmount;
+            this.controlledQuantity = controlledQuantity;
+            this.prescriptionQuantity = prescriptionQuantity;
+        }
+    }
+}

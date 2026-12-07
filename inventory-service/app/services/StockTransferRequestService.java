@@ -15,6 +15,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
@@ -148,14 +149,14 @@ public class StockTransferRequestService {
     /**
      * [BE-70] Lấy chi tiết yêu cầu bổ sung hàng theo ID.
      */
-    public CompletionStage<Optional<StockTransferRequestDto>> getRequestById(long id) {
-        if (id <= 0) {
+    public CompletionStage<Optional<StockTransferRequestDto>> getRequestById(long id, int branchId) {
+        if (id <= 0 || branchId <= 0) {
             throw new IllegalArgumentException("Mã yêu cầu bổ sung (id) phải lớn hơn 0");
         }
 
         return CompletableFuture.supplyAsync(() -> {
             try {
-                return requestRepository.findById(id);
+                return requestRepository.findById(id, branchId);
             } catch (RuntimeException e) {
                 throw e;
             } catch (Exception e) {
@@ -200,7 +201,7 @@ public class StockTransferRequestService {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 // 1. Lấy chi tiết yêu cầu bổ sung hàng hiện tại
-                StockTransferRequestDto current = requestRepository.findById(id)
+                StockTransferRequestDto current = requestRepository.findById(id, actorBranchId)
                         .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy yêu cầu bổ sung hàng với id = " + id));
 
                 // 2. Chỉ cho phép duyệt khi yêu cầu đang ở trạng thái REQUESTED
@@ -216,6 +217,9 @@ public class StockTransferRequestService {
                 if (resolvedSourceBranchId == null || resolvedSourceBranchId <= 0) {
                     throw new IllegalArgumentException("Thiếu thông tin chi nhánh nguồn xuất hàng (sourceBranchId)");
                 }
+                if (resolvedSourceBranchId != actorBranchId) {
+                    throw new IllegalArgumentException("Chi nhánh duyệt phải trùng với chi nhánh nguồn");
+                }
                 if (current.requestingBranchId != null && resolvedSourceBranchId.equals(current.requestingBranchId)) {
                     throw new IllegalArgumentException("Chi nhánh nguồn và chi nhánh yêu cầu bổ sung phải khác nhau");
                 }
@@ -227,7 +231,7 @@ public class StockTransferRequestService {
 
                 // 5. Sinh mã phiếu chuyển kho và gọi repository lưu giao dịch duyệt + sinh phiếu
                 LocalDateTime now = LocalDateTime.now();
-                String transferCode = "STF-" + now.format(CODE_FORMATTER);
+                String transferCode = "STF-" + UUID.randomUUID().toString().replace("-", "").substring(0, 20);
                 String approvalNote = (payload != null && payload.note != null && !payload.note.isBlank())
                         ? payload.note.trim()
                         : current.note;

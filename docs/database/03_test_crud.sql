@@ -1,5 +1,5 @@
 ﻿/* PHARMACY MANAGEMENT SOA - 03_test_crud.sql
-   Run after 01_create_tables.sql and 02_seed_data.sql.
+   Run after 00_import_schema.sql and 02_seed_data.sql.
    Each section uses rollback so demo data is not permanently changed.
 */
 USE PharmacyManagementSOA;

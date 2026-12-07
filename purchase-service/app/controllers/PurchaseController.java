@@ -48,6 +48,19 @@ public class PurchaseController extends Controller {
         });
     }
 
+    public Result lowStockRecommendations(Http.Request request) {
+        return execute(request, () -> {
+            int branchId = BranchContext.from(request).requireBranchForWrite();
+            ArrayNode data = Json.newArray();
+            for (PurchaseRepository.LowStockSuggestionRow row : service.getLowStockSuggestions(branchId)) {
+                data.add(Json.newObject().put("branchId", row.branchId).put("drugId", row.drugId)
+                        .put("drugName", row.drugName).put("availableQuantity", row.availableQuantity)
+                        .put("minimumStock", row.minimumStock));
+            }
+            return ok((JsonNode) Json.newObject().put("success", true).set("data", data));
+        });
+    }
+
     public Result getPurchaseOrder(Http.Request request, long id) {
         return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
                 .set("data", purchaseOrderJson(service.getPurchaseOrder(id, readScope(request))))));

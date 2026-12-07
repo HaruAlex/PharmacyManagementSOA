@@ -46,6 +46,11 @@ public class ReportService {
         return repository.profit(range[0], range[1], branchId, grouping);
     }
 
+    public List<Map<String, Object>> branchKpis(String from, String to, Long branchId) {
+        LocalDate[] range = dateRange(from, to);
+        return repository.branchKpis(range[0], range[1], branchId);
+    }
+
     public static LocalDate[] dateRange(String from, String to) {
         if (from == null || to == null || from.isBlank() || to.isBlank()) {
             throw new IllegalArgumentException("from and to are required in YYYY-MM-DD format");

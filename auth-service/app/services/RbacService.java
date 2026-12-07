@@ -141,6 +141,26 @@ public class RbacService {
         return buildRoleResponse(role);
     }
 
+    /**
+     * Xóa mềm role bằng cách vô hiệu hóa; role đang được user hoạt động sử dụng không thể bị xóa.
+     */
+    public void deleteRole(Integer roleId, Integer adminUserId, String ipAddress) {
+        Role role = roleRepository.getById(roleId)
+                .orElseThrow(() -> ApiException.notFound(ErrorCodes.ROLE_NOT_FOUND, "Role not found"));
+        if (!role.isActive()) {
+            return;
+        }
+        if (!roleRepository.deactivateIfNoActiveUsers(roleId)) {
+            throw ApiException.conflict(ErrorCodes.ROLE_IN_USE,
+                    "Cannot deactivate role while active users are assigned");
+        }
+
+        auditService.write(adminUserId, null, AuditActions.ROLE_DEACTIVATED, "Role", roleId.longValue(),
+                String.format("Role '%s' deactivated by DELETE, IP: %s", role.getRoleCode(), ipAddress));
+        evictCacheForRole(roleId);
+        revokeTokensForRole(roleId);
+    }
+
     // ========================================================================
     // PERMISSION MANAGEMENT
     // ========================================================================
@@ -219,6 +239,25 @@ public class RbacService {
                 String.format("Permission '%s' updated, IP: %s", permission.getPermissionCode(), ipAddress));
 
         return buildPermissionResponse(permission);
+    }
+
+    /**
+     * Xóa permission vật lý chỉ khi permission không còn được gán cho role nào.
+     */
+    public void deletePermission(Integer permissionId, Integer adminUserId, String ipAddress) {
+        Permission permission = permissionRepository.getById(permissionId)
+                .orElseThrow(() -> ApiException.notFound(ErrorCodes.PERMISSION_NOT_FOUND, "Permission not found"));
+        if ("USER_MANAGE".equals(permission.getPermissionCode())) {
+            throw ApiException.forbidden(ErrorCodes.PERMISSION_CANNOT_DELETE,
+                    "USER_MANAGE permission cannot be deleted");
+        }
+        if (!permissionRepository.deleteIfUnassigned(permissionId)) {
+            throw ApiException.conflict(ErrorCodes.PERMISSION_IN_USE,
+                    "Cannot delete permission while it is assigned to a role");
+        }
+        auditService.write(adminUserId, null, AuditActions.PERMISSION_DELETED, "Permission",
+                permissionId.longValue(),
+                String.format("Permission '%s' deleted, IP: %s", permission.getPermissionCode(), ipAddress));
     }
 
     // ========================================================================

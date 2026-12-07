@@ -64,10 +64,24 @@ PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowS
 POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowStockAlertController.ignore(id: Long, request: Request)
 
+# BE-36: Expiry Alert
+GET     /api/v1/inventory/alerts/expiry                         controllers.ExpiryAlertController.list(request: Request)
+GET     /api/v1/inventory/alerts/expiry/:id                     controllers.ExpiryAlertController.getById(request: Request, id: Long)
+POST    /api/v1/inventory/alerts/expiry/scan                    controllers.ExpiryAlertController.scan(request: Request)
+PUT     /api/v1/inventory/alerts/expiry/window                  controllers.ExpiryAlertController.updateWarningWindow(request: Request)
+POST    /api/v1/inventory/alerts/expiry/:id/resolve             controllers.ExpiryAlertController.resolve(id: Long, request: Request)
+POST    /api/v1/inventory/alerts/expiry/:id/ignore              controllers.ExpiryAlertController.ignore(id: Long, request: Request)
+
+# BE-74: Hủy thuốc hết hạn hoặc hư hỏng
+POST    /api/v1/inventory/disposals                             controllers.DisposalController.create(request: Request)
+GET     /api/v1/inventory/disposals                             controllers.DisposalController.list(request: Request)
+GET     /api/v1/inventory/disposals/:id                         controllers.DisposalController.getById(request: Request, id: Long)
+
 # BE-70: API Yêu cầu bổ sung hàng (Stock Transfer Requests)
 POST    /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.createRequest(request: Request)
 GET     /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.listRequests(request: Request, sourceBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 GET     /api/v1/inventory/transfer-requests/:id            controllers.StockTransferRequestController.getRequestById(request: Request, id: Long)
+POST    /api/v1/inventory/transfer-requests/:id/approve    controllers.StockTransferRequestController.approveRequest(request: Request, id: Long)
 POST    /api/v1/inventory/transfer-requests/:id/reject     controllers.StockTransferRequestController.rejectRequest(request: Request, id: Long)
 
 # BE-75: API hoan ton cho Sales va ghi Stock Ledger

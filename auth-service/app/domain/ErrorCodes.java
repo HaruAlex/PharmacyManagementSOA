@@ -48,6 +48,7 @@ public final class ErrorCodes {
     public static final String PERMISSION_CODE_EXISTS = "PERMISSION_CODE_EXISTS";
     public static final String PERMISSION_IN_USE = "PERMISSION_IN_USE";
     public static final String PERMISSION_CANNOT_REMOVE_FROM_ADMIN = "PERMISSION_CANNOT_REMOVE_FROM_ADMIN";
+    public static final String PERMISSION_CANNOT_DELETE = "PERMISSION_CANNOT_DELETE";
     
     // Chung
     public static final String VALIDATION_FAILED = "VALIDATION_FAILED";

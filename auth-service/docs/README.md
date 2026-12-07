@@ -48,11 +48,11 @@ SEED_ENABLE_DEV_ADMIN="true"
 ### 1. Chuẩn bị Database
 
 ```sql
--- Chạy 2 scripts theo thứ tự
+-- Chạy script schema tổng hợp từ master; dữ liệu mẫu là tùy chọn
 USE master;
 GO
--- 01_create_tables.sql (tạo database và schema)
--- 02_seed_data.sql (dữ liệu mẫu)
+-- Chạy docs/database/00_import_schema.sql
+-- Nếu cần, sau đó chạy docs/database/02_seed_data.sql trên database PharmacyManagementSOA
 ```
 
 ### 2. Chạy ứng dụng

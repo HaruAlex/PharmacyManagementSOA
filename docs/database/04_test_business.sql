@@ -1,6 +1,7 @@
 ﻿/* PHARMACY MANAGEMENT SOA - 04_test_business.sql
    Business-flow tests. Most write operations are rolled back.
-   Execute after 01_create_tables.sql and 02_seed_data.sql.
+   Execute after 00_import_schema.sql and 02_seed_data.sql.
+   The sample purchase/stock/shift records require Auth Dev Seeder demo users.
 */
 USE PharmacyManagementSOA;
 GO

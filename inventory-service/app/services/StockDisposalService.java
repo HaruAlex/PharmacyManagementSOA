@@ -46,7 +46,7 @@ public class StockDisposalService {
                 return null;
             }
             try {
-                return DisposalReason.valueOf(value.toUpperCase());
+                return DisposalReason.valueOf(value.trim().toUpperCase(Locale.ROOT));
             } catch (IllegalArgumentException e) {
                 return null;
             }
@@ -123,7 +123,13 @@ public class StockDisposalService {
 
             // Cộng dồn số lượng hủy cho lô (tránh cập nhật sai khi có nhiều detail cho 1 lô)
             int alreadyDisposed = totalDisposedByLot.get(reqLine.getLotId());
-            int totalForThisLot = alreadyDisposed + disposeQty;
+            int totalForThisLot;
+            try {
+                totalForThisLot = Math.addExact(alreadyDisposed, disposeQty);
+                totalDisposedQty = Math.addExact(totalDisposedQty, disposeQty);
+            } catch (ArithmeticException e) {
+                throw new IllegalArgumentException("Tổng số lượng hủy vượt giới hạn hỗ trợ");
+            }
 
             int beforeQty = snapshot.currentQuantity;
             int afterQty = beforeQty - totalForThisLot;
@@ -159,7 +165,6 @@ public class StockDisposalService {
             preparedDetails.add(detail);
 
             totalDisposedByLot.put(reqLine.getLotId(), totalForThisLot);
-            totalDisposedQty += disposeQty;
         }
 
         // ============ PHASE 5: Khởi tạo phiếu hủy ============
@@ -174,37 +179,23 @@ public class StockDisposalService {
         disposal.setTotalQuantity(totalDisposedQty);
         disposal.setDetails(preparedDetails);
 
-        // ============ PHASE 6: Lưu disposal + cập nhật tồn kho ============
-        Disposal savedDisposal = disposalRepository.saveDisposal(disposal);
-        List<DisposalDetail> savedDetails = disposalRepository.findDetailsByDisposalId(savedDisposal.getId());
-
-        // Cập nhật tồn kho cho mỗi lô (dùng afterQty tính từ snapshot)
-        for (DisposalCreateRequest.DisposalDetailRequest reqLine : request.getDetails()) {
-            LotStockSnapshot snapshot = snapshots.get(reqLine.getLotId());
-            int beforeQty = snapshot.currentQuantity;
-            int totalForThisLot = totalDisposedByLot.get(reqLine.getLotId());
-            int afterQty = beforeQty - totalForThisLot;
-
-            disposalRepository.updateLotStock(
-                    request.getBranchId(),
-                    snapshot.drugId,
-                    reqLine.getLotId(),
-                    afterQty
-            );
-        }
-
-        return new DisposalResult(savedDisposal, savedDetails);
+        // Lưu phiếu, chi tiết, thẻ kho và trừ tồn trong một transaction ở repository.
+        return disposalRepository.commitDisposal(disposal);
     }
 
     public Optional<Disposal> getDisposalById(Long disposalId) {
+        return getDisposalById(disposalId, null);
+    }
+
+    public Optional<Disposal> getDisposalById(Long disposalId, Long branchScope) {
         if (disposalId == null || disposalId <= 0) {
             throw new IllegalArgumentException("disposalId không hợp lệ");
         }
-        return disposalRepository.findById(disposalId);
+        return disposalRepository.findById(disposalId, branchScope);
     }
 
     public List<Disposal> getDisposalsByBranch(Long branchId) {
-        if (branchId == null || branchId <= 0) {
+        if (branchId != null && branchId <= 0) {
             throw new IllegalArgumentException("branchId không hợp lệ");
         }
         return disposalRepository.findByBranchId(branchId);

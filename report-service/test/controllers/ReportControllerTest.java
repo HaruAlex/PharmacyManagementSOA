@@ -5,6 +5,8 @@ import org.junit.Test;
 import play.mvc.Result;
 import play.test.Helpers;
 import repositories.ReportRepository;
+import services.ReportExportService;
+import services.ReportService;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -22,7 +24,8 @@ public class ReportControllerTest {
 	@Before
 	public void setUp() {
 		repository = mock(ReportRepository.class);
-		controller = new ReportController(repository);
+		controller = new ReportController(
+				repository, mock(ReportService.class), mock(ReportExportService.class));
 	}
 
 	// BE-98: test response thong ke thuoc ban chay/bán chậm.

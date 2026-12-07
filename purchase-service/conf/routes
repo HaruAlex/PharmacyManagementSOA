@@ -14,6 +14,7 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # ============================================================================
 POST    /purchase-orders                              controllers.PurchaseController.createPurchaseOrder(request: play.mvc.Http.Request)
 GET     /purchase-orders                              controllers.PurchaseController.listPurchaseOrders(request: play.mvc.Http.Request)
+GET     /purchase-orders/recommendations/low-stock    controllers.PurchaseController.lowStockRecommendations(request: play.mvc.Http.Request)
 GET     /purchase-orders/:id                          controllers.PurchaseController.getPurchaseOrder(request: play.mvc.Http.Request, id: Long)
 GET     /purchase-orders/:id/details                 controllers.PurchaseController.getPurchaseOrderDetails(request: play.mvc.Http.Request, id: Long)
 POST    /purchase-orders/:id/details                 controllers.PurchaseController.addPurchaseOrderDetail(request: play.mvc.Http.Request, id: Long)

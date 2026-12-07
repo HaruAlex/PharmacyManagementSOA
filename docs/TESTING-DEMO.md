@@ -473,7 +473,7 @@ T=1:30   Load distribution back to 50-50 ✅ RECOVERY
 
 ### Chuẩn bị
 
-1. Trên SQL Server, chạy lần lượt các migration `01_create_tables.sql`, `02_seed_data.sql`, `05_catalog_api_extensions.sql`, rồi `06_catalog_pricing_configuration.sql` trong `docs/database`. Migration 06 bổ sung bảng giá có hiệu lực và cấu hình; không sửa schema gốc.
+1. Trên SQL Server, chạy [`00_import_schema.sql`](database/00_import_schema.sql), sau đó chạy tùy chọn [`02_seed_data.sql`](database/02_seed_data.sql) theo hướng dẫn trong [`database/README.md`](database/README.md). Chỉ cần file import tổng hợp; các script schema/migration rời đã được gộp và xóa.
 2. Khởi động SQL Server, Consul (nếu dùng Gateway), Catalog Service và Inventory Service.
 3. Đăng nhập để lấy JWT của tài khoản AD. Trong Postman, tạo biến `token`, `branchId`, `drugId`, `baseUnitId` và `saleUnitId` theo dữ liệu đang có.
 4. Chọn một trong hai địa chỉ:

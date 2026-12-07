@@ -303,4 +303,50 @@ public class SalesReturnService {
     public boolean deleteSalesReturn(Long salesReturnId, Long branchScope)
             throws IllegalArgumentException, IllegalStateException {
         if (salesReturnId == null || salesReturnId <= 0) {
-            throw new IllegalArgumentException("SalesReturnId must be
+            throw new IllegalArgumentException("SalesReturnId must be > 0");
+        }
+
+        Optional<SalesReturn> salesReturn = salesReturnRepository.findById(salesReturnId, branchScope);
+        if (salesReturn.isEmpty()) {
+            return false;
+        }
+        if (!salesReturn.get().canCancel()) {
+            throw new IllegalStateException(
+                    "Only DRAFT sales returns can be deleted (status: " + salesReturn.get().getStatus() + ")");
+        }
+
+        return salesReturnRepository.delete(salesReturnId, branchScope);
+    }
+
+    public int getSalesReturnCountByInvoiceId(Long invoiceId) {
+        return getSalesReturnCountByInvoiceId(invoiceId, null);
+    }
+
+    public int getSalesReturnCountByInvoiceId(Long invoiceId, Long branchScope) {
+        if (invoiceId == null || invoiceId <= 0) {
+            throw new IllegalArgumentException("InvoiceId must be > 0");
+        }
+        return salesReturnRepository.getCountByInvoiceId(invoiceId, branchScope);
+    }
+
+    private Invoice verifyCompletedInvoice(Long invoiceId, Long branchScope) {
+        if (invoiceId == null || invoiceId <= 0) {
+            throw new IllegalArgumentException("InvoiceId must be > 0");
+        }
+        Invoice invoice = invoiceRepository.findById(invoiceId, branchScope)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Invoice not found in the requested branch scope: " + invoiceId));
+        if (invoice.getStatus() != Invoice.InvoiceStatus.COMPLETED) {
+            throw new IllegalArgumentException(
+                    "Sales returns can only be created for completed invoices: " + invoiceId);
+        }
+        return invoice;
+    }
+
+    private void populateDetails(List<SalesReturn> salesReturns) {
+        for (SalesReturn salesReturn : salesReturns) {
+            salesReturn.setDetails(
+                    salesReturnRepository.findDetailsByReturnId(salesReturn.getSalesReturnId()));
+        }
+    }
+}

@@ -25,6 +25,10 @@ GET     /api/v1/reports/revenue                 controllers.ReportController.rev
 GET     /api/v1/reports/profit                  controllers.ReportController.profit(request: Request, from: String, to: String, branchId: java.lang.Long ?= null, groupBy: String ?= "drug")
 # Xuất báo cáo doanh thu/lợi nhuận dạng Excel hoặc PDF.
 GET     /api/v1/reports/export                  controllers.ReportController.export(request: Request, report: String, from: String, to: String, format: String, branchId: java.lang.Long ?= null, groupBy: String ?= null, paymentMethod: String ?= null)
+GET     /api/v1/reports/branch-comparison       controllers.ReportController.branchComparison(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
+GET     /api/v1/reports/dashboard               controllers.ReportController.dashboard(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
+GET     /reports/branch-comparison              controllers.ReportController.branchComparison(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
+GET     /reports/dashboard                      controllers.ReportController.dashboard(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
 
 # An example controller showing a sample home page
 GET     /                           controllers.HomeController.index()

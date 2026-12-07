@@ -3,6 +3,7 @@ package repositories.expiry;
 import com.google.inject.ImplementedBy;
 import models.expiry.ExpiryAlert;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -10,7 +11,7 @@ import java.util.Optional;
 /**
  * Giao diện lưu trữ cảnh báo thuốc cận date (BE-36).
  */
-@ImplementedBy(InMemoryExpiryAlertRepository.class)
+@ImplementedBy(JdbcExpiryAlertRepository.class)
 public interface ExpiryAlertRepository {
 
     class DrugLotExpiryRecord {
@@ -20,7 +21,7 @@ public interface ExpiryAlertRepository {
         public final Long lotId;
         public final String lotNumber;
         public LocalDate expiryDate;
-        public int remainingQuantity;
+        public BigDecimal remainingQuantity;
         public int warningDays;
 
         public DrugLotExpiryRecord(
@@ -30,7 +31,7 @@ public interface ExpiryAlertRepository {
                 Long lotId,
                 String lotNumber,
                 LocalDate expiryDate,
-                int remainingQuantity,
+                BigDecimal remainingQuantity,
                 int warningDays
         ) {
             this.branchId = branchId;
@@ -46,10 +47,13 @@ public interface ExpiryAlertRepository {
 
     ExpiryAlert save(ExpiryAlert alert);
     Optional<ExpiryAlert> findById(Long id);
+    default Optional<ExpiryAlert> findById(Long id, Long branchScope) {
+        return findById(id).filter(alert -> branchScope == null || branchScope.equals(alert.getBranchId()));
+    }
     Optional<ExpiryAlert> findOpenByBranchAndLot(Long branchId, Long lotId);
     List<ExpiryAlert> findAll(Long branchId, String status, String severity);
     long nextSequenceForToday(String datePrefix);
     List<DrugLotExpiryRecord> findLotRecords(Long branchId);
     Optional<DrugLotExpiryRecord> findLotRecord(Long branchId, Long lotId);
-    void updateWarningDays(Long branchId, Long lotId, int newWarningDays);
+    void updateWarningDays(Long branchId, Long lotId, int newWarningDays, Long updatedBy);
 }

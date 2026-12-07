@@ -98,6 +98,15 @@ class GatewayRouteConfigTest {
     }
 
     @Test
+    void reportProfitRouteIsRestrictedToAdministrators() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.allowedRoles("/api/reports/profit", "GET"))
+                .contains(Set.of("AD"));
+    }
+
+    @Test
     void crossBranchStockRouteMapsToInventoryV1Endpoint() {
         Config applicationConfig = ConfigFactory.load("application.conf");
         GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
@@ -108,6 +117,59 @@ class GatewayRouteConfigTest {
                     assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/inventory/branches");
                 });
         assertThat(routes.allowedRoles("/api/inventory/branches/4/stock", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
+    }
+
+    @Test
+    void expiryAlertRouteMapsToInventoryV1Endpoint() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/inventory/alerts/expiry/scan"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("inventory-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/inventory/alerts/expiry");
+                });
+        assertThat(routes.allowedRoles("/api/inventory/alerts/expiry/scan", "POST"))
+                .contains(Set.of("AD", "WH"));
+        assertThat(routes.allowedRoles("/api/inventory/alerts/expiry", "GET"))
+                .contains(Set.of("AD", "WH"));
+    }
+
+    @Test
+    void disposalRouteMapsToInventoryV1Endpoint() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/inventory/disposals/12"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("inventory-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/inventory/disposals");
+                });
+        assertThat(routes.allowedRoles("/api/inventory/disposals", "POST"))
+                .contains(Set.of("AD", "WH"));
+        assertThat(routes.allowedRoles("/api/inventory/disposals", "GET"))
+                .contains(Set.of("AD", "WH"));
+    }
+
+    @Test
+    void transferRequestApprovalAndReportRoutesHaveExpectedPolicies() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/inventory/transfer-requests/12/approve"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("inventory-service");
+                    assertThat(route.getUpstreamPrefix())
+                            .isEqualTo("/api/v1/inventory/transfer-requests");
+                });
+        assertThat(routes.allowedRoles("/api/inventory/transfer-requests/12/approve", "POST"))
+                .contains(Set.of("AD", "WH"));
+        assertThat(routes.findRoute("/api/reports/branch-comparison"))
+                .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("report-service"));
+        assertThat(routes.allowedRoles("/api/reports/branch-comparison", "GET"))
+                .contains(Set.of("AD"));
+        assertThat(routes.allowedRoles("/api/reports/dashboard", "GET"))
                 .contains(Set.of("AD", "WH", "SP"));
     }
 

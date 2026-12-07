@@ -16,6 +16,7 @@ import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,7 +47,7 @@ public class ReportController extends Controller {
             }
 
             List<ReportRepository.DrugSalesRow> rows =
-                    repository.drugSales(from, to, branchId, pageLimit, sort);
+                    new ArrayList<>(repository.drugSales(from, to, branchId, pageLimit, sort));
             if ("slow".equalsIgnoreCase(sort)) {
                 rows.sort((left, right) -> left.quantitySold.compareTo(right.quantitySold));
             }
@@ -154,6 +155,42 @@ public class ReportController extends Controller {
         }
     }
 
+    public Result branchComparison(Http.Request request, String from, String to, Long branchId) {
+        try {
+            Long scope = branchScope(request, branchId, "AD");
+            ObjectNode response = Json.newObject();
+            response.put("from", from);
+            response.put("to", to);
+            response.set("branches", Json.toJson(reportService.branchKpis(from, to, scope)));
+            return ok(response);
+        } catch (BranchContext.BranchContextException exception) {
+            return BranchContext.error(request, exception);
+        } catch (IllegalArgumentException exception) {
+            return badRequest(error(exception.getMessage()));
+        } catch (IllegalStateException exception) {
+            Logger.error("Branch comparison query failed", exception);
+            return internalServerError(error("Không thể tạo báo cáo so sánh chi nhánh"));
+        }
+    }
+
+    public Result dashboard(Http.Request request, String from, String to, Long branchId) {
+        try {
+            Long scope = branchScope(request, branchId, "AD", "WH", "SP");
+            ObjectNode response = Json.newObject();
+            response.put("from", from);
+            response.put("to", to);
+            response.set("branches", Json.toJson(reportService.branchKpis(from, to, scope)));
+            return ok(response);
+        } catch (BranchContext.BranchContextException exception) {
+            return BranchContext.error(request, exception);
+        } catch (IllegalArgumentException exception) {
+            return badRequest(error(exception.getMessage()));
+        } catch (IllegalStateException exception) {
+            Logger.error("Dashboard query failed", exception);
+            return internalServerError(error("Không thể tải dashboard"));
+        }
+    }
+
     public Result export(Http.Request request, String report, String from, String to,
                          String format, Long branchId, String groupBy, String paymentMethod) {
         try {
@@ -184,7 +221,7 @@ public class ReportController extends Controller {
     }
 
     private Result exportRows(String report, String from, String to, String format,
-                              List> rows) {
+                              List<Map<String, Object>> rows) {
         String normalizedFormat = format == null ? "" : format.trim().toLowerCase(Locale.ROOT);
         String filename = "bao-cao-" + report + "-" + from + "-" + to;
         if ("xlsx".equals(normalizedFormat)) {
@@ -200,4 +237,36 @@ public class ReportController extends Controller {
         return badRequest(error("format must be xlsx or pdf"));
     }
 
-    private Long branchScope(Http.Request request, Long requestedBranch, String... allowedRoles
+    private Long branchScope(Http.Request request, Long requestedBranch, String... allowedRoles) {
+        BranchContext context = BranchContext.from(request);
+        context.requireRole(allowedRoles);
+        if (requestedBranch != null) {
+            return (long) context.requirePathBranch(requestedBranch);
+        }
+        Integer branchScope = context.readScope();
+        return branchScope == null ? null : branchScope.longValue();
+    }
+
+    private void validateDateRange(String from, String to) {
+        ReportService.dateRange(from, to);
+    }
+
+    private int normalizeLimit(Integer limit) {
+        int normalized = limit == null ? 20 : limit;
+        if (normalized < 1 || normalized > 200) {
+            throw new IllegalArgumentException("limit must be between 1 and 200");
+        }
+        return normalized;
+    }
+
+    private ObjectNode error(String message) {
+        return error("INVALID_REQUEST", message);
+    }
+
+    private ObjectNode error(String code, String message) {
+        ObjectNode response = Json.newObject();
+        response.put("error", code);
+        response.put("message", message == null ? "" : message);
+        return response;
+    }
+}

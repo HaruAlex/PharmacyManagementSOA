@@ -17,6 +17,7 @@ public interface RoleRepository {
     Integer create(Role role);
     void update(Role role);
     void setActive(Integer roleId, boolean active);
+    boolean deactivateIfNoActiveUsers(Integer roleId);
     
     /**
      * Kiểm tra role có đang được sử dụng bởi user active không

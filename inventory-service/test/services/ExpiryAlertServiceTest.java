@@ -91,7 +91,7 @@ public class ExpiryAlertServiceTest {
         LowStockActionRequest resolveReq = new LowStockActionRequest();
         resolveReq.setActorId(55L);
         resolveReq.setNote("Đã lập biên bản xuất hủy lô hết hạn");
-        ExpiryAlert resolved = service.resolveAlert(first.getId(), resolveReq);
+        ExpiryAlert resolved = service.resolveAlert(first.getId(), 1L, resolveReq);
 
         assertEquals(ExpiryAlert.STATUS_RESOLVED, resolved.getStatus());
         assertEquals(55L, resolved.getResolvedBy());
@@ -100,14 +100,14 @@ public class ExpiryAlertServiceTest {
         // Không cho phép xử lý lại cảnh báo đã đóng
         assertThrows(
                 IllegalStateException.class,
-                () -> service.resolveAlert(first.getId(), new LowStockActionRequest())
+                () -> service.resolveAlert(first.getId(), 1L, new LowStockActionRequest())
         );
 
         // Bỏ qua cảnh báo thứ hai
         LowStockActionRequest ignoreReq = new LowStockActionRequest();
         ignoreReq.setActorId(56L);
         ignoreReq.setNote("Chờ điều chuyển nội bộ");
-        ExpiryAlert ignored = service.ignoreAlert(second.getId(), ignoreReq);
+        ExpiryAlert ignored = service.ignoreAlert(second.getId(), 1L, ignoreReq);
 
         assertEquals(ExpiryAlert.STATUS_IGNORED, ignored.getStatus());
     }

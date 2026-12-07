@@ -183,6 +183,31 @@ class StockDisposalTest {
     }
 
     @Test
+    void commitDisposalWithStaleLotDoesNotPartiallyUpdateStock() {
+        Disposal disposal = new Disposal();
+        disposal.setBranchId(1L);
+        disposal.setCreatedBy(20L);
+        disposal.setDetails(List.of(
+                disposalDetail(301L, 60, 10, 50),
+                disposalDetail(302L, 39, 10, 29)));
+
+        assertThrows(IllegalStateException.class, () -> repository.commitDisposal(disposal));
+        assertEquals(60, repository.findLotStock(1L, 301L).orElseThrow().currentQuantity);
+        assertEquals(40, repository.findLotStock(1L, 302L).orElseThrow().currentQuantity);
+        assertTrue(repository.findByBranchId(1L).isEmpty());
+    }
+
+    private DisposalDetail disposalDetail(Long lotId, int before, int quantity, int after) {
+        DisposalDetail detail = new DisposalDetail();
+        detail.setLotId(lotId);
+        detail.setBeforeQuantity(before);
+        detail.setQuantity(quantity);
+        detail.setAfterQuantity(after);
+        detail.setDisposalReason("DAMAGED");
+        return detail;
+    }
+
+    @Test
     void getters_invalidIds_throwIllegalArgumentExceptionAndDoNotTouchRepository() {
         assertThrows(IllegalArgumentException.class, () -> serviceWithMock.getDisposalById(null));
         assertThrows(IllegalArgumentException.class, () -> serviceWithMock.getDisposalById(0L));

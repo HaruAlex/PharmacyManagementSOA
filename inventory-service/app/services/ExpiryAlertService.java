@@ -43,7 +43,7 @@ public class ExpiryAlertService {
             long daysRemaining = ChronoUnit.DAYS.between(today, rec.expiryDate);
             Optional<ExpiryAlert> existingOpen = repository.findOpenByBranchAndLot(rec.branchId, rec.lotId);
 
-            boolean shouldAlert = rec.remainingQuantity > 0 && daysRemaining <= rec.warningDays;
+            boolean shouldAlert = rec.remainingQuantity.signum() > 0 && daysRemaining <= rec.warningDays;
 
             if (shouldAlert) {
                 String severity = calculateSeverity(daysRemaining);
@@ -91,8 +91,8 @@ public class ExpiryAlertService {
         return current;
     }
 
-    public Optional<ExpiryAlert> getAlertById(Long id) {
-        return repository.findById(id);
+    public Optional<ExpiryAlert> getAlertById(Long id, Long branchScope) {
+        return repository.findById(id, branchScope);
     }
 
     public List<ExpiryAlert> updateWarningWindow(ExpiryWindowRequest req) {
@@ -102,17 +102,20 @@ public class ExpiryAlertService {
         if (req.getWarningDays() <= 0) {
             throw new IllegalArgumentException("warningDays phải lớn hơn 0");
         }
+        if (req.getUpdatedBy() == null || req.getUpdatedBy() <= 0) {
+            throw new IllegalArgumentException("updatedBy không hợp lệ");
+        }
 
         repository.findLotRecord(req.getBranchId(), req.getLotId())
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Không tìm thấy lô #" + req.getLotId() + " tại chi nhánh #" + req.getBranchId()));
 
-        repository.updateWarningDays(req.getBranchId(), req.getLotId(), req.getWarningDays());
+        repository.updateWarningDays(req.getBranchId(), req.getLotId(), req.getWarningDays(), req.getUpdatedBy());
         return scanExpiryAlerts(req.getBranchId());
     }
 
-    public ExpiryAlert resolveAlert(Long id, LowStockActionRequest req) {
-        ExpiryAlert alert = repository.findById(id)
+    public ExpiryAlert resolveAlert(Long id, Long branchScope, LowStockActionRequest req) {
+        ExpiryAlert alert = repository.findById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cảnh báo #" + id));
 
         if (!ExpiryAlert.STATUS_OPEN.equals(alert.getStatus())) {
@@ -132,8 +135,8 @@ public class ExpiryAlertService {
         return repository.save(alert);
     }
 
-    public ExpiryAlert ignoreAlert(Long id, LowStockActionRequest req) {
-        ExpiryAlert alert = repository.findById(id)
+    public ExpiryAlert ignoreAlert(Long id, Long branchScope, LowStockActionRequest req) {
+        ExpiryAlert alert = repository.findById(id, branchScope)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy cảnh báo #" + id));
 
         if (!ExpiryAlert.STATUS_OPEN.equals(alert.getStatus())) {

@@ -1,0 +1,166 @@
+# Checkpoint REQ → Plan
+metadata:
+  generated: "2026-12-07"
+  source_spec: "docs/implementation/feature-spec.md"
+  target_plan: "docs/implementation/plan.md"
+
+summary:
+  total_requirements: 12
+  covered_requirements: 12
+  missing_requirements: 0
+  coverage_percentage: 100.0
+
+requirements:
+  - req_id: "REQ-001"
+    req_description: "Hoàn thiện RBAC role/permission/rolepermission theo quy tắc hiện hành"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-3"
+      phase_name: "Chốt contract và US1 RBAC"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt semantics DELETE, quyền và audit"
+        - item_id: "P3.1"
+          description: "Hoàn thiện Role/Permission lifecycle"
+    notes: "Role dùng soft deactivate; permission lifecycle chờ xác nhận do schema không có IsActive."
+  - req_id: "REQ-002"
+    req_description: "Gợi ý thuốc dưới ngưỡng tối thiểu, chỉ đọc"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-3"
+      phase_name: "Chốt contract và US2 Purchase"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt actor, route, output và cách tính tồn"
+        - item_id: "P3.2"
+          description: "Thêm recommendation read-only"
+    notes: "Không tự tạo purchase order hoặc lượng đặt."
+  - req_id: "REQ-003"
+    req_description: "Duyệt yêu cầu phải sinh transfer thật, nguyên tử và chống trùng"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-3"
+      phase_name: "Chốt contract và US3 chuyển kho"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt route, role, trạng thái và payload"
+        - item_id: "P3.3"
+          description: "Transaction approve + create transfer"
+    notes: ""
+  - req_id: "REQ-004"
+    req_description: "Branch-scope transfer request lookup và approval"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-2/Phase-3"
+      phase_name: "Chốt contract, bảo mật và US3"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt semantics branch"
+        - item_id: "P1.2"
+          description: "Truyền branch scope đến repository"
+        - item_id: "P3.3"
+          description: "Áp branch policy cho approval"
+    notes: ""
+  - req_id: "REQ-005"
+    req_description: "Không cho SP đọc prescription theo ID ngoài branch scope"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-2"
+      phase_name: "Chốt branch ownership và giới hạn call path"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt cách prescription gắn branch"
+        - item_id: "P1.2"
+          description: "Áp branch authorization trong service/repository"
+    notes: "Schema hiện không có Prescription.BranchId; implementation block nếu chưa quyết định."
+  - req_id: "REQ-006"
+    req_description: "Thay inventory repository in-memory bằng SQL Server persistence"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-2"
+      phase_name: "Persistence Inventory"
+      items:
+        - item_id: "P2.1"
+          description: "Thiết kế schema và repository JDBC cho low-stock, adjustment, return, FEFO"
+        - item_id: "P2.2"
+          description: "Hoàn thiện FEFO integration"
+    notes: "Alert/adjustment tables chưa được xác minh trong schema tổng hợp."
+  - req_id: "REQ-007"
+    req_description: "Hoàn thiện Sales–Inventory FEFO không dùng UnsupportedOperationException"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-2/Phase-4"
+      phase_name: "FEFO và validation"
+      items:
+        - item_id: "P2.2"
+          description: "Dùng contract đã có/được phê duyệt"
+        - item_id: "P5.1"
+          description: "Kiểm thử tích hợp qua HTTP/Gateway"
+    notes: ""
+  - req_id: "REQ-008"
+    req_description: "Báo cáo so sánh hiệu quả chi nhánh với metric đã duyệt"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-4"
+      phase_name: "Chốt KPI và reports"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt metric, period, role và branch visibility"
+        - item_id: "P4.1"
+          description: "Tạo truy vấn/controller so sánh"
+    notes: "Không tự định nghĩa nghĩa 'hiệu quả'."
+  - req_id: "REQ-009"
+    req_description: "Dashboard tổng quan chỉ dùng KPI traceable tới SQL"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-1/Phase-4"
+      phase_name: "Chốt KPI và reports"
+      items:
+        - item_id: "P1.1"
+          description: "Chốt KPI, kỳ, role và refresh semantics"
+        - item_id: "P4.1"
+          description: "Tạo dashboard query/controller"
+    notes: ""
+  - req_id: "REQ-010"
+    req_description: "Postman collection Sales với route đã tồn tại/được duyệt"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-4"
+      phase_name: "Tích hợp và bàn giao"
+      items:
+        - item_id: "P5.1"
+          description: "Tạo collection/environment Sales"
+    notes: ""
+  - req_id: "REQ-011"
+    req_description: "Kiểm thử và báo cáo bằng chứng tích hợp BE-47"
+    priority: "P1"
+    plan_mapping:
+      phase: "Phase-4"
+      phase_name: "Tích hợp và bàn giao"
+      items:
+        - item_id: "P5.1"
+          description: "Integration/runtime validation và báo cáo pass/fail/skip"
+    notes: "Giai đoạn 2 gate còn mở; Giai đoạn 3 chưa hoàn tất theo integration plan."
+  - req_id: "REQ-012"
+    req_description: "Không phát minh contract hoặc mở rộng scope ngoài quyết định"
+    priority: "P1"
+    plan_mapping:
+      phase: "All"
+      phase_name: "Ràng buộc xuyên suốt"
+      items:
+        - item_id: "P1.1"
+          description: "Ghi nhận quyết định và blocker"
+        - item_id: "P4.1"
+          description: "Chỉ implement reports sau khi KPI được duyệt"
+        - item_id: "P5.1"
+          description: "Chỉ kiểm thử route được duyệt"
+    notes: "Áp dụng cho mọi plan item và task."
+
+missing_requirements: []
+orphan_plan_items: []
+
+validation:
+  passed: true
+  errors: []
+  warnings:
+    - "Coverage đầy đủ ở mức kế hoạch; contract/API/KPI và một số schema decisions vẫn cần xác nhận trước khi thực thi."

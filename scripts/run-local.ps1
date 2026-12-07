@@ -6,8 +6,11 @@
   address and listen port from the process environment. The default address is
   127.0.0.1 so Consul HTTP health checks remain reachable on Windows.
 .EXAMPLE
+  .\scripts\run-local.ps1 -ConsulOnly
   .\scripts\run-local.ps1
   .\scripts\run-local.ps1 -AuthPorts 9001,9011 -CatalogPorts 9002
+  .\scripts\run-local.ps1 -MonitorFailover
+  .\scripts\run-local.ps1 -Stop -StopPort 8500
   .\scripts\run-local.ps1 -Stop
 #>
 
@@ -28,13 +31,23 @@ param(
     [switch]$Stop,
     [int]$StopPort = 0,
     [switch]$SkipConsul,
-    [switch]$StartStub
+    [switch]$ConsulOnly,
+    [switch]$StartStub,
+    [Alias("AutoFailover")]
+    [switch]$MonitorFailover,
+    [ValidateRange(1, 60)]
+    [int]$FailoverPollSeconds = 5,
+    [ValidateRange(1, 10)]
+    [int]$FailoverFailureThreshold = 2,
+    [ValidateRange(5, 300)]
+    [int]$FailoverRetryDelaySeconds = 60
 )
 
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $PidDir = Join-Path $RepoRoot ".run-local"
 $LogDir = Join-Path $RepoRoot "logs"
+$ServicesConf = Join-Path $PSScriptRoot "services.conf"
 $ConsulExe = Get-Command consul.exe -ErrorAction SilentlyContinue
 $SbtCommand = Get-Command sbt.bat -ErrorAction SilentlyContinue
 
@@ -246,8 +259,217 @@ function Wait-Http {
     throw "Timed out waiting for $Name on port $Port"
 }
 
+function Test-ConsulAvailable {
+    try {
+        $leader = Invoke-RestMethod -Uri "$ConsulAddress/v1/status/leader" `
+            -TimeoutSec 3 -ErrorAction Stop
+        return -not [string]::IsNullOrWhiteSpace([string]$leader)
+    } catch {
+        Write-Verbose "Consul availability check failed: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Test-ConsulInstancePassing {
+    param(
+        [string]$ServiceName,
+        [int]$Port
+    )
+
+    $instances = @(Invoke-RestMethod `
+        -Uri "$ConsulAddress/v1/health/service/$ServiceName`?passing=true" `
+        -TimeoutSec 3 -ErrorAction Stop)
+    return @($instances | Where-Object {
+        $_.Service -and [int]$_.Service.Port -eq $Port
+    }).Count -gt 0
+}
+
+function Test-ServiceInstanceHealthy {
+    param(
+        [string]$ServiceName,
+        [int]$Port
+    )
+
+    try {
+        $response = Invoke-WebRequest `
+            -Uri "http://$ServiceAddress`:$Port/health" `
+            -UseBasicParsing -TimeoutSec 3 -ErrorAction Stop
+        if ($response.StatusCode -ne 200) {
+            return $false
+        }
+    } catch {
+        Write-Verbose "$ServiceName on port $Port health check failed: $($_.Exception.Message)"
+        return $false
+    }
+
+    try {
+        return Test-ConsulInstancePassing -ServiceName $ServiceName -Port $Port
+    } catch {
+        Write-Verbose "$ServiceName on port $Port is not registered as passing: $($_.Exception.Message)"
+        return $false
+    }
+}
+
+function Wait-ConsulInstancePassing {
+    param(
+        [string]$ServiceName,
+        [int]$Port,
+        [int]$TimeoutSeconds = 60
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    do {
+        if (Test-ServiceInstanceHealthy -ServiceName $ServiceName -Port $Port) {
+            Write-Host "REGISTERED $ServiceName on port $Port is passing in Consul"
+            return
+        }
+        Start-Sleep -Seconds 2
+    } while ((Get-Date) -lt $deadline)
+
+    throw "$ServiceName on port $Port did not become passing in Consul within $TimeoutSeconds seconds."
+}
+
+function Watch-ServiceFailover {
+    $requestedPorts = @()
+    foreach ($ports in @($AuthPorts, $CatalogPorts, $InventoryPorts, $PurchasePorts, $SalesPorts, $ReportPorts)) {
+        $requestedPorts += $ports
+    }
+
+    $targets = @(
+        Get-Content -LiteralPath $ServicesConf |
+            Where-Object { $_ -notmatch "^#" -and $_.Trim() -ne "" } |
+            ForEach-Object {
+                $parts = $_ -split '\|'
+                if ($parts.Count -lt 6 -or $parts[0].Trim() -in @("GATEWAY", "FRONTEND", "CONSUL")) {
+                    return
+                }
+
+                $primaryPort = 0
+                $backupPort = 0
+                if (-not [int]::TryParse($parts[3].Trim(), [ref]$primaryPort) -or
+                    -not [int]::TryParse($parts[5].Trim(), [ref]$backupPort) -or
+                    $primaryPort -le 0 -or $backupPort -le 0) {
+                    throw "Invalid primary/backup port in ${ServicesConf}: $_"
+                }
+                if ($requestedPorts -contains $primaryPort) {
+                    [PSCustomObject]@{
+                        ProjectName = $parts[0].Trim().ToLowerInvariant() + "-service"
+                        ServiceName = $parts[1].Trim()
+                        PrimaryPort = $primaryPort
+                        BackupPort = $backupPort
+                    }
+                }
+            }
+    )
+
+    if ($targets.Count -eq 0) {
+        throw "Failover monitoring requires at least one configured primary service port."
+    }
+
+    $failureCounts = @{}
+    $retryAfter = @{}
+    $reportedBackup = @{}
+    $consulUnavailable = $false
+    Write-Host "Failover monitor active. Poll: ${FailoverPollSeconds}s; consecutive failures: $FailoverFailureThreshold."
+    Write-Host "Press Ctrl+C to stop monitoring; already started services will remain running."
+
+    while ($true) {
+        if (-not (Test-ConsulAvailable)) {
+            if (-not $consulUnavailable) {
+                Write-Warning "Consul is unavailable. Failover launch is paused because new instances cannot register."
+                $consulUnavailable = $true
+            }
+            Start-Sleep -Seconds $FailoverPollSeconds
+            continue
+        }
+        if ($consulUnavailable) {
+            Write-Host "Consul is reachable again; failover monitoring resumed."
+            $consulUnavailable = $false
+        }
+
+        foreach ($target in $targets) {
+            $key = $target.ServiceName
+            try {
+                $primaryHealthy = Test-ServiceInstanceHealthy `
+                    -ServiceName $target.ServiceName -Port $target.PrimaryPort
+                $backupHealthy = Test-ServiceInstanceHealthy `
+                    -ServiceName $target.ServiceName -Port $target.BackupPort
+            } catch {
+                Write-Warning "Could not inspect $($target.ServiceName) in Consul: $($_.Exception.Message)"
+                continue
+            }
+
+            if ($primaryHealthy) {
+                if ($reportedBackup.ContainsKey($key)) {
+                    Write-Host "$($target.ServiceName) primary is healthy again; keeping the passing backup registered."
+                    $reportedBackup.Remove($key)
+                }
+                $failureCounts[$key] = 0
+                $retryAfter.Remove($key)
+                continue
+            }
+
+            if ($backupHealthy) {
+                if (-not $reportedBackup.ContainsKey($key)) {
+                    Write-Warning "$($target.ServiceName) primary port $($target.PrimaryPort) is unhealthy; backup port $($target.BackupPort) is passing and serving as failover."
+                    $reportedBackup[$key] = $true
+                }
+                $failureCounts[$key] = 0
+                continue
+            }
+
+            if (-not $failureCounts.ContainsKey($key)) {
+                $failureCounts[$key] = 0
+            }
+            $failureCounts[$key]++
+            if ($failureCounts[$key] -lt $FailoverFailureThreshold) {
+                Write-Verbose "$($target.ServiceName) primary failure $($failureCounts[$key])/$FailoverFailureThreshold."
+                continue
+            }
+
+            if ($retryAfter.ContainsKey($key) -and (Get-Date) -lt $retryAfter[$key]) {
+                continue
+            }
+
+            $backupListener = Get-NetTCPConnection -State Listen `
+                -LocalPort $target.BackupPort -ErrorAction SilentlyContinue |
+                Select-Object -First 1
+            if ($backupListener) {
+                Write-Warning "$($target.ServiceName) backup port $($target.BackupPort) is occupied but not healthy; refusing to terminate an unmanaged process."
+                $retryAfter[$key] = (Get-Date).AddSeconds($FailoverRetryDelaySeconds)
+                continue
+            }
+
+            Write-Warning "$($target.ServiceName) primary is unhealthy for $($failureCounts[$key]) checks; starting backup on port $($target.BackupPort)."
+            try {
+                Start-PlayService -Name $target.ProjectName `
+                    -Ports @($target.BackupPort) -BasePort $target.PrimaryPort
+                Wait-ConsulInstancePassing -ServiceName $target.ServiceName `
+                    -Port $target.BackupPort
+                Write-Host "FAILOVER READY $($target.ServiceName) on port $($target.BackupPort); Gateway will use passing instances from Consul."
+                $reportedBackup[$key] = $true
+                $failureCounts[$key] = 0
+                $retryAfter.Remove($key)
+            } catch {
+                Write-Warning "Could not start a healthy $($target.ServiceName) backup: $($_.Exception.Message)"
+                $retryAfter[$key] = (Get-Date).AddSeconds($FailoverRetryDelaySeconds)
+            }
+        }
+
+        Start-Sleep -Seconds $FailoverPollSeconds
+    }
+}
+
 if ($Stop) {
-    if ($StopPort -gt 0) {
+    if ($StopPort -eq 8500) {
+        $pidFile = Join-Path $PidDir "consul.pid"
+        if (Test-Path $pidFile) {
+            Stop-PidFile $pidFile
+            Write-Host "Stopped local Consul."
+        } else {
+            Write-Host "No managed Consul PID file found."
+        }
+    } elseif ($StopPort -gt 0) {
         $pidFile = Get-ChildItem $PidDir -Filter "*.pid" -ErrorAction SilentlyContinue |
             Where-Object { $_.BaseName -match "-$StopPort$" } |
             Select-Object -First 1
@@ -265,6 +487,18 @@ if ($Stop) {
         }
         Write-Host "Stopped local SOA processes."
     }
+    exit 0
+}
+
+if ($ConsulOnly) {
+    if ($SkipConsul) {
+        throw "-ConsulOnly cannot be combined with -SkipConsul."
+    }
+    if ($Environment -ne "dev") {
+        throw "-ConsulOnly starts a local Consul dev agent and only supports -Environment dev."
+    }
+    Start-Consul
+    Write-Host "Consul is running at $ConsulAddress; no SOA services were started."
     exit 0
 }
 
@@ -347,3 +581,6 @@ if ($StartStub) {
 }
 
 Write-Host "Local SOA started. PIDs: $PidDir"
+if ($MonitorFailover) {
+    Watch-ServiceFailover
+}

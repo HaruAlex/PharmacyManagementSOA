@@ -157,15 +157,16 @@ public class StockTransferRequestServiceTest {
         dto.requestCode = "TRQ-20261203223100";
         dto.status = "REQUESTED";
 
-        when(requestRepository.findById(55L)).thenReturn(Optional.of(dto));
+        when(requestRepository.findById(55L, 2)).thenReturn(Optional.of(dto));
 
         Optional<StockTransferRequestDto> result = requestService
-                .getRequestById(55L)
+                .getRequestById(55L, 2)
                 .toCompletableFuture()
                 .get(5, TimeUnit.SECONDS);
 
         assertTrue(result.isPresent());
         assertEquals(Long.valueOf(55L), result.get().id);
+        verify(requestRepository).findById(55L, 2);
     }
 
     @Test

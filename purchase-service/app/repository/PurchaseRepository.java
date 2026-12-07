@@ -36,6 +36,37 @@ public class PurchaseRepository {
         return exists("SELECT 1 FROM catalog.Drugs WHERE DrugId=? AND IsActive=1", drugId);
     }
 
+    public List<LowStockSuggestionRow> getLowStockSuggestions(int branchId) throws SQLException {
+        String sql = "SELECT s.BranchId, s.DrugId, d.DrugName, s.MinimumStock, " +
+                "COALESCE(SUM(sb.QuantityBase), 0) AS AvailableQuantity " +
+                "FROM catalog.BranchDrugSettings s " +
+                "JOIN catalog.Drugs d ON d.DrugId = s.DrugId AND d.IsActive = 1 " +
+                "LEFT JOIN inventory.DrugLots l ON l.BranchId = s.BranchId " +
+                "AND l.DrugId = s.DrugId AND l.IsBlocked = 0 " +
+                "AND l.ExpiryDate >= CAST(GETDATE() AS DATE) " +
+                "LEFT JOIN inventory.StockByLot sb ON sb.LotId = l.LotId " +
+                "WHERE s.BranchId = ? " +
+                "GROUP BY s.BranchId, s.DrugId, d.DrugName, s.MinimumStock " +
+                "HAVING COALESCE(SUM(sb.QuantityBase), 0) < s.MinimumStock " +
+                "ORDER BY d.DrugName, s.DrugId";
+        try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, branchId);
+            try (ResultSet rs = ps.executeQuery()) {
+                List<LowStockSuggestionRow> rows = new ArrayList<>();
+                while (rs.next()) {
+                    LowStockSuggestionRow row = new LowStockSuggestionRow();
+                    row.branchId = rs.getInt("BranchId");
+                    row.drugId = rs.getInt("DrugId");
+                    row.drugName = rs.getString("DrugName");
+                    row.minimumStock = rs.getBigDecimal("MinimumStock");
+                    row.availableQuantity = rs.getBigDecimal("AvailableQuantity");
+                    rows.add(row);
+                }
+                return rows;
+            }
+        }
+    }
+
     private boolean exists(String sql, int id) throws SQLException {
         try (Connection c = database.getConnection(); PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setInt(1, id);
@@ -974,6 +1005,15 @@ public class PurchaseRepository {
             r.note = rs.getString("Note");
             return r;
         }
+
+    }
+
+    public static class LowStockSuggestionRow {
+        public int branchId;
+        public int drugId;
+        public String drugName;
+        public BigDecimal minimumStock;
+        public BigDecimal availableQuantity;
     }
 
     public static class DetailRow {

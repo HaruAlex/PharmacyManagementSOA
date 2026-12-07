@@ -10,8 +10,8 @@ import java.util.List;
  */
 public class Disposal {
 
-    public static final String STATUS_COMPLETED = "DA_HUY_THUOC";
-    public static final String STATUS_CANCELLED = "DA_HUY_PHIEU";
+    public static final String STATUS_COMPLETED = "APPROVED";
+    public static final String STATUS_CANCELLED = "CANCELLED";
 
     private Long id;
     private String disposalCode;                  // Mã phiếu hủy (VD: HUY-20261204-...)
