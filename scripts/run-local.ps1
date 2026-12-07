@@ -170,7 +170,7 @@ function Start-PlayService {
         }
 
         $environmentNames = @(
-            "SERVICE_ADDRESS", "SERVICE_HOST", "SERVICE_INSTANCE_ID",
+            "SERVICE_ADDRESS", "SERVICE_BIND_ADDRESS", "SERVICE_HOST", "SERVICE_INSTANCE_ID",
             "SERVICE_PORT", "PLAY_HTTP_PORT", "CONSUL_ADDRESS"
         )
         $oldEnvironment = @{}
@@ -179,6 +179,7 @@ function Start-PlayService {
         }
         try {
             $env:SERVICE_ADDRESS = $ServiceAddress
+            $env:SERVICE_BIND_ADDRESS = $ServiceAddress
             $env:SERVICE_HOST = ""
             $env:SERVICE_INSTANCE_ID = $instanceId
             $env:SERVICE_PORT = $port

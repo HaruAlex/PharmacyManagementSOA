@@ -5,6 +5,7 @@ import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import integration.audit.AuditLogClient;
 import models.Branch;
+import models.Customer;
 import models.Drug;
 import models.DrugGroup;
 import models.Manufacturer;
@@ -19,6 +20,7 @@ import play.mvc.Http;
 import play.mvc.Result;
 import repositories.BranchRepository;
 import repositories.CatalogTestSupport;
+import repositories.CustomerRepository;
 import repositories.DrugGroupRepository;
 import repositories.DrugRepository;
 import repositories.ManufacturerRepository;
@@ -48,6 +50,83 @@ import static play.test.Helpers.route;
 /** Kiểm thử ánh xạ tuyến đường tới mã HTTP, cấu trúc JSON và điểm cuối API. */
 public class CatalogControllerTest extends CatalogTestSupport {
     private static final String JWT_SECRET = "test-jwt-secret-at-least-32-bytes-long";
+
+    @Test
+    public void internalLoyaltyEarnRequiresServiceCredentialAndIsIdempotent() {
+        Customer customer = new Customer();
+        customer.setCode("LOYALTY-API-1");
+        customer.setName("Loyalty API Customer");
+        customer.setPhone("09123456781");
+        customer.setLoyaltyPoints(0);
+        customer = app.injector().instanceOf(CustomerRepository.class).create(customer);
+
+        Result unauthorized = route(app, new Http.RequestBuilder()
+                .method(POST)
+                .uri("/internal/loyalty/earn")
+                .bodyJson(Json.parse("{\"customerId\":" + customer.getId()
+                        + ",\"invoiceId\":90001,\"amountPaid\":1000,\"currency\":\"VND\"}")));
+        assertEquals(play.mvc.Http.Status.UNAUTHORIZED, unauthorized.status());
+
+        Http.RequestBuilder validRequest = new Http.RequestBuilder()
+                .method(POST)
+                .uri("/internal/loyalty/earn")
+                .header("Authorization", "Bearer test-sales-catalog-loyalty-token")
+                .bodyJson(Json.parse("{\"customerId\":" + customer.getId()
+                        + ",\"invoiceId\":90001,\"amountPaid\":1000,\"currency\":\"VND\"}"));
+        Result first = route(app, validRequest);
+        Result retry = route(app, validRequest);
+
+        assertEquals(OK, first.status());
+        assertEquals(OK, retry.status());
+        assertEquals(1, responseJson(first).get("pointsEarned").asInt());
+        assertTrue(responseJson(retry).get("replayed").asBoolean());
+        assertEquals(1, app.injector().instanceOf(CustomerRepository.class)
+                .findById(customer.getId()).orElseThrow().getLoyaltyPoints().intValue());
+    }
+
+    @Test
+    public void internalLoyaltyReversePersistsARefundAdjustment() {
+        Customer customer = new Customer();
+        customer.setCode("LOYALTY-API-REVERSAL");
+        customer.setName("Loyalty Reversal Customer");
+        customer.setPhone("09123456783");
+        customer.setLoyaltyPoints(0);
+        customer = app.injector().instanceOf(CustomerRepository.class).create(customer);
+        app.injector().instanceOf(repositories.LoyaltyPointsRepository.class)
+                .earn(customer.getId(), 90001, java.math.BigDecimal.valueOf(25999));
+
+        Result result = route(app, new Http.RequestBuilder()
+                .method(POST)
+                .uri("/internal/loyalty/reverse")
+                .header("Authorization", "Bearer test-sales-catalog-loyalty-token")
+                .bodyJson(Json.parse("{\"customerId\":" + customer.getId()
+                        + ",\"invoiceId\":90001,\"eventId\":\"R:90001:1\",\"eventType\":\"RETURN\","
+                        + "\"refundAmount\":1000,\"currency\":\"VND\"}")));
+
+        assertEquals(OK, result.status());
+        assertEquals(-1, responseJson(result).get("pointsDelta").asInt());
+        assertEquals(24, app.injector().instanceOf(CustomerRepository.class)
+                .findById(customer.getId()).orElseThrow().getLoyaltyPoints().intValue());
+    }
+
+    @Test
+    public void customerUpdateCannotWriteLedgerManagedLoyaltyPoints() {
+        Customer customer = new Customer();
+        customer.setCode("LOYALTY-API-2");
+        customer.setName("Protected Balance");
+        customer.setPhone("09123456782");
+        customer.setLoyaltyPoints(0);
+        customer = app.injector().instanceOf(CustomerRepository.class).create(customer);
+
+        Result result = route(app, authenticatedRequest()
+                .method(PUT)
+                .uri("/api/v1/catalog/customers/" + customer.getId())
+                .bodyJson(Json.parse("{\"name\":\"Protected Balance\",\"loyaltyPoints\":900}")));
+
+        assertEquals(CONFLICT, result.status());
+        assertEquals(0, app.injector().instanceOf(CustomerRepository.class)
+                .findById(customer.getId()).orElseThrow().getLoyaltyPoints().intValue());
+    }
 
     @Test
     public void branchCreateAndStatusRoutesWork() {

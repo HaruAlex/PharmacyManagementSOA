@@ -18,13 +18,9 @@ GET     /assets/*file                       controllers.Assets.versioned(path="/
 GET     /api/inventory/lots                 controllers.InventoryController.getStockByLots(request: Request, keyword: String ?= null)
 GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getStockByMedicineId(request: Request, medicineId: String)
 
-<<<<<<< HEAD
 # BE-61: aggregate drug availability at a selected branch
 GET     /api/v1/inventory/branches/:branchId/stock   controllers.InventoryController.getBranchDrugStock(request: Request, branchId: Long, drugId: Long)
 
-
-=======
->>>>>>> origin/feature/quynhnhu/be/inventory-service-v2
 # Đường dẫn quản lý lô thuốc (BE-29)
 GET     /api/drug-lots                      controllers.DrugLotController.getLots(request: Request, drugId: java.lang.Long ?= null, status: String ?= null, page: Int ?= 0, size: Int ?= 20, sort: String ?= null)
 GET     /api/drug-lots/:id                  controllers.DrugLotController.getLotDetail(request: Request, id: Long)
@@ -65,8 +61,6 @@ POST    /api/v1/inventory/alerts/low-stock/scan                 controllers.LowS
 PUT     /api/v1/inventory/alerts/low-stock/thresholds           controllers.LowStockAlertController.updateThreshold(request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/resolve          controllers.LowStockAlertController.resolve(id: Long, request: Request)
 POST    /api/v1/inventory/alerts/low-stock/:id/ignore           controllers.LowStockAlertController.ignore(id: Long, request: Request)
-
-
 
 # BE-70: API Yêu cầu bổ sung hàng (Stock Transfer Requests)
 POST    /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.createRequest(request: Request)

@@ -105,15 +105,14 @@ public class CustomerRepository extends CatalogRepositorySupport {
 
     public boolean update(Customer customer) {
         return db.withConnection(connection -> {
-            String sql = "UPDATE catalog.Customers SET CustomerName = ?, Phone = ?, Email = ?, LoyaltyPoints = ?, " +
+            String sql = "UPDATE catalog.Customers SET CustomerName = ?, Phone = ?, Email = ?, " +
                     "Allergies = ? WHERE CustomerId = ? AND IsActive = 1";
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 statement.setString(1, customer.getName());
                 setNullableText(statement, 2, customer.getPhone());
                 setNullableText(statement, 3, customer.getEmail());
-                statement.setInt(4, customer.getLoyaltyPoints() == null ? 0 : customer.getLoyaltyPoints());
-                setNullableText(statement, 5, customer.getAllergies());
-                statement.setLong(6, customer.getId());
+                setNullableText(statement, 4, customer.getAllergies());
+                statement.setLong(5, customer.getId());
                 return statement.executeUpdate() == 1;
             }
         });

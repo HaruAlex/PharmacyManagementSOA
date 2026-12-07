@@ -11,16 +11,16 @@ import controllers.HealthController;
 public class StartupModule extends AbstractModule {
     @Override
     protected void configure() {
-        // Eager load - HealthController sẽ được tạo ngay khi app start
         bind(ServiceInitializer.class).asEagerSingleton();
+        bind(services.LoyaltyOutboxWorker.class).asEagerSingleton();
     }
     
     @Singleton
     public static class ServiceInitializer {
         @Inject
-        public ServiceInitializer(ConsulClient consulClient, HealthController healthController) {
-            // Force initialization of both
-            Logger.info("[ServiceInitializer] ConsulModule + HealthController initialized");
+        public ServiceInitializer(ConsulClient consulClient, HealthController healthController,
+                                  services.LoyaltyOutboxWorker loyaltyOutboxWorker) {
+            Logger.info("[ServiceInitializer] ConsulModule, HealthController, and loyalty outbox initialized");
         }
     }
 }

@@ -13,6 +13,10 @@ GET     /health/detailed                    controllers.HealthController.detaile
 # CÁC API CỦA CATALOG SERVICE
 # ============================================================================
 
+# API nội bộ Sales-to-Catalog, được bảo vệ bằng service token riêng.
+POST    /internal/loyalty/earn                          controllers.InternalLoyaltyController.earn(request: Request)
+POST    /internal/loyalty/reverse                       controllers.InternalLoyaltyController.reverse(request: Request)
+
 # Chi nhánh: CRUD và quản lý trạng thái
 GET     /api/v1/catalog/branches                         controllers.BranchController.list(request: Request)
 GET     /api/v1/catalog/branches/transfer-targets        controllers.BranchController.transferTargets(request: Request)

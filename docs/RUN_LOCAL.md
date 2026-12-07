@@ -66,6 +66,7 @@ nhau. Mọi ứng dụng nhận cùng `JWT_SECRET`, `JWT_ISSUER` và
 `JWT_AUDIENCE`; chỉ Auth phát token. Tạo secret ngẫu nhiên cục bộ, không dùng
 giá trị minh họa trong `.env.example`, không ghi secret thật vào repo hoặc log.
 Profile `prod` còn yêu cầu `SERVICE_ADDRESS` và cấu hình database production.
+Các backend còn yêu cầu `SERVICE_BIND_ADDRESS` để bind đúng interface nội bộ.
 
 `AUDIT_SERVICE_TOKEN` là secret riêng cho luồng ghi audit nội bộ, tối thiểu 32
 byte UTF-8 và không được dùng lại JWT/application secret. Launcher không bắt
@@ -85,13 +86,24 @@ $random.Dispose()
 
 ## 2. Host whitelist và Consul address
 
+- Gateway lắng nghe trên mọi interface (vẫn chịu host whitelist); Auth, Catalog,
+  Inventory, Purchase, Sales và Report mặc định chỉ bind `127.0.0.1`. Mặc định
+  local dùng `http://127.0.0.1:9000`; cổng backend không nhận kết nối từ máy
+  khác, còn script tích hợp và lời gọi service-to-service trên cùng máy vẫn
+  dùng được.
 - `application.conf`/`application.dev.conf` dùng whitelist `localhost`,
   `127.0.0.1`, `::1` và thêm đúng `service.address` được đăng ký Consul.
-- `application.prod.conf` chỉ cho phép `service.address`; profile này bắt buộc
-  biến `SERVICE_ADDRESS`, không có wildcard.
-- `run-local.ps1` truyền cùng `-ServiceAddress` cho service và cấu hình dev.
+- Các backend dùng `application.prod.conf` chỉ cho phép `service.address` và
+  yêu cầu `SERVICE_ADDRESS` cùng `SERVICE_BIND_ADDRESS`, không có wildcard.
+- `run-local.ps1` truyền cùng `-ServiceAddress` làm địa chỉ đăng ký Consul và
+  địa chỉ bind cho service.
   Consul health check gọi `http://<ServiceAddress>:<port>/health`, vì vậy địa
   chỉ đăng ký và địa chỉ được whitelist trùng nhau.
+- Không dùng địa chỉ bind không phải loopback nếu chưa giới hạn firewall. Khi
+  triển khai nhiều host, đặt `SERVICE_BIND_ADDRESS` trên interface nội bộ và
+  cấu hình `SERVICE_ADDRESS` phù hợp với từng service; chỉ cho phép Gateway
+  và Consul health check qua firewall/security group tới cổng backend.
+  Repository hiện không chứa cấu hình firewall.
 
 ## 3. Khởi động
 
@@ -129,6 +141,10 @@ Có thể chọn profile và địa chỉ Consul health check:
 ```powershell
 .\scripts\run-local.ps1 -Environment dev -ServiceAddress 192.168.1.25
 ```
+
+Ví dụ địa chỉ LAN phía trên cũng làm service bind lên địa chỉ đó; chỉ dùng khi
+đã giới hạn truy cập các cổng service. Mặc định loopback là cấu hình an toàn
+cho chạy local.
 
 Chỉ chạy một Gateway chính tại cổng `9000`; launcher từ chối cấu hình cổng
 Gateway khác. Service logs nằm trong `logs\`, PID cục bộ trong `.run-local\`.

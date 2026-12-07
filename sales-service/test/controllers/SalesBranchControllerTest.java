@@ -148,6 +148,56 @@ class SalesBranchControllerTest {
         verifyNoInteractions(invoiceService);
     }
 
+    // BE-82: payment receipt has its own confirmed state and forwards the net amount and method.
+    @Test
+    void paymentConfirmationRequiresRoleAndReturnsPersistedConfirmation() {
+        java.math.BigDecimal amountPaid = new java.math.BigDecimal("25999.00");
+        when(invoiceService.confirmPayment(eq(41L), eq(2L), eq(amountPaid),
+                eq(models.Invoice.PaymentMethod.CASH)))
+                .thenReturn(new repositories.InvoiceRepository.PaymentConfirmation(
+                        41L, amountPaid, models.Invoice.PaymentMethod.CASH, false));
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("POST", "/api/v1/sales/invoices/41/payment")
+                        .header("X-Branch-Id", "2")
+                        .bodyJson(Json.parse("{\"amountPaid\":25999,\"paymentMethod\":\"cash\"}")),
+                "SP", 7, List.of(2));
+
+        Result result = controller.confirmPayment(request, 41L);
+
+        assertEquals(Http.Status.OK, result.status());
+        assertEquals("PAID", Json.parse(Helpers.contentAsString(result)).get("paymentStatus").asText());
+        verify(invoiceService).confirmPayment(41L, 2L, new java.math.BigDecimal("25999.00"),
+                models.Invoice.PaymentMethod.CASH);
+    }
+
+    @Test
+    void paymentConfirmationRejectsExcessDecimalPlacesBeforeCallingService() {
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("POST", "/api/v1/sales/invoices/41/payment")
+                        .header("X-Branch-Id", "2")
+                        .bodyJson(Json.parse("{\"amountPaid\":1.234,\"paymentMethod\":\"CASH\"}")),
+                "SP", 7, List.of(2));
+
+        Result result = controller.confirmPayment(request, 41L);
+
+        assertEquals(Http.Status.BAD_REQUEST, result.status());
+        verifyNoInteractions(invoiceService);
+    }
+
+    @Test
+    void paymentConfirmationRejectsUnprivilegedRole() {
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("POST", "/api/v1/sales/invoices/41/payment")
+                        .header("X-Branch-Id", "2")
+                        .bodyJson(Json.parse("{\"amountPaid\":1000,\"paymentMethod\":\"CASH\"}")),
+                "WH", 7, List.of(2));
+
+        Result result = controller.confirmPayment(request, 41L);
+
+        assertEquals(Http.Status.FORBIDDEN, result.status());
+        verifyNoInteractions(invoiceService);
+    }
+
     @Test
     void successfulInvoiceCancellationRecordsAudit() {
         when(invoiceService.canCancelInvoice(41L, 2L)).thenReturn(true);

@@ -24,8 +24,13 @@ until the user confirms that no callers depend on it.
 | `/api/sales` | `sales-service` | unchanged suffix | For example, `/api/sales/invoices/create` forwards to `/invoices/create`. |
 | `/report` | `report-service` | unchanged suffix | Existing Gateway route retained; the Report Service itself remains out of scope. Requests now require a valid token. |
 
-Sales invoice workflow endpoints are available through the existing `/api/sales`
-mapping: `GET /api/sales/invoices/drafts`, `POST /api/sales/invoices/{id}/promotion`,
+Sales endpoints are available through the existing `/api/sales` mapping. BE-84
+exposes `GET /api/sales/drugs` (search),
+`GET /api/sales/drugs/by-barcode/{code}`, and `GET /api/sales/drugs/{id}` as a
+Catalog-backed facade. Search filters and pagination are forwarded to Catalog;
+Catalog errors, including barcode 404, are not converted into successful empty results.
+Invoice workflow endpoints include `GET /api/sales/invoices/drafts`,
+`POST /api/sales/invoices/{id}/promotion`,
 `POST /api/sales/invoices/{id}/complete`, and `GET /api/sales/invoices/{id}/pdf`.
 
 The resolver queries only passing Consul instances, caches results for the
@@ -69,6 +74,14 @@ so calling a service without going through Gateway does not bypass token
 validation. `/health`, `/swagger` and `OPTIONS` remain public. Auth keeps using
 its own token validation and remains the only token issuer. Service-level
 endpoint role checks and branch scoping are being implemented in Phase 2.
+
+In the local configuration, the Gateway binds to all interfaces while backend
+services bind to `127.0.0.1` by default. For multi-host deployments, configure
+each backend's `SERVICE_BIND_ADDRESS` on a private interface and use network
+firewall rules to permit only the Gateway and Consul health checks to reach
+backend ports. This repository does not include firewall or deployment
+manifests, so network isolation outside the local default must be enforced by
+the deployment environment.
 
 ## Branch context
 

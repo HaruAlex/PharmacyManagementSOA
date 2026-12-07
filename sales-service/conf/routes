@@ -132,6 +132,14 @@ GET     /prescriptions/count/:customerId    controllers.SalesPrescriptionControl
 POST    /prescriptions/:prescriptionId/deduct-stock     controllers.SalesPrescriptionController.deductStockByFefo(request: Request, prescriptionId: Long)
 
 # ============================================================================
+# SALES SERVICE ENDPOINTS - DRUG LOOKUP
+# ============================================================================
+# BE-84: Sales facade for Catalog drug search, barcode lookup, and details.
+GET     /drugs                              controllers.SalesDrugController.search(request: Request)
+GET     /drugs/by-barcode/:code             controllers.SalesDrugController.getByBarcode(request: Request, code: String)
+GET     /drugs/:drugId                      controllers.SalesDrugController.getDetails(request: Request, drugId: Long)
+
+# ============================================================================
 # SALES SERVICE ENDPOINTS - INVOICES (Hóa đơn) + Cancel/Returns
 # ============================================================================
 # UC-BH-04: Hủy hóa đơn, Trả hàng
@@ -145,8 +153,11 @@ POST    /invoices/create                    controllers.SalesInvoiceController.c
 # Áp dụng hoặc thay thế một mã khuyến mãi cho hóa đơn nháp
 POST    /invoices/:invoiceId/promotion       controllers.SalesInvoiceController.applyPromotion(request: Request, invoiceId: Long)
 
-# Xác nhận hóa đơn, kiểm tra đơn thuốc và trừ tồn kho
+# Xác nhận hóa đơn, kiểm tra đơn thuốc và trừ tồn kho; không đồng nghĩa đã thu tiền
 POST    /invoices/:invoiceId/complete        controllers.SalesInvoiceController.completeInvoice(request: Request, invoiceId: Long)
+
+# BE-82: xác nhận tiền thực thu sau khi hoàn tất dòng hàng; tích điểm qua Sales outbox.
+POST    /invoices/:invoiceId/payment         controllers.SalesInvoiceController.confirmPayment(request: Request, invoiceId: Long)
 
 # Lấy hóa đơn theo ID - GET /sales/invoices/:invoiceId
 GET     /invoices/:invoiceId                controllers.SalesInvoiceController.getInvoiceById(request: Request, invoiceId: Long)

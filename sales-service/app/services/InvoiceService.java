@@ -187,7 +187,7 @@ public class InvoiceService {
         validatePrescriptionRequirements(invoice, details, originalRequest);
 
         if (invoice.getStatus() == InvoiceStatus.DRAFT
-                && !invoiceRepository.beginProcessing(invoiceId, branchScope)) {
+                && !invoiceRepository.beginProcessing(invoiceId, branchScope, paymentMethod)) {
             Invoice current = invoiceRepository.findById(invoiceId, branchScope)
                     .orElseThrow(() -> new IllegalArgumentException("Hóa đơn không tồn tại: " + invoiceId));
             if (current.getStatus() != InvoiceStatus.PROCESSING) {
@@ -221,6 +221,11 @@ public class InvoiceService {
         } catch (Exception e) {
             throw new RuntimeException("Invoice stock deduction could not be completed; retry while status is PROCESSING", e);
         }
+    }
+
+    public InvoiceRepository.PaymentConfirmation confirmPayment(
+            Long invoiceId, Long branchScope, BigDecimal amountPaid, Invoice.PaymentMethod paymentMethod) {
+        return invoiceRepository.confirmPayment(invoiceId, branchScope, amountPaid, paymentMethod);
     }
 
     private void validateInvoiceDetails(Long invoiceId, List<InvoiceDetail> details) {
@@ -398,7 +403,7 @@ public class InvoiceService {
         }
         return invoice.get().getStatus() == InvoiceStatus.COMPLETED;
     }
-    
+
     /**
      * USE CASE 10: Lấy doanh thu theo ngày (subtotal tất cả invoices COMPLETED)
      */

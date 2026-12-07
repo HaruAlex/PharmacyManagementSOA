@@ -267,7 +267,7 @@ public class SalesPrescriptionController extends Controller {
             SalesBranchSupport.verifyBodyBranch(json, selectedBranchId);
             Long branchId = selectedBranchId;
             
-            if (drugId == null || quantity == null || branchId == null) {
+            if (drugId == null || quantity == null) {
                 return badRequest("{\"error\": \"Missing required fields: drugId, quantity, branchId\"}");
             }
             

@@ -62,7 +62,10 @@ public class CustomerController extends CatalogControllerSupport {
             customer.setPhone(ApiSupport.requiredText(body, "phone"));
             customer.setEmail(ApiSupport.optionalText(body, "email"));
             customer.setAllergies(ApiSupport.optionalText(body, "allergies"));
-            customer.setLoyaltyPoints(ApiSupport.optionalNonNegativeInt(body, "loyaltyPoints", 0));
+            if (body.has("loyaltyPoints")) {
+                throw new IllegalArgumentException("loyaltyPoints can only be changed through the loyalty ledger");
+            }
+            customer.setLoyaltyPoints(0);
             if (repository.findByCode(customer.getCode()).isPresent()) {
                 return status(409, ApiSupport.error("DUPLICATE_CODE", "Customer code already exists"));
             }
@@ -96,7 +99,8 @@ public class CustomerController extends CatalogControllerSupport {
             if (body.has("email")) customer.setEmail(ApiSupport.optionalText(body, "email"));
             if (body.has("allergies")) customer.setAllergies(ApiSupport.optionalText(body, "allergies"));
             if (body.has("loyaltyPoints")) {
-                customer.setLoyaltyPoints(ApiSupport.optionalNonNegativeInt(body, "loyaltyPoints", 0));
+                return status(409, ApiSupport.error(
+                        "LOYALTY_POINTS_LEDGER_REQUIRED", "loyaltyPoints can only be changed through the loyalty ledger"));
             }
             if (!repository.update(customer)) {
                 return notFound(ApiSupport.error("NOT_FOUND", "Customer not found"));
