@@ -1,6 +1,6 @@
 package models;
 
-/** Drug-group fields, including the additive parent-child hierarchy. */
+/** Các trường thông tin nhóm thuốc, bao gồm quan hệ cha-con. */
 public class DrugGroup {
     private Long id;
     private String code;

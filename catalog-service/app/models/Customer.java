@@ -1,6 +1,6 @@
 package models;
 
-/** Customer fields present in the shared catalog schema. */
+/** Các trường khách hàng trong schema Catalog dùng chung. */
 public class Customer {
     private Long id;
     private String code;

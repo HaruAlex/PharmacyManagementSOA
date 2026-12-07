@@ -14,7 +14,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 
-/** JDBC access for drug CRUD and name/ingredient/barcode search. */
+/** Truy cập JDBC để CRUD thuốc và tìm theo tên, hoạt chất hoặc mã vạch. */
 @Singleton
 public class DrugRepository extends CatalogRepositorySupport {
     @Inject
@@ -110,6 +110,69 @@ public class DrugRepository extends CatalogRepositorySupport {
         });
     }
 
+    /**
+     * Nhập toàn bộ thuốc trong một giao dịch để lỗi ở bất kỳ dòng nào
+     * cũng không làm danh mục bị cập nhật dở dang.
+     */
+    public List<Drug> createBatch(List<Drug> drugs) {
+        return db.withConnection(connection -> {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            List<Drug> created = new ArrayList<>();
+            String sql = "INSERT INTO catalog.Drugs " +
+                    "(DrugCode, Barcode, DrugName, ActiveIngredient, Concentration, DosageForm, StorageCondition, " +
+                    "DrugType, DrugGroupId, ManufacturerId, BaseUnitId, PrescriptionRequired, ControlledDrug, " +
+                    "RegistrationNumber, Description, IsActive) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";
+            try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
+                for (Drug drug : drugs) {
+                    statement.setString(1, drug.getCode());
+                    setNullableText(statement, 2, drug.getBarcode());
+                    statement.setString(3, drug.getName());
+                    setNullableText(statement, 4, drug.getActiveIngredient());
+                    setNullableText(statement, 5, drug.getConcentration());
+                    setNullableText(statement, 6, drug.getDosageForm());
+                    setNullableText(statement, 7, drug.getStorageCondition());
+                    statement.setString(8, drug.getDrugType());
+                    statement.setLong(9, drug.getGroupId());
+                    statement.setLong(10, drug.getManufacturerId());
+                    statement.setLong(11, drug.getPrimaryUnitId());
+                    statement.setBoolean(12, drug.isPrescriptionRequired());
+                    statement.setBoolean(13, drug.isControlledDrug());
+                    setNullableText(statement, 14, drug.getRegistrationNumber());
+                    setNullableText(statement, 15, drug.getDescription());
+                    drug.setId(insertAndGetId(statement));
+                    drug.setStatus("ACTIVE");
+                    created.add(drug);
+                }
+                connection.commit();
+                return created;
+            } catch (java.sql.SQLException | RuntimeException exception) {
+                connection.rollback();
+                throw exception;
+            } finally {
+                connection.setAutoCommit(previousAutoCommit);
+            }
+        });
+    }
+
+    /** Trả các thuốc đang kinh doanh theo cùng bộ lọc tìm kiếm, không phân trang, để xuất Excel. */
+    public List<Drug> findAllForExport(String query, Long groupId, String type) {
+        return db.withConnection(connection -> {
+            List<Drug> drugs = new ArrayList<>();
+            StringBuilder sql = new StringBuilder(selectColumns() + " FROM catalog.Drugs WHERE IsActive = 1 ");
+            List<Object> parameters = addFilters(sql, query, groupId, type);
+            sql.append("ORDER BY DrugName");
+            try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
+                bind(statement, parameters);
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) drugs.add(map(rows));
+                }
+            }
+            return drugs;
+        });
+    }
+
     public boolean update(Drug drug) {
         return db.withConnection(connection -> {
             String sql = "UPDATE catalog.Drugs SET Barcode = ?, DrugName = ?, ActiveIngredient = ?, " +
@@ -174,11 +237,23 @@ public class DrugRepository extends CatalogRepositorySupport {
         });
     }
 
+    /**
+     * Thay toàn bộ quy đổi đơn vị và đồng bộ giá toàn chuỗi trong cùng giao dịch.
+     * Đơn vị bị gỡ nhận một bản ghi giá rỗng theo ngày hiệu lực để giá cũ không xuất hiện trở lại.
+     */
     public void replaceConversions(long drugId, List<DrugUnitConversion> conversions) {
         db.withConnection(connection -> {
             boolean previousAutoCommit = connection.getAutoCommit();
             connection.setAutoCommit(false);
             try {
+                List<Long> previousUnitIds = new ArrayList<>();
+                try (PreparedStatement query = connection.prepareStatement(
+                        "SELECT UnitId FROM catalog.DrugUnitConversions WHERE DrugId=?")) {
+                    query.setLong(1, drugId);
+                    try (ResultSet rows = query.executeQuery()) {
+                        while (rows.next()) previousUnitIds.add(rows.getLong(1));
+                    }
+                }
                 try (PreparedStatement delete = connection.prepareStatement(
                         "DELETE FROM catalog.DrugUnitConversions WHERE DrugId = ?")) {
                     delete.setLong(1, drugId);
@@ -203,6 +278,19 @@ public class DrugRepository extends CatalogRepositorySupport {
                     }
                     insert.executeBatch();
                 }
+                java.sql.Date effectiveFrom = java.sql.Date.valueOf(java.time.LocalDate.now());
+                java.util.Set<Long> newUnitIds = new java.util.HashSet<>();
+                for (DrugUnitConversion conversion : conversions) {
+                    newUnitIds.add(conversion.getUnitId());
+                    saveGlobalPrice(connection, drugId, conversion.getUnitId(),
+                            conversion.getSalePrice(), effectiveFrom);
+                }
+                for (Long removedUnitId : previousUnitIds) {
+                    if (!newUnitIds.contains(removedUnitId)) {
+                        // Giá null theo ngày là mốc ngừng hiệu lực, không phải xóa lịch sử giá.
+                        saveGlobalPrice(connection, drugId, removedUnitId, null, effectiveFrom);
+                    }
+                }
                 connection.commit();
             } catch (java.sql.SQLException | RuntimeException e) {
                 connection.rollback();
@@ -212,6 +300,44 @@ public class DrugRepository extends CatalogRepositorySupport {
             }
             return null;
         });
+    }
+
+    /** Thêm hoặc cập nhật giá toàn chuỗi theo ngày; giá null dùng để ngừng hiệu lực giá cũ. */
+    private void saveGlobalPrice(
+            java.sql.Connection connection,
+            long drugId,
+            long unitId,
+            java.math.BigDecimal salePrice,
+            java.sql.Date effectiveFrom) throws java.sql.SQLException {
+        int updated;
+        try (PreparedStatement update = connection.prepareStatement(
+                "UPDATE catalog.DrugPrices SET SalePrice=? " +
+                        "WHERE BranchId IS NULL AND DrugId=? AND UnitId=? AND EffectiveFrom=?")) {
+            if (salePrice == null) {
+                update.setNull(1, java.sql.Types.DECIMAL);
+            } else {
+                update.setBigDecimal(1, salePrice);
+            }
+            update.setLong(2, drugId);
+            update.setLong(3, unitId);
+            update.setDate(4, effectiveFrom);
+            updated = update.executeUpdate();
+        }
+        if (updated == 0) {
+            try (PreparedStatement insert = connection.prepareStatement(
+                    "INSERT INTO catalog.DrugPrices (BranchId,DrugId,UnitId,SalePrice,EffectiveFrom) " +
+                            "VALUES (NULL,?,?,?,?)")) {
+                insert.setLong(1, drugId);
+                insert.setLong(2, unitId);
+                if (salePrice == null) {
+                    insert.setNull(3, java.sql.Types.DECIMAL);
+                } else {
+                    insert.setBigDecimal(3, salePrice);
+                }
+                insert.setDate(4, effectiveFrom);
+                insert.executeUpdate();
+            }
+        }
     }
 
     private Optional<Drug> findOne(String column, Object value) {

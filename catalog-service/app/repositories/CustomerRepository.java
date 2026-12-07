@@ -12,7 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
-/** JDBC access for customers, including allergy data and lifecycle status. */
+/** Truy cập dữ liệu khách hàng bằng JDBC, gồm thông tin dị ứng và trạng thái hoạt động. */
 @Singleton
 public class CustomerRepository extends CatalogRepositorySupport {
     private static final String CUSTOMER_COLUMNS =

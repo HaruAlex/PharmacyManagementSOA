@@ -14,7 +14,7 @@ import javax.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 
-/** REST endpoints for listing, creating, updating, and changing branch status. */
+/** Các API REST để liệt kê, tạo, cập nhật và thay đổi trạng thái chi nhánh. */
 public class BranchController extends CatalogControllerSupport {
     private final BranchRepository repository;
 

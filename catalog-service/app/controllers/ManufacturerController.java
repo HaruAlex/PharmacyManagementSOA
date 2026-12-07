@@ -12,7 +12,7 @@ import javax.inject.Inject;
 import java.util.List;
 import java.util.Optional;
 
-/** REST CRUD endpoints for drug manufacturers. */
+/** Các API CRUD quản lý nhà sản xuất thuốc. */
 public class ManufacturerController extends CatalogControllerSupport {
     private final ManufacturerRepository repository;
 
@@ -40,6 +40,7 @@ public class ManufacturerController extends CatalogControllerSupport {
         }
     }
 
+    /** Tạo nhà sản xuất nếu tên chưa được đăng ký. */
     public Result create(Http.Request request) {
         try {
             JsonNode body = ApiSupport.jsonBody(request.body().asJson());
@@ -57,6 +58,7 @@ public class ManufacturerController extends CatalogControllerSupport {
         }
     }
 
+    /** Cập nhật một phần thông tin và từ chối tên đã thuộc về nhà sản xuất khác. */
     public Result update(Long id, Http.Request request) {
         try {
             Manufacturer manufacturer = repository.findById(id).orElse(null);
@@ -83,6 +85,7 @@ public class ManufacturerController extends CatalogControllerSupport {
         }
     }
 
+    /** Ngừng hoạt động nhà sản xuất; repository từ chối nếu thuốc vẫn đang tham chiếu đến nhà sản xuất đó. */
     public Result delete(Long id) {
         try {
             if (!repository.findById(id).isPresent()) {

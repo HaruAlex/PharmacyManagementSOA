@@ -1,6 +1,6 @@
 package models;
 
-/** Supplier fields present in the shared catalog schema. */
+/** Các trường nhà cung cấp trong schema Catalog dùng chung. */
 public class Supplier {
     private Long id;
     private String code;

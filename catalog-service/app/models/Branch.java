@@ -3,10 +3,10 @@ package models;
 import java.time.LocalDate;
 
 /**
- * Branch data exposed by the Catalog API.
+ * Dữ liệu chi nhánh được Catalog API cung cấp.
  *
- * <p>The API uses STORE/WAREHOUSE while the shared database stores
- * PHARMACY/CENTRAL_WAREHOUSE; the repository performs that translation.</p>
+ * <p>API sử dụng STORE/WAREHOUSE, trong khi cơ sở dữ liệu dùng
+ * PHARMACY/CENTRAL_WAREHOUSE; repository thực hiện việc chuyển đổi này.</p>
  */
 public class Branch {
     private Long id;

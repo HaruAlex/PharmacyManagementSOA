@@ -11,10 +11,10 @@ import play.db.Database;
 import com.ecwid.consul.v1.ConsulClient;
 
 /**
- * Controller xử lý Health Check cho Consul
+ * Bộ điều khiển xử lý kiểm tra tình trạng hoạt động cho Consul.
  * 
- * Endpoint: GET /health
- * Consul sẽ gọi endpoint này mỗi 10 giây để kiểm tra service
+ * API: GET /health
+ * Consul gọi API này mỗi 10 giây để kiểm tra dịch vụ.
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
@@ -31,16 +31,16 @@ public class HealthController extends Controller {
     }
     
     /**
-     * Endpoint kiểm tra sức khỏe cơ bản
+     * API kiểm tra tình trạng hoạt động cơ bản.
      * 
-     * @return HTTP 200 OK nếu service khỏe mạnh
-     *         HTTP 503 Service Unavailable nếu có vấn đề
+     * @return HTTP 200 nếu dịch vụ hoạt động bình thường;
+     *         HTTP 503 nếu dịch vụ tạm thời không khả dụng.
      */
     public Result health() {
         ObjectNode response = Json.newObject();
         
         try {
-            // Kiểm tra kết nối database
+            // Kiểm tra kết nối cơ sở dữ liệu.
             boolean dbHealthy = kiemTraDatabase();
             
             if (dbHealthy) {
@@ -63,14 +63,14 @@ public class HealthController extends Controller {
     }
     
     /**
-     * Endpoint kiểm tra chi tiết (optional)
-     * Trả về thông tin chi tiết về system metrics
+     * API kiểm tra chi tiết (không bắt buộc).
+     * Trả về các thông số hoạt động chi tiết của hệ thống.
      */
     public Result detailedHealth() {
         ObjectNode response = Json.newObject();
         response.put("status", "healthy");
         
-        // Database check
+        // Kiểm tra cơ sở dữ liệu.
         ObjectNode database = Json.newObject();
         try {
             long startTime = System.currentTimeMillis();
@@ -85,7 +85,7 @@ public class HealthController extends Controller {
         }
         response.set("database", database);
         
-        // Memory metrics
+        // Thông số bộ nhớ.
         ObjectNode memory = Json.newObject();
         Runtime runtime = Runtime.getRuntime();
         memory.put("used", runtime.totalMemory() - runtime.freeMemory());
@@ -94,7 +94,7 @@ public class HealthController extends Controller {
         memory.put("max", runtime.maxMemory());
         response.set("memory", memory);
         
-        // JVM info
+        // Thông tin JVM.
         ObjectNode jvm = Json.newObject();
         jvm.put("version", System.getProperty("java.version"));
         jvm.put("vendor", System.getProperty("java.vendor"));
@@ -104,9 +104,9 @@ public class HealthController extends Controller {
     }
     
     /**
-     * Kiểm tra kết nối database
+     * Kiểm tra kết nối cơ sở dữ liệu.
      * 
-     * @return true nếu database OK, false nếu lỗi
+     * @return true nếu cơ sở dữ liệu hoạt động bình thường; false nếu xảy ra lỗi.
      */
     private boolean kiemTraDatabase() {
         try (Connection conn = database.getConnection()) {
