@@ -21,6 +21,7 @@ public class Drug {
     private boolean controlledDrug;
     private String registrationNumber;
     private String description;
+    private String imageUrl;
     private String status;
     private List<DrugUnitConversion> units = new ArrayList<>();
 
@@ -60,6 +61,8 @@ public class Drug {
     public void setRegistrationNumber(String registrationNumber) { this.registrationNumber = registrationNumber; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
+    public String getImageUrl() { return imageUrl; }
+    public void setImageUrl(String imageUrl) { this.imageUrl = imageUrl; }
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
     public List<DrugUnitConversion> getUnits() { return units; }

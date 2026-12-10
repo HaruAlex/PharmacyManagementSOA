@@ -192,6 +192,31 @@ public class CatalogRepositoryTest extends CatalogTestSupport {
     }
 
     @Test
+    public void drugImageUrlPersistsThroughBatchInsertSearchAndUpdate() {
+        addManufacturerAndUnit();
+        DrugGroup group = new DrugGroup();
+        group.setCode("GRP-IMAGE");
+        group.setName("Image group");
+        long groupId = new DrugGroupRepository(database).create(group).getId();
+
+        Drug drug = baseDrug(groupId, 1, 1, "D-IMAGE", "Image medicine", "Ingredient", null);
+        drug.setImageUrl("https://cdn.example.test/drugs/image.png");
+        DrugRepository repository = new DrugRepository(database);
+
+        List<Drug> created = repository.createBatch(List.of(drug));
+
+        assertEquals(1, created.size());
+        assertEquals("https://cdn.example.test/drugs/image.png",
+                repository.search("Image medicine", null, null, 1, 10).get(0).getImageUrl());
+
+        Drug loaded = repository.findByCode("D-IMAGE").orElseThrow();
+        loaded.setImageUrl("/assets/drugs/image-local.png");
+        assertTrue(repository.update(loaded));
+        assertEquals("/assets/drugs/image-local.png",
+                repository.findById(loaded.getId()).orElseThrow().getImageUrl());
+    }
+
+    @Test
     public void invalidDrugTypesAreRejectedBeforeQuerying() {
         try {
             new DrugRepository(database).search(null, null, "UNKNOWN", 1, 20);

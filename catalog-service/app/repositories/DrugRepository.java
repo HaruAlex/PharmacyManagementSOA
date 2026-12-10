@@ -85,8 +85,8 @@ public class DrugRepository extends CatalogRepositorySupport {
             String sql = "INSERT INTO catalog.Drugs " +
                     "(DrugCode, Barcode, DrugName, ActiveIngredient, Concentration, DosageForm, StorageCondition, " +
                     "DrugType, DrugGroupId, ManufacturerId, BaseUnitId, PrescriptionRequired, ControlledDrug, " +
-                    "RegistrationNumber, Description, IsActive) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";
+                    "RegistrationNumber, Description, ImageUrl, IsActive) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";
             try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 statement.setString(1, drug.getCode());
                 setNullableText(statement, 2, drug.getBarcode());
@@ -103,6 +103,7 @@ public class DrugRepository extends CatalogRepositorySupport {
                 statement.setBoolean(13, drug.isControlledDrug());
                 setNullableText(statement, 14, drug.getRegistrationNumber());
                 setNullableText(statement, 15, drug.getDescription());
+                setNullableText(statement, 16, drug.getImageUrl());
                 drug.setId(insertAndGetId(statement));
                 drug.setStatus("ACTIVE");
             }
@@ -122,8 +123,8 @@ public class DrugRepository extends CatalogRepositorySupport {
             String sql = "INSERT INTO catalog.Drugs " +
                     "(DrugCode, Barcode, DrugName, ActiveIngredient, Concentration, DosageForm, StorageCondition, " +
                     "DrugType, DrugGroupId, ManufacturerId, BaseUnitId, PrescriptionRequired, ControlledDrug, " +
-                    "RegistrationNumber, Description, IsActive) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";
+                    "RegistrationNumber, Description, ImageUrl, IsActive) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)";
             try (PreparedStatement statement = connection.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
                 for (Drug drug : drugs) {
                     statement.setString(1, drug.getCode());
@@ -141,6 +142,7 @@ public class DrugRepository extends CatalogRepositorySupport {
                     statement.setBoolean(13, drug.isControlledDrug());
                     setNullableText(statement, 14, drug.getRegistrationNumber());
                     setNullableText(statement, 15, drug.getDescription());
+                    setNullableText(statement, 16, drug.getImageUrl());
                     drug.setId(insertAndGetId(statement));
                     drug.setStatus("ACTIVE");
                     created.add(drug);
@@ -178,7 +180,8 @@ public class DrugRepository extends CatalogRepositorySupport {
             String sql = "UPDATE catalog.Drugs SET Barcode = ?, DrugName = ?, ActiveIngredient = ?, " +
                     "Concentration = ?, DosageForm = ?, StorageCondition = ?, DrugType = ?, " +
                     "DrugGroupId = ?, ManufacturerId = ?, BaseUnitId = ?, PrescriptionRequired = ?, " +
-                    "ControlledDrug = ?, RegistrationNumber = ?, Description = ? WHERE DrugId = ? AND IsActive = 1";
+                    "ControlledDrug = ?, RegistrationNumber = ?, Description = ?, ImageUrl = ? " +
+                    "WHERE DrugId = ? AND IsActive = 1";
             try (PreparedStatement statement = connection.prepareStatement(sql)) {
                 setNullableText(statement, 1, drug.getBarcode());
                 statement.setString(2, drug.getName());
@@ -194,7 +197,8 @@ public class DrugRepository extends CatalogRepositorySupport {
                 statement.setBoolean(12, drug.isControlledDrug());
                 setNullableText(statement, 13, drug.getRegistrationNumber());
                 setNullableText(statement, 14, drug.getDescription());
-                statement.setLong(15, drug.getId());
+                setNullableText(statement, 15, drug.getImageUrl());
+                statement.setLong(16, drug.getId());
                 return statement.executeUpdate() == 1;
             }
         });
@@ -396,7 +400,7 @@ public class DrugRepository extends CatalogRepositorySupport {
     private String selectColumns() {
         return "SELECT DrugId, DrugCode, Barcode, DrugName, ActiveIngredient, Concentration, DosageForm, " +
                 "StorageCondition, DrugType, DrugGroupId, ManufacturerId, BaseUnitId, PrescriptionRequired, " +
-                "ControlledDrug, RegistrationNumber, Description, IsActive";
+                "ControlledDrug, RegistrationNumber, Description, ImageUrl, IsActive";
     }
 
     private Drug map(ResultSet row) throws java.sql.SQLException {
@@ -417,6 +421,7 @@ public class DrugRepository extends CatalogRepositorySupport {
         drug.setControlledDrug(row.getBoolean("ControlledDrug"));
         drug.setRegistrationNumber(row.getString("RegistrationNumber"));
         drug.setDescription(row.getString("Description"));
+        drug.setImageUrl(row.getString("ImageUrl"));
         drug.setStatus(row.getBoolean("IsActive") ? "ACTIVE" : "DISCONTINUED");
         return drug;
     }

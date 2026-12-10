@@ -129,6 +129,17 @@ Nguồn route: [`catalog-service/conf/routes`](../../catalog-service/conf/routes
 | DELETE | `/api/v1/catalog/drugs/:id` | Ngừng kinh doanh thuốc. |
 | GET | `/api/v1/catalog/drugs/export` | Xuất danh mục thuốc. |
 | POST | `/api/v1/catalog/drugs/import` | Nhập danh mục thuốc. |
+
+`Drug` có trường tùy chọn `imageUrl` (tối đa 2048 ký tự) để giao diện hiển thị ảnh. Catalog chỉ lưu và trả về URL, không tải ảnh từ URL. Chấp nhận URL `https://` hoặc đường dẫn gốc nội bộ an toàn dạng `/...`; từ chối HTTP thường, URL protocol-relative (`//...`), scheme khác và đường dẫn traversal. Gửi `imageUrl: null` khi cập nhật sẽ xóa URL; bỏ trường này khỏi `PUT` sẽ giữ nguyên giá trị.
+
+Trường được lưu tại `catalog.Drugs.ImageUrl`. Schema mới có cột này trong [00_import_schema.sql](../database/00_import_schema.sql); với database đã tạo, chạy [07_add_drug_image_url.sql](../database/07_add_drug_image_url.sql). Thay đổi mã nguồn chỉ thuộc Catalog; không yêu cầu cấu hình mới và không sửa các service khác. Catalog kiểm tra định dạng URL/path nhưng không kiểm tra tài nguyên có tồn tại hoặc thực sự là ảnh. Import/export Excel hiện chưa đưa trường ảnh vào workbook.
+
+Kiểm thử liên quan, chạy từ thư mục `catalog-service`:
+
+```powershell
+sbt "testOnly controllers.CatalogControllerTest repositories.CatalogRepositoryTest"
+```
+
 | GET | `/api/v1/catalog/drug-groups` | Liệt kê nhóm thuốc. |
 | GET | `/api/v1/catalog/drug-groups/roots` | Liệt kê nhóm gốc. |
 | GET | `/api/v1/catalog/drug-groups/:id/children` | Liệt kê nhóm con. |

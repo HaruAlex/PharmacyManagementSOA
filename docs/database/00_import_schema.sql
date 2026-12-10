@@ -200,6 +200,7 @@ CREATE TABLE catalog.Drugs (
     ControlledDrug BIT NOT NULL CONSTRAINT DF_Drugs_Controlled DEFAULT 0,
     RegistrationNumber VARCHAR(60) NULL,
     Description NVARCHAR(500) NULL,
+    ImageUrl NVARCHAR(2048) NULL,
     IsActive BIT NOT NULL CONSTRAINT DF_Drugs_IsActive DEFAULT 1,
     CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Drugs_CreatedAt DEFAULT SYSDATETIME(),
     CONSTRAINT FK_Drugs_Groups FOREIGN KEY (DrugGroupId) REFERENCES catalog.DrugGroups(DrugGroupId),
@@ -1047,6 +1048,8 @@ IF COL_LENGTH(N'catalog.Drugs', N'DosageForm') IS NULL
     ALTER TABLE catalog.Drugs ADD DosageForm NVARCHAR(100) NULL;
 IF COL_LENGTH(N'catalog.Drugs', N'StorageCondition') IS NULL
     ALTER TABLE catalog.Drugs ADD StorageCondition NVARCHAR(500) NULL;
+IF COL_LENGTH(N'catalog.Drugs', N'ImageUrl') IS NULL
+    ALTER TABLE catalog.Drugs ADD ImageUrl NVARCHAR(2048) NULL;
 IF COL_LENGTH(N'catalog.Drugs', N'DrugType') IS NULL
     ALTER TABLE catalog.Drugs ADD DrugType VARCHAR(20) NOT NULL
         CONSTRAINT DF_CatalogDrugs_DrugType DEFAULT 'OTC';

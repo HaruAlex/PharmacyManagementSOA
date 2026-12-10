@@ -93,7 +93,8 @@ public abstract class CatalogTestSupport extends WithApplication {
                         "DrugType VARCHAR(20) NOT NULL DEFAULT 'OTC', DrugGroupId INT NOT NULL, " +
                         "ManufacturerId INT NOT NULL, BaseUnitId INT NOT NULL, " +
                         "PrescriptionRequired BOOLEAN NOT NULL DEFAULT FALSE, ControlledDrug BOOLEAN NOT NULL DEFAULT FALSE, " +
-                        "RegistrationNumber VARCHAR(60), Description VARCHAR(500), IsActive BOOLEAN NOT NULL DEFAULT TRUE, " +
+                        "RegistrationNumber VARCHAR(60), Description VARCHAR(500), ImageUrl NVARCHAR(2048), " +
+                        "IsActive BOOLEAN NOT NULL DEFAULT TRUE, " +
                         "FOREIGN KEY (DrugGroupId) REFERENCES catalog.DrugGroups(DrugGroupId), " +
                         "FOREIGN KEY (ManufacturerId) REFERENCES catalog.Manufacturers(ManufacturerId), " +
                         "FOREIGN KEY (BaseUnitId) REFERENCES catalog.Units(UnitId))",

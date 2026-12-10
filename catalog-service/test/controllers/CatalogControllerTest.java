@@ -1,6 +1,7 @@
 package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import integration.audit.AuditLogClient;
@@ -251,6 +252,70 @@ public class CatalogControllerTest extends CatalogTestSupport {
                 .uri("/api/v1/catalog/drugs/by-barcode/89300901"));
         assertEquals(OK, barcode.status());
         assertEquals("D-901", responseJson(barcode).get("code").asText());
+    }
+
+    @Test
+    public void drugImageUrlCrudAcceptsHttpsAndSafeRelativePaths() {
+        long[] references = createDrugReferences("IMAGE-CRUD");
+        ObjectNode body = drugBody("D-IMAGE-CRUD", references);
+        body.put("imageUrl", "https://cdn.example.test/drugs/tablet.png");
+
+        Result created = route(app, authenticatedRequest()
+                .method(POST)
+                .uri("/api/v1/catalog/drugs")
+                .bodyJson(body));
+        assertEquals(CREATED, created.status());
+        long drugId = responseJson(created).get("id").asLong();
+        assertEquals("https://cdn.example.test/drugs/tablet.png",
+                responseJson(created).get("imageUrl").asText());
+
+        Result unchanged = route(app, authenticatedRequest()
+                .method(PUT)
+                .uri("/api/v1/catalog/drugs/" + drugId)
+                .bodyJson(Json.newObject().put("description", "Updated description")));
+        assertEquals(OK, unchanged.status());
+        assertEquals("https://cdn.example.test/drugs/tablet.png",
+                responseJson(unchanged).get("imageUrl").asText());
+
+        Result updated = route(app, authenticatedRequest()
+                .method(PUT)
+                .uri("/api/v1/catalog/drugs/" + drugId)
+                .bodyJson(Json.newObject().put("imageUrl", "/assets/drugs/tablet-local.png")));
+        assertEquals(OK, updated.status());
+        assertEquals("/assets/drugs/tablet-local.png", responseJson(updated).get("imageUrl").asText());
+
+        Result cleared = route(app, authenticatedRequest()
+                .method(PUT)
+                .uri("/api/v1/catalog/drugs/" + drugId)
+                .bodyJson(Json.newObject().putNull("imageUrl")));
+        assertEquals(OK, cleared.status());
+        assertTrue(app.injector().instanceOf(DrugRepository.class)
+                .findById(drugId).orElseThrow().getImageUrl() == null);
+    }
+
+    @Test
+    public void drugCreateRejectsUnsafeImageUrls() {
+        long[] references = createDrugReferences("IMAGE-INVALID");
+        String[] invalidImageUrls = {
+                "http://cdn.example.test/drugs/tablet.png",
+                "//cdn.example.test/drugs/tablet.png",
+                "/../private/tablet.png",
+                "/assets/%2e%2e/private.png",
+                "javascript:alert(1)",
+                "https:///missing-host.png",
+                "/" + "a".repeat(2048)
+        };
+
+        for (int i = 0; i < invalidImageUrls.length; i++) {
+            ObjectNode body = drugBody("D-IMAGE-INVALID-" + i, references);
+            body.put("imageUrl", invalidImageUrls[i]);
+            Result result = route(app, authenticatedRequest()
+                    .method(POST)
+                    .uri("/api/v1/catalog/drugs")
+                    .bodyJson(body));
+            assertEquals("Expected image URL to be rejected: " + invalidImageUrls[i],
+                    BAD_REQUEST, result.status());
+        }
     }
 
     @Test
@@ -568,6 +633,34 @@ public class CatalogControllerTest extends CatalogTestSupport {
         branch.setName(name);
         branch.setType("STORE");
         return app.injector().instanceOf(BranchRepository.class).create(branch).getId();
+    }
+
+    private long[] createDrugReferences(String suffix) {
+        DrugGroup group = new DrugGroup();
+        group.setCode("G-" + suffix);
+        group.setName("Drug image group " + suffix);
+        long groupId = app.injector().instanceOf(DrugGroupRepository.class).create(group).getId();
+
+        Manufacturer manufacturer = new Manufacturer();
+        manufacturer.setName("Drug image manufacturer " + suffix);
+        long manufacturerId = app.injector().instanceOf(ManufacturerRepository.class)
+                .create(manufacturer).getId();
+
+        Unit unit = new Unit();
+        unit.setCode("UNIT-" + suffix);
+        unit.setName("Drug image unit " + suffix);
+        long unitId = app.injector().instanceOf(UnitRepository.class).create(unit).getId();
+        return new long[] {groupId, manufacturerId, unitId};
+    }
+
+    private ObjectNode drugBody(String code, long[] references) {
+        return Json.newObject()
+                .put("code", code)
+                .put("name", "Image test medicine")
+                .put("groupId", references[0])
+                .put("manufacturerId", references[1])
+                .put("primaryUnitId", references[2])
+                .put("drugType", "OTC");
     }
 
     private long[] createDrugForPricing(String suffix) {

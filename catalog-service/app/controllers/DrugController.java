@@ -20,6 +20,7 @@ import security.BranchContext.BranchContextException;
 import javax.inject.Inject;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -110,6 +111,7 @@ public class DrugController extends CatalogControllerSupport {
             drug.setPrimaryUnitId(ApiSupport.requiredPositiveLong(body, "primaryUnitId"));
             drug.setRegistrationNumber(ApiSupport.optionalText(body, "registrationNumber"));
             drug.setDescription(ApiSupport.optionalText(body, "description"));
+            drug.setImageUrl(optionalImageUrl(body));
             setClassification(drug, body, false);
 
             if (repository.findByCode(drug.getCode()).isPresent()) {
@@ -165,6 +167,7 @@ public class DrugController extends CatalogControllerSupport {
                 drug.setRegistrationNumber(ApiSupport.optionalText(body, "registrationNumber"));
             }
             if (body.has("description")) drug.setDescription(ApiSupport.optionalText(body, "description"));
+            if (body.has("imageUrl")) drug.setImageUrl(optionalImageUrl(body));
             setClassification(drug, body, true);
 
             Optional<Drug> duplicateBarcode = drug.getBarcode() == null
@@ -311,6 +314,69 @@ public class DrugController extends CatalogControllerSupport {
         return left == null
                 ? right == null
                 : right != null && left.compareTo(right) == 0;
+    }
+
+    private String optionalImageUrl(JsonNode body) {
+        String imageUrl = ApiSupport.optionalText(body, "imageUrl");
+        if (imageUrl == null) {
+            return null;
+        }
+        if (imageUrl.length() > 2048) {
+            throw new IllegalArgumentException("imageUrl must not exceed 2048 characters");
+        }
+
+        URI uri;
+        try {
+            uri = URI.create(imageUrl);
+        } catch (IllegalArgumentException exception) {
+            throw invalidImageUrl();
+        }
+
+        if (uri.isAbsolute()) {
+            if (!"https".equalsIgnoreCase(uri.getScheme())
+                    || uri.getHost() == null
+                    || uri.getRawUserInfo() != null) {
+                throw invalidImageUrl();
+            }
+            return imageUrl;
+        }
+
+        String path = uri.getPath();
+        if (!imageUrl.startsWith("/")
+                || imageUrl.startsWith("//")
+                || uri.getRawAuthority() != null
+                || path == null
+                || !path.startsWith("/")
+                || path.startsWith("//")
+                || path.contains("\\")
+                || hasDotPathSegment(path)
+                || containsControlCharacter(path)) {
+            throw invalidImageUrl();
+        }
+        return imageUrl;
+    }
+
+    private boolean hasDotPathSegment(String path) {
+        for (String segment : path.split("/", -1)) {
+            if (".".equals(segment) || "..".equals(segment)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean containsControlCharacter(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            if (Character.isISOControl(value.charAt(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private IllegalArgumentException invalidImageUrl() {
+        return new IllegalArgumentException(
+                "imageUrl must be an HTTPS URL or a safe root-relative path");
     }
 
     private Result validateReferences(Drug drug) {
