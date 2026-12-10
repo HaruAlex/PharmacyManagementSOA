@@ -1,5 +1,6 @@
 package models.returns;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -13,7 +14,7 @@ public class SalesReturnResponse {
     private final Integer branchId;
     private final String status;
     private final boolean idempotentReplay;
-    private final long totalReturnedQuantity;
+    private final BigDecimal totalReturnedQuantity;
     private final Instant processedAt;
     private final List<SalesReturnLineResult> lines;
     private final List<StockLedgerEntry> ledgerEntries;
@@ -24,7 +25,7 @@ public class SalesReturnResponse {
             Integer branchId,
             String status,
             boolean idempotentReplay,
-            long totalReturnedQuantity,
+            BigDecimal totalReturnedQuantity,
             Instant processedAt,
             List<SalesReturnLineResult> lines,
             List<StockLedgerEntry> ledgerEntries
@@ -45,7 +46,7 @@ public class SalesReturnResponse {
     public Integer getBranchId() { return branchId; }
     public String getStatus() { return status; }
     public boolean isIdempotentReplay() { return idempotentReplay; }
-    public long getTotalReturnedQuantity() { return totalReturnedQuantity; }
+    public BigDecimal getTotalReturnedQuantity() { return totalReturnedQuantity; }
     public Instant getProcessedAt() { return processedAt; }
     public List<SalesReturnLineResult> getLines() { return lines; }
     public List<StockLedgerEntry> getLedgerEntries() { return ledgerEntries; }

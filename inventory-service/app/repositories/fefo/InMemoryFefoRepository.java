@@ -12,8 +12,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
 /**
- * Triển khai Repository in-memory cho BE-37 khi chưa có DB thật.
- * Tự seed các lô thuốc với nhiều mốc hạn dùng để kiểm thử FEFO và hoàn tồn ngay.
+ * Kho giả lập chỉ dành cho unit test FEFO; không được dùng trong ứng dụng runtime.
  */
 @Singleton
 public class InMemoryFefoRepository implements FefoRepository {

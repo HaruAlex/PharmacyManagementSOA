@@ -38,12 +38,17 @@ public class PrescriptionRepository {
      * Lấy đơn thuốc theo ID
      */
     public Optional<Prescription> findById(Long prescriptionId) {
-        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionId = ?";
+        return findById(prescriptionId, null);
+    }
+
+    public Optional<Prescription> findById(Long prescriptionId, Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionId = ?" + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, prescriptionId);
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return Optional.of(mapRowToPrescription(rs));
@@ -59,12 +64,17 @@ public class PrescriptionRepository {
      * Lấy đơn thuốc theo mã đơn
      */
     public Optional<Prescription> findByCode(String prescriptionCode) {
-        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionCode = ?";
+        return findByCode(prescriptionCode, null);
+    }
+
+    public Optional<Prescription> findByCode(String prescriptionCode, Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionCode = ?" + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setString(1, prescriptionCode);
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return Optional.of(mapRowToPrescription(rs));
@@ -80,13 +90,19 @@ public class PrescriptionRepository {
      * Lấy tất cả đơn thuốc của một khách hàng
      */
     public List<Prescription> findByCustomerId(Long customerId) {
-        String sql = "SELECT * FROM sales.Prescriptions WHERE CustomerId = ? ORDER BY PrescriptionDate DESC";
+        return findByCustomerId(customerId, null);
+    }
+
+    public List<Prescription> findByCustomerId(Long customerId, Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE CustomerId = ?" + branchPredicate(branchScope)
+                + " ORDER BY PrescriptionDate DESC";
         List<Prescription> prescriptions = new ArrayList<>();
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, customerId);
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     prescriptions.add(mapRowToPrescription(rs));
@@ -102,13 +118,19 @@ public class PrescriptionRepository {
      * Lấy đơn thuốc theo ngày
      */
     public List<Prescription> findByPrescriptionDate(LocalDate date) {
-        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionDate = ? ORDER BY CreatedAt DESC";
+        return findByPrescriptionDate(date, null);
+    }
+
+    public List<Prescription> findByPrescriptionDate(LocalDate date, Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE PrescriptionDate = ?" + branchPredicate(branchScope)
+                + " ORDER BY CreatedAt DESC";
         List<Prescription> prescriptions = new ArrayList<>();
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setDate(1, java.sql.Date.valueOf(date));
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     prescriptions.add(mapRowToPrescription(rs));
@@ -124,13 +146,19 @@ public class PrescriptionRepository {
      * Lấy đơn thuốc theo người lập
      */
     public List<Prescription> findByCreatedBy(Long userId) {
-        String sql = "SELECT * FROM sales.Prescriptions WHERE CreatedBy = ? ORDER BY CreatedAt DESC";
+        return findByCreatedBy(userId, null);
+    }
+
+    public List<Prescription> findByCreatedBy(Long userId, Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE CreatedBy = ?" + branchPredicate(branchScope)
+                + " ORDER BY CreatedAt DESC";
         List<Prescription> prescriptions = new ArrayList<>();
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, userId);
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     prescriptions.add(mapRowToPrescription(rs));
@@ -147,8 +175,8 @@ public class PrescriptionRepository {
      */
     public Long create(Prescription prescription) {
         String sql = "INSERT INTO sales.Prescriptions " +
-                "(PrescriptionCode, CustomerId, PrescriberName, FacilityName, PrescriptionDate, Notes, CreatedBy, CreatedAt) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+                "(PrescriptionCode, CustomerId, BranchId, PrescriberName, FacilityName, PrescriptionDate, Notes, CreatedBy, CreatedAt) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -159,12 +187,17 @@ public class PrescriptionRepository {
             } else {
                 stmt.setNull(2, java.sql.Types.BIGINT);
             }
-            stmt.setString(3, prescription.getPrescriberName());
-            stmt.setString(4, prescription.getFacilityName());
-            stmt.setDate(5, java.sql.Date.valueOf(prescription.getPrescriptionDate()));
-            stmt.setString(6, prescription.getNotes());
-            stmt.setLong(7, prescription.getCreatedBy());
-            stmt.setTimestamp(8, Timestamp.valueOf(prescription.getCreatedAt()));
+            if (prescription.getBranchId() != null) {
+                stmt.setLong(3, prescription.getBranchId());
+            } else {
+                stmt.setNull(3, java.sql.Types.INTEGER);
+            }
+            stmt.setString(4, prescription.getPrescriberName());
+            stmt.setString(5, prescription.getFacilityName());
+            stmt.setDate(6, java.sql.Date.valueOf(prescription.getPrescriptionDate()));
+            stmt.setString(7, prescription.getNotes());
+            stmt.setLong(8, prescription.getCreatedBy());
+            stmt.setTimestamp(9, Timestamp.valueOf(prescription.getCreatedAt()));
             
             stmt.executeUpdate();
             
@@ -183,9 +216,13 @@ public class PrescriptionRepository {
      * Cập nhật đơn thuốc
      */
     public boolean update(Prescription prescription) {
+        return update(prescription, null);
+    }
+
+    public boolean update(Prescription prescription, Long branchScope) {
         String sql = "UPDATE sales.Prescriptions SET " +
                 "Notes = ?, FacilityName = ? " +
-                "WHERE PrescriptionId = ?";
+                "WHERE PrescriptionId = ?" + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
@@ -193,6 +230,7 @@ public class PrescriptionRepository {
             stmt.setString(1, prescription.getNotes());
             stmt.setString(2, prescription.getFacilityName());
             stmt.setLong(3, prescription.getPrescriptionId());
+            bindBranchScope(stmt, 4, branchScope);
             
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
@@ -205,12 +243,17 @@ public class PrescriptionRepository {
      * Xóa đơn thuốc
      */
     public boolean delete(Long prescriptionId) {
-        String sql = "DELETE FROM sales.Prescriptions WHERE PrescriptionId = ?";
+        return delete(prescriptionId, null);
+    }
+
+    public boolean delete(Long prescriptionId, Long branchScope) {
+        String sql = "DELETE FROM sales.Prescriptions WHERE PrescriptionId = ?" + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, prescriptionId);
+            bindBranchScope(stmt, 2, branchScope);
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
@@ -222,12 +265,18 @@ public class PrescriptionRepository {
      * Lấy số lượng đơn thuốc của một khách hàng
      */
     public int getCountByCustomerId(Long customerId) {
-        String sql = "SELECT COUNT(*) as count FROM sales.Prescriptions WHERE CustomerId = ?";
+        return getCountByCustomerId(customerId, null);
+    }
+
+    public int getCountByCustomerId(Long customerId, Long branchScope) {
+        String sql = "SELECT COUNT(*) as count FROM sales.Prescriptions WHERE CustomerId = ?"
+                + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql)) {
             
             stmt.setLong(1, customerId);
+            bindBranchScope(stmt, 2, branchScope);
             try (ResultSet rs = stmt.executeQuery()) {
                 if (rs.next()) {
                     return rs.getInt("count");
@@ -251,6 +300,11 @@ public class PrescriptionRepository {
         if (customerId > 0) {
             prescription.setCustomerId(customerId);
         }
+
+        long branchId = rs.getLong("BranchId");
+        if (!rs.wasNull()) {
+            prescription.setBranchId(branchId);
+        }
         
         prescription.setPrescriberName(rs.getString("PrescriberName"));
         prescription.setFacilityName(rs.getString("FacilityName"));
@@ -269,5 +323,16 @@ public class PrescriptionRepository {
         }
         
         return prescription;
+    }
+
+    private String branchPredicate(Long branchScope) {
+        return branchScope == null ? " AND BranchId IS NOT NULL" : " AND BranchId = ?";
+    }
+
+    private void bindBranchScope(PreparedStatement statement, int parameterIndex, Long branchScope)
+            throws SQLException {
+        if (branchScope != null) {
+            statement.setLong(parameterIndex, branchScope);
+        }
     }
 }

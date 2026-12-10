@@ -43,6 +43,9 @@ GET     /shifts/branch/:branchId/date       controllers.SalesShiftController.get
 # ============================================================================
 # UC-BH-02: Quản lý chi tiết dòng thuốc trong hóa đơn
 
+# Lấy các lô FEFO đã phân bổ cho một dòng hóa đơn
+GET     /invoice-details/:id/lots          controllers.SalesInvoiceDetailController.getInvoiceDetailLots(request: Request, id: Long)
+
 # Thêm chi tiết hóa đơn - POST /sales/invoice-details
 POST    /invoice-details/create             controllers.SalesInvoiceDetailController.createInvoiceDetail(request: Request)
 
@@ -127,9 +130,6 @@ DELETE  /prescriptions/:id                  controllers.SalesPrescriptionControl
 
 # Lấy số lượng đơn thuốc - GET /sales/prescriptions/count/:customerId
 GET     /prescriptions/count/:customerId    controllers.SalesPrescriptionController.getPrescriptionCount(request: Request, customerId: Long)
-
-# Trừ tồn kho theo FEFO (Tích hợp Inventory API) - POST /sales/prescriptions/:prescriptionId/deduct-stock
-POST    /prescriptions/:prescriptionId/deduct-stock     controllers.SalesPrescriptionController.deductStockByFefo(request: Request, prescriptionId: Long)
 
 # ============================================================================
 # SALES SERVICE ENDPOINTS - DRUG LOOKUP

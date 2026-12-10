@@ -101,7 +101,7 @@ public class InventoryRepository {
 
     public List<StockLot> findAllLots(String keyword, Long branchId) {
         if (database != null) {
-            return queryLots(branchId, keyword, null);
+            return queryLots(branchId, keyword, null, false, null);
         }
         String normalizedKeyword = keyword == null ? "" : keyword.trim().toLowerCase(Locale.ROOT);
 
@@ -135,7 +135,7 @@ public class InventoryRepository {
             return List.of();
         }
         if (database != null) {
-            return queryLots(branchId, null, medicineId.trim());
+            return queryLots(branchId, null, medicineId.trim(), false, null);
         }
         String targetMedicineId = medicineId.trim();
 
@@ -147,6 +147,49 @@ public class InventoryRepository {
                         Comparator.nullsLast(Comparator.naturalOrder())
                 ))
                 .collect(Collectors.toList());
+    }
+
+    public List<StockLot> findDrugLotsForManagement(Long branchId, Boolean blocked) {
+        if (database != null) {
+            return queryLots(branchId, null, null, blocked, null);
+        }
+        return sampleLots.stream()
+                .filter(lot -> blocked == null || blocked == lot.isBlocked())
+                .collect(Collectors.toList());
+    }
+
+    public Optional<StockLot> findDrugLotForManagement(Long branchId, Long lotId) {
+        if (lotId == null || lotId <= 0) {
+            return Optional.empty();
+        }
+        if (database != null) {
+            return queryLots(branchId, null, null, null, lotId).stream().findFirst();
+        }
+        for (int i = 0; i < sampleLots.size(); i++) {
+            StockLot lot = sampleLots.get(i);
+            long currentId = lot.getLotId() == null ? i + 1L : lot.getLotId();
+            if (currentId == lotId && (branchId == null || lot.getBranchId() == null
+                    || branchId.equals(lot.getBranchId()))) {
+                return Optional.of(lot);
+            }
+        }
+        return Optional.empty();
+    }
+
+    public boolean setDrugLotBlocked(Long branchId, Long lotId, boolean blocked) {
+        if (database == null) {
+            throw new IllegalStateException("Database connection is required to change drug lot status");
+        }
+        String sql = "UPDATE inventory.DrugLots SET IsBlocked=? WHERE LotId=? AND BranchId=?";
+        try (java.sql.Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setBoolean(1, blocked);
+            statement.setLong(2, lotId);
+            statement.setLong(3, branchId);
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Could not change drug lot status", e);
+        }
     }
 
     /**
@@ -194,19 +237,23 @@ public class InventoryRepository {
         });
     }
 
-    private List<StockLot> queryLots(Long branchId, String keyword, String medicineId) {
+    private List<StockLot> queryLots(
+            Long branchId, String keyword, String medicineId, Boolean blocked, Long lotId) {
         StringBuilder sql = new StringBuilder(
-                "SELECT l.LotId,l.BranchId,l.LotNumber,d.DrugCode,d.DrugName,u.UnitName," +
+                "SELECT l.LotId,l.BranchId,l.DrugId,l.LotNumber,l.ManufactureDate,l.ExpiryDate," +
+                        "l.UnitCostBase,l.IsBlocked,d.DrugCode,d.DrugName,u.UnitName," +
                         "COALESCE(s.QuantityBase,0) AS QuantityBase,COALESCE(bs.MinimumStock,0) AS MinimumStock," +
-                        "l.ExpiryDate,COALESCE(s.UpdatedAt,l.ReceivedAt) AS UpdatedAt,b.BranchName " +
+                        "COALESCE(s.UpdatedAt,l.ReceivedAt) AS UpdatedAt,b.BranchName " +
                         "FROM inventory.DrugLots l " +
                         "JOIN catalog.Drugs d ON d.DrugId=l.DrugId " +
                         "JOIN catalog.Units u ON u.UnitId=d.BaseUnitId " +
                         "JOIN catalog.Branches b ON b.BranchId=l.BranchId " +
                         "LEFT JOIN inventory.StockByLot s ON s.LotId=l.LotId " +
                         "LEFT JOIN catalog.BranchDrugSettings bs ON bs.BranchId=l.BranchId AND bs.DrugId=l.DrugId " +
-                        "WHERE l.IsBlocked=0");
+                        "WHERE 1=1");
         if (branchId != null) sql.append(" AND l.BranchId=?");
+        if (blocked != null) sql.append(" AND l.IsBlocked=?");
+        if (lotId != null) sql.append(" AND l.LotId=?");
         if (keyword != null && !keyword.isBlank()) {
             sql.append(" AND (l.LotNumber LIKE ? OR d.DrugCode LIKE ? OR d.DrugName LIKE ?)");
         }
@@ -219,6 +266,8 @@ public class InventoryRepository {
             try (PreparedStatement statement = connection.prepareStatement(sql.toString())) {
                 int index = 1;
                 if (branchId != null) statement.setLong(index++, branchId);
+                if (blocked != null) statement.setBoolean(index++, blocked);
+                if (lotId != null) statement.setLong(index++, lotId);
                 if (keyword != null && !keyword.isBlank()) {
                     String pattern = "%" + keyword.trim() + "%";
                     statement.setString(index++, pattern);
@@ -244,6 +293,11 @@ public class InventoryRepository {
                                 rows.getBigDecimal("MinimumStock"),
                                 rows.getDate("ExpiryDate").toLocalDate(),
                                 updatedAt == null ? null : updatedAt.toInstant());
+                        lot.setDrugId(rows.getLong("DrugId"));
+                        java.sql.Date manufactureDate = rows.getDate("ManufactureDate");
+                        lot.setManufactureDate(manufactureDate == null ? null : manufactureDate.toLocalDate());
+                        lot.setUnitCostBase(rows.getBigDecimal("UnitCostBase"));
+                        lot.setBlocked(rows.getBoolean("IsBlocked"));
                         lot.setBranchName(rows.getString("BranchName"));
                         lots.add(lot);
                     }

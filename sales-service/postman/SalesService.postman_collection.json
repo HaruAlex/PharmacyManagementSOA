@@ -2,7 +2,7 @@
   "info": {
     "_postman_id": "00ddf983-f58c-4229-85cc-c4ee81dd49cf",
     "name": "Sales Service API",
-    "description": "Bộ request kiểm thử thủ công qua API Gateway. Các thao tác tạo hóa đơn, thêm dòng hàng, hoàn tất và xác nhận thanh toán có ghi dữ liệu, trừ tồn kho; chỉ chạy với dữ liệu kiểm thử đã chuẩn bị và token/chi nhánh hợp lệ. Không chứa thông tin xác thực thật.",
+    "description": "Bộ request kiểm thử thủ công qua API Gateway. Luồng tạo hóa đơn, FEFO, thanh toán, tạo và duyệt trả hàng ghi dữ liệu thật; chỉ chạy với tài khoản, chi nhánh, thuốc, đơn vị và tồn kho kiểm thử hợp lệ. Request đọc lô FEFO lưu invoiceDetailLotId để dùng khi tạo phiếu trả. Không chứa thông tin xác thực thật.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "auth": {
@@ -25,12 +25,32 @@
           "if (expectedStatus) pm.test('Mã trạng thái đúng theo tên request', () => pm.expect(pm.response.code).to.eql(Number(expectedStatus[1])));",
           "pm.test('Phản hồi là JSON', () => pm.expect(pm.response.headers.get('Content-Type') || '').to.include('application/json'));",
           "const body = pm.response.json();",
-          "pm.test('Phản hồi có nội dung', () => pm.expect(body).to.be.an('object'));",
+          "pm.test('Phản hồi có nội dung JSON', () => pm.expect(body).to.satisfy(value => value !== null && typeof value === 'object'));",
           "if (pm.request.url.toString().endsWith('/api/auth/login') && pm.response.code >= 200 && pm.response.code < 300) {",
           "  if (body.accessToken) pm.environment.set('accessToken', body.accessToken);",
           "  if (body.refreshToken) pm.environment.set('refreshToken', body.refreshToken);",
           "}",
           "if (pm.request.url.toString().endsWith('/api/sales/invoices/create') && pm.response.code >= 200 && pm.response.code < 300 && body.invoiceId) pm.environment.set('invoiceId', body.invoiceId);",
+          "if (pm.request.url.toString().endsWith('/api/sales/invoice-details/create') && pm.response.code >= 200 && pm.response.code < 300 && body.invoiceDetailId) pm.environment.set('invoiceDetailId', body.invoiceDetailId);",
+          "if (pm.request.url.toString().endsWith('/lots') && pm.response.code >= 200 && pm.response.code < 300 && Array.isArray(body) && body.length > 0) {",
+          "  pm.test('Có phân bổ lô FEFO', () => pm.expect(body[0].invoiceDetailLotId).to.be.a('number'));",
+          "  pm.environment.set('invoiceDetailLotId', body[0].invoiceDetailLotId);",
+          "  pm.environment.set('returnQuantityBase', String(body[0].quantityBase));",
+          "}",
+          "if (pm.request.url.toString().endsWith('/api/sales/returns/create') && pm.response.code === 201 && body.salesReturnId) {",
+          "  pm.test('Phiếu trả ở trạng thái nháp', () => pm.expect(body.status).to.eql('DRAFT'));",
+          "  pm.environment.set('salesReturnId', body.salesReturnId);",
+          "}",
+          "if (pm.request.url.toString().includes('/api/sales/returns/') && pm.request.url.toString().endsWith('/approve') && pm.response.code === 200) pm.test('Phiếu trả đã duyệt', () => pm.expect(body.status).to.eql('APPROVED'));",
+          "if (pm.request.url.toString().includes('/api/sales/returns/by-code/') && pm.response.code === 200) pm.test('Đọc lại phiếu trả đã duyệt', () => pm.expect(body.status).to.eql('APPROVED'));",
+          "if (pm.request.url.toString().endsWith('/complete') && pm.response.code >= 200 && pm.response.code < 300) {",
+          "  pm.test('Hóa đơn đã hoàn tất', () => pm.expect(body.status).to.eql('COMPLETED'));",
+          "  if (body.totalAmount !== undefined) pm.environment.set('amountPaid', String(body.totalAmount));",
+          "}",
+          "if (pm.request.url.toString().endsWith('/payment') && pm.response.code >= 200 && pm.response.code < 300) {",
+          "  pm.test('Thanh toán đã được xác nhận', () => pm.expect(body.paymentStatus).to.eql('PAID'));",
+          "  pm.test('Số tiền xác nhận khớp hóa đơn', () => pm.expect(Number(body.amountPaid)).to.eql(Number(pm.environment.get('amountPaid'))));",
+          "}",
           "if (pm.response.code >= 400) pm.test('Lỗi có thông tin chẩn đoán', () => pm.expect(Object.keys(body).length).to.be.greaterThan(0));"
         ]
       }
@@ -159,7 +179,7 @@
           }
         },
         {
-          "name": "Xác nhận thanh toán (200, ghi dữ liệu)",
+          "name": "Xác nhận thanh toán đúng tổng hóa đơn (200, ghi dữ liệu)",
           "request": {
             "method": "POST",
             "header": [
@@ -195,6 +215,82 @@
               }
             ],
             "url": "{{baseUrl}}/api/sales/invoices/{{invoiceId}}"
+          }
+        },
+        {
+          "name": "Đọc lô FEFO của dòng hàng (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sales/invoice-details/{{invoiceDetailId}}/lots"
+          }
+        },
+        {
+          "name": "Tạo phiếu trả nháp (201)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.environment.set('returnCode', 'RET-E2E-' + Date.now());"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\"returnCode\":\"{{returnCode}}\",\"invoiceId\":{{invoiceId}},\"branchId\":{{branchId}},\"returnReasonCode\":\"CUSTOMER_RETURN\",\"note\":\"Postman E2E return\",\"details\":[{\"invoiceDetailLotId\":{{invoiceDetailLotId}},\"quantityBase\":{{returnQuantityBase}}}]}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": "{{baseUrl}}/api/sales/returns/create"
+          }
+        },
+        {
+          "name": "Duyệt trả và hoàn tồn nguyên tử (200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sales/returns/{{salesReturnId}}/approve"
+          }
+        },
+        {
+          "name": "Đọc lại phiếu trả đã duyệt (200)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Branch-Id",
+                "value": "{{branchId}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/sales/returns/by-code/{{returnCode}}"
           }
         }
       ]

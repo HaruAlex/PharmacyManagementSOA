@@ -1,32 +1,23 @@
 package services.returns;
 
+import java.util.List;
+import java.util.HashSet;
+import java.util.Set;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
-import java.time.LocalDate;
-import java.time.ZoneOffset;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import models.returns.SalesReturnLineRequest;
-import models.returns.SalesReturnLineResult;
 import models.returns.SalesReturnRequest;
 import models.returns.SalesReturnResponse;
 import models.returns.StockLedgerEntry;
 import repositories.returns.SalesReturnRepository;
 
 /**
- * Service xu ly BE-75: Hoan ton cho Sales va ghi but toan Stock Ledger.
- * Dam bao kiem tra du lieu dau vao, chong hoan trung lap, cong ton lo va ghi so cai.
+ * Service xu ly BE-75; transaction va idempotency duoc repository bao dam.
  */
 @Singleton
 public class SalesReturnService {
-
-    private static final String MOVEMENT_SALES_RETURN = "SALES_RETURN";
-    private static final String REFERENCE_TYPE_SALES_RETURN = "SALES_RETURN";
 
     private final SalesReturnRepository repository;
 
@@ -37,115 +28,7 @@ public class SalesReturnService {
 
     public SalesReturnResponse processSalesReturn(SalesReturnRequest request) {
         validateRequest(request);
-
-        // Neu da tung xu ly voi cung idempotencyKey thi tra lai ket qua truoc do
-        String idempotencyKey = normalizeIdempotencyKey(request);
-        if (idempotencyKey != null) {
-            Optional<SalesReturnResponse> existing = repository.findByIdempotencyKey(idempotencyKey);
-            if (existing.isPresent()) {
-                SalesReturnResponse prev = existing.get();
-                return new SalesReturnResponse(
-                        prev.getReturnCode(),
-                        prev.getSalesOrderId(),
-                        prev.getBranchId(),
-                        prev.getStatus(),
-                        true,
-                        prev.getTotalReturnedQuantity(),
-                        prev.getProcessedAt(),
-                        prev.getLines(),
-                        prev.getLedgerEntries()
-                );
-            }
-        }
-
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        Instant now = Instant.now();
-
-        String returnCode = (request.getReturnCode() != null && !request.getReturnCode().isBlank())
-                ? request.getReturnCode().trim()
-                : "RTN-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-
-        String referenceId = (request.getSalesOrderId() != null && !request.getSalesOrderId().isBlank())
-                ? request.getSalesOrderId().trim()
-                : returnCode;
-
-        String actor = (request.getPerformedBy() != null && !request.getPerformedBy().isBlank())
-                ? request.getPerformedBy().trim()
-                : "SALES_SYSTEM";
-
-        List<SalesReturnLineResult> lineResults = new ArrayList<>();
-        List<StockLedgerEntry> createdLedgers = new ArrayList<>();
-        long totalReturnedQty = 0L;
-
-        for (SalesReturnLineRequest line : request.getItems()) {
-            validateLine(line, today);
-
-            String normalizedLot = (line.getLotNumber() == null || line.getLotNumber().isBlank())
-                    ? "DEFAULT"
-                    : line.getLotNumber().trim();
-
-            long qty = line.getQuantity();
-            // 1. Lay ton lo truoc khi hoan va cong them so luong hoan vao lo
-            long balanceBefore = repository.getBatchQuantity(request.getBranchId(), line.getDrugId(), normalizedLot);
-            long balanceAfter = repository.addBatchQuantity(request.getBranchId(), line.getDrugId(), normalizedLot, qty);
-
-            BigDecimal cost = (line.getUnitCost() == null || line.getUnitCost().compareTo(BigDecimal.ZERO) < 0)
-                    ? BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP)
-                    : line.getUnitCost().setScale(2, RoundingMode.HALF_UP);
-
-            // 2. Tao va ghi but toan Stock Ledger cho giao dich hoan ton
-            String ledgerId = "LDG-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-            StockLedgerEntry ledgerEntry = new StockLedgerEntry(
-                    ledgerId,
-                    MOVEMENT_SALES_RETURN,
-                    REFERENCE_TYPE_SALES_RETURN,
-                    referenceId,
-                    request.getBranchId(),
-                    line.getDrugId(),
-                    line.getDrugCode(),
-                    line.getDrugName(),
-                    normalizedLot,
-                    qty,
-                    balanceBefore,
-                    balanceAfter,
-                    cost,
-                    actor,
-                    now
-            );
-            repository.appendLedgerEntry(ledgerEntry);
-            createdLedgers.add(ledgerEntry);
-
-            lineResults.add(new SalesReturnLineResult(
-                    line.getDrugId(),
-                    line.getDrugCode(),
-                    line.getDrugName(),
-                    normalizedLot,
-                    qty,
-                    balanceBefore,
-                    balanceAfter,
-                    ledgerId
-            ));
-
-            totalReturnedQty += qty;
-        }
-
-        SalesReturnResponse response = new SalesReturnResponse(
-                returnCode,
-                request.getSalesOrderId(),
-                request.getBranchId(),
-                "COMPLETED",
-                false,
-                totalReturnedQty,
-                now,
-                lineResults,
-                createdLedgers
-        );
-
-        if (idempotencyKey != null) {
-            repository.saveIdempotentResponse(idempotencyKey, response);
-        }
-
-        return response;
+        return repository.processSalesReturn(request);
     }
 
     public List<StockLedgerEntry> getLedgerByReferenceId(String referenceId) {
@@ -162,34 +45,61 @@ public class SalesReturnService {
         if (request.getBranchId() == null || request.getBranchId() <= 0) {
             throw new IllegalArgumentException("branchId phai la so nguyen duong");
         }
+        parsePositiveLong(request.getSalesOrderId(), "salesOrderId phai la InvoiceId so nguyen duong");
+        parsePositiveInt(request.getPerformedBy(), "performedBy phai la UserId so nguyen duong");
+        if (request.getReturnCode() == null
+                || !request.getReturnCode().trim().matches("[A-Za-z0-9._-]{1,30}")) {
+            throw new IllegalArgumentException("returnCode chi duoc gom ky tu chu, so, dau cham, gach ngang va gach duoi");
+        }
+        if (request.getNote() == null || request.getNote().isBlank()
+                || request.getNote().trim().length() > 300) {
+            throw new IllegalArgumentException("note bat buoc de luu ly do hoan tra");
+        }
+        if (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()
+                && !request.getReturnCode().trim().equals(request.getIdempotencyKey().trim())) {
+            throw new IllegalArgumentException("Idempotency-Key phai trung voi returnCode");
+        }
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("Danh sach thuoc hoan ton khong duoc rong");
         }
+        Set<Long> requestedLots = new HashSet<>();
+        for (SalesReturnLineRequest line : request.getItems()) {
+            if (line == null || line.getInvoiceDetailLotId() == null
+                    || line.getInvoiceDetailLotId() <= 0 || line.getQuantityBase() == null
+                    || line.getQuantityBase().signum() <= 0
+                    || !requestedLots.add(line.getInvoiceDetailLotId())) {
+                throw new IllegalArgumentException(
+                        "Moi dong can co invoiceDetailLotId duy nhat va quantityBase duong");
+            }
+            try {
+                BigDecimal normalized = line.getQuantityBase().setScale(2, RoundingMode.UNNECESSARY);
+                if (normalized.precision() > 18) {
+                    throw new ArithmeticException("precision exceeds DECIMAL(18,2)");
+                }
+                line.setQuantityBase(normalized);
+            } catch (ArithmeticException ex) {
+                throw new IllegalArgumentException("quantityBase phai co toi da 2 chu so thap phan", ex);
+            }
+        }
     }
 
-    private void validateLine(SalesReturnLineRequest line, LocalDate today) {
-        if (line == null) {
-            throw new IllegalArgumentException("Dong thuoc hoan ton khong duoc null");
+    private long parsePositiveLong(String value, String message) {
+        try {
+            long parsed = Long.parseLong(value == null ? "" : value.trim());
+            if (parsed > 0) return parsed;
+        } catch (NumberFormatException ignored) {
+            // Report the contract validation error below.
         }
-        if (line.getDrugId() == null || line.getDrugId() <= 0) {
-            throw new IllegalArgumentException("drugId phai la so nguyen duong");
-        }
-        if (line.getQuantity() <= 0) {
-            throw new IllegalArgumentException("So luong hoan ton phai lon hon 0");
-        }
-        // Khong cho phep hoan ton thuoc da het han su dung
-        if (line.getExpiryDate() != null && line.getExpiryDate().isBefore(today)) {
-            throw new IllegalArgumentException("Khong the hoan ton lo thuoc da het han su dung: " + line.getLotNumber());
-        }
+        throw new IllegalArgumentException(message);
     }
 
-    private String normalizeIdempotencyKey(SalesReturnRequest request) {
-        if (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank()) {
-            return request.getIdempotencyKey().trim();
+    private int parsePositiveInt(String value, String message) {
+        try {
+            int parsed = Integer.parseInt(value == null ? "" : value.trim());
+            if (parsed > 0) return parsed;
+        } catch (NumberFormatException ignored) {
+            // Report the contract validation error below.
         }
-        if (request.getReturnCode() != null && !request.getReturnCode().isBlank()) {
-            return "RETURN_CODE:" + request.getReturnCode().trim();
-        }
-        return null;
+        throw new IllegalArgumentException(message);
     }
 }

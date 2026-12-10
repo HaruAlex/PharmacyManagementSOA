@@ -3,10 +3,11 @@ package controllers.returns;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.typesafe.config.Config;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import javax.inject.Inject;
@@ -17,6 +18,7 @@ import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
+import repositories.returns.SalesReturnConflictException;
 import services.returns.SalesReturnService;
 
 /**
@@ -24,28 +26,23 @@ import services.returns.SalesReturnService;
  */
 public class SalesReturnController extends Controller {
 
-    private static final Set<String> ALLOWED_ROLES = Set.of(
-            "WH", "AD", "PH", "SA", "MANAGER", "ADMIN", "WAREHOUSE", "PHARMACIST", "SALES"
-    );
-
     private final SalesReturnService salesReturnService;
     private final ObjectMapper objectMapper;
+    private final String serviceToken;
 
     @Inject
-    public SalesReturnController(SalesReturnService salesReturnService, ObjectMapper objectMapper) {
+    public SalesReturnController(
+            SalesReturnService salesReturnService, ObjectMapper objectMapper, Config config) {
         this.salesReturnService = salesReturnService;
         this.objectMapper = objectMapper;
+        this.serviceToken = config.hasPath("sales.service-token")
+                ? config.getString("sales.service-token") : "";
     }
 
     public CompletionStage<Result> returnFromSales(Http.Request request) {
         return CompletableFuture.supplyAsync(() -> {
-            // Kiem tra quyen truy cap qua header X-User-Role neu duoc truyen
-            Optional<String> roleHeader = request.header("X-User-Role");
-            if (roleHeader.isPresent()) {
-                String normalizedRole = roleHeader.get().trim().toUpperCase(Locale.ROOT);
-                if (!ALLOWED_ROLES.contains(normalizedRole)) {
-                    return forbidden(buildError("FORBIDDEN", "Khong co quyen thuc hien hoan ton cho Sales"));
-                }
+            if (!authorized(request)) {
+                return unauthorized(buildError("UNAUTHORIZED", "Valid Sales service credentials are required"));
             }
 
             JsonNode body = request.body().asJson();
@@ -56,12 +53,15 @@ public class SalesReturnController extends Controller {
             try {
                 SalesReturnRequest returnRequest = Json.fromJson(body, SalesReturnRequest.class);
 
-                // Ho tro fallback branchId tu header X-Branch-Id neu body chua truyen
+                Optional<String> branchHeader = request.header("X-Branch-Id");
+                if (branchHeader.isEmpty() || branchHeader.get().isBlank()) {
+                    return badRequest(buildError("INVALID_BRANCH_ID", "X-Branch-Id is required"));
+                }
+                int headerBranchId = Integer.parseInt(branchHeader.get().trim());
                 if (returnRequest.getBranchId() == null) {
-                    Optional<String> branchHeader = request.header("X-Branch-Id");
-                    if (branchHeader.isPresent() && !branchHeader.get().isBlank()) {
-                        returnRequest.setBranchId(Integer.parseInt(branchHeader.get().trim()));
-                    }
+                    returnRequest.setBranchId(headerBranchId);
+                } else if (returnRequest.getBranchId() != headerBranchId) {
+                    return forbidden(buildError("BRANCH_MISMATCH", "Body branchId must match X-Branch-Id"));
                 }
 
                 // Ho tro idempotency key qua header Idempotency-Key neu body chua truyen
@@ -75,23 +75,37 @@ public class SalesReturnController extends Controller {
                 return badRequest(buildError("INVALID_BRANCH_ID", "branchId hoac header X-Branch-Id phai la so nguyen"));
             } catch (IllegalArgumentException ex) {
                 return badRequest(buildError("VALIDATION_ERROR", ex.getMessage()));
+            } catch (SalesReturnConflictException ex) {
+                return status(CONFLICT, buildError("RETURN_CONFLICT", ex.getMessage()));
             } catch (Exception ex) {
-                return internalServerError(buildError("RETURN_ERROR", "Loi khi xu ly hoan ton cho Sales: " + ex.getMessage()));
+                play.Logger.error("Sales return inventory transaction failed", ex);
+                return internalServerError(buildError("RETURN_ERROR", "Could not process Sales return"));
             }
         });
     }
 
-    public CompletionStage<Result> getLedgerByReference(String referenceId) {
+    public CompletionStage<Result> getLedgerByReference(Http.Request request, String referenceId) {
         return CompletableFuture.supplyAsync(() -> {
+            if (!authorized(request)) {
+                return unauthorized(buildError("UNAUTHORIZED", "Valid Sales service credentials are required"));
+            }
             try {
                 List<StockLedgerEntry> entries = salesReturnService.getLedgerByReferenceId(referenceId);
                 return ok(Json.toJson(entries));
             } catch (IllegalArgumentException ex) {
                 return badRequest(buildError("INVALID_REFERENCE_ID", ex.getMessage()));
             } catch (Exception ex) {
-                return internalServerError(buildError("LEDGER_ERROR", "Loi khi truy van Stock Ledger: " + ex.getMessage()));
+                play.Logger.error("Sales return ledger query failed", ex);
+                return internalServerError(buildError("LEDGER_ERROR", "Could not read Sales return ledger"));
             }
         });
+    }
+
+    private boolean authorized(Http.Request request) {
+        if (serviceToken.isBlank()) return false;
+        byte[] expected = ("Bearer " + serviceToken).getBytes(StandardCharsets.UTF_8);
+        byte[] actual = request.header("Authorization").orElse("").getBytes(StandardCharsets.UTF_8);
+        return MessageDigest.isEqual(expected, actual);
     }
 
     private JsonNode buildError(String code, String message) {

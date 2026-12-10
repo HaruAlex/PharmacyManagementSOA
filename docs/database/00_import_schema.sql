@@ -515,14 +515,49 @@ CREATE TABLE inventory.StockTransferDetails (
     FromLotId BIGINT NOT NULL,
     QuantitySent DECIMAL(18,2) NOT NULL,
     QuantityReceived DECIMAL(18,2) NULL,
+    QuantityMissing DECIMAL(18,2) NULL,
+    QuantityDamaged DECIMAL(18,2) NULL,
+    DiscrepancyReason NVARCHAR(300) NULL,
     ToLotId BIGINT NULL,
     CONSTRAINT FK_TransferDetails_Transfer FOREIGN KEY (TransferId) REFERENCES inventory.StockTransfers(TransferId),
     CONSTRAINT FK_TransferDetails_FromLot FOREIGN KEY (FromLotId) REFERENCES inventory.DrugLots(LotId),
     CONSTRAINT FK_TransferDetails_ToLot FOREIGN KEY (ToLotId) REFERENCES inventory.DrugLots(LotId),
     CONSTRAINT CK_TransferDetails_Sent CHECK (QuantitySent > 0),
-    CONSTRAINT CK_TransferDetails_Received CHECK (QuantityReceived IS NULL OR (QuantityReceived >= 0 AND QuantityReceived <= QuantitySent))
+    CONSTRAINT CK_TransferDetails_Received CHECK (QuantityReceived IS NULL OR (QuantityReceived >= 0 AND QuantityReceived <= QuantitySent)),
+    CONSTRAINT CK_TransferDetails_Discrepancy CHECK (
+        QuantityMissing IS NULL OR (
+            QuantityReceived IS NOT NULL AND QuantityDamaged IS NOT NULL
+            AND QuantityMissing >= 0 AND QuantityDamaged >= 0
+            AND QuantityReceived + QuantityMissing + QuantityDamaged = QuantitySent
+            AND ((QuantityMissing = 0 AND QuantityDamaged = 0)
+                 OR (DiscrepancyReason IS NOT NULL
+                     AND LEN(LTRIM(RTRIM(DiscrepancyReason))) > 0))
+        )
+    )
 );
 END;
+GO
+
+IF COL_LENGTH(N'inventory.StockTransferDetails', N'QuantityMissing') IS NULL
+    ALTER TABLE inventory.StockTransferDetails ADD QuantityMissing DECIMAL(18,2) NULL;
+IF COL_LENGTH(N'inventory.StockTransferDetails', N'QuantityDamaged') IS NULL
+    ALTER TABLE inventory.StockTransferDetails ADD QuantityDamaged DECIMAL(18,2) NULL;
+IF COL_LENGTH(N'inventory.StockTransferDetails', N'DiscrepancyReason') IS NULL
+    ALTER TABLE inventory.StockTransferDetails ADD DiscrepancyReason NVARCHAR(300) NULL;
+IF NOT EXISTS (
+    SELECT 1 FROM sys.check_constraints
+    WHERE name = N'CK_TransferDetails_Discrepancy'
+      AND parent_object_id = OBJECT_ID(N'inventory.StockTransferDetails')
+)
+    EXEC sys.sp_executesql N'ALTER TABLE inventory.StockTransferDetails ADD CONSTRAINT CK_TransferDetails_Discrepancy CHECK (
+        QuantityMissing IS NULL OR (
+            QuantityReceived IS NOT NULL AND QuantityDamaged IS NOT NULL
+            AND QuantityMissing >= 0 AND QuantityDamaged >= 0
+            AND QuantityReceived + QuantityMissing + QuantityDamaged = QuantitySent
+            AND ((QuantityMissing = 0 AND QuantityDamaged = 0)
+                 OR (DiscrepancyReason IS NOT NULL AND LEN(LTRIM(RTRIM(DiscrepancyReason))) > 0))
+        )
+    )';
 GO
 
 IF OBJECT_ID(N'inventory.StockTransferRequests', N'U') IS NULL
@@ -739,14 +774,45 @@ CREATE TABLE sales.Prescriptions (
     PrescriptionId BIGINT IDENTITY(1,1) PRIMARY KEY,
     PrescriptionCode VARCHAR(40) NOT NULL UNIQUE,
     CustomerId INT NULL,
+    BranchId INT NULL,
     PrescriberName NVARCHAR(150) NOT NULL,
     FacilityName NVARCHAR(150) NULL,
     PrescriptionDate DATE NOT NULL,
     Notes NVARCHAR(500) NULL,
     CreatedBy INT NOT NULL,
     CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Prescriptions_Created DEFAULT SYSDATETIME(),
-    CONSTRAINT FK_Prescriptions_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId)
+    CONSTRAINT FK_Prescriptions_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
+    CONSTRAINT FK_Prescriptions_Branch FOREIGN KEY (BranchId) REFERENCES catalog.Branches(BranchId)
 );
+END;
+GO
+
+IF COL_LENGTH(N'sales.Prescriptions', N'BranchId') IS NULL
+BEGIN
+    ALTER TABLE sales.Prescriptions ADD BranchId INT NULL;
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.foreign_keys
+    WHERE parent_object_id = OBJECT_ID(N'sales.Prescriptions')
+      AND name = N'FK_Prescriptions_Branch'
+)
+BEGIN
+    ALTER TABLE sales.Prescriptions
+        ADD CONSTRAINT FK_Prescriptions_Branch
+        FOREIGN KEY (BranchId) REFERENCES catalog.Branches(BranchId);
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1 FROM sys.indexes
+    WHERE object_id = OBJECT_ID(N'sales.Prescriptions')
+      AND name = N'IX_Prescriptions_Branch_Date'
+)
+BEGIN
+    CREATE INDEX IX_Prescriptions_Branch_Date
+        ON sales.Prescriptions(BranchId, PrescriptionDate DESC, CreatedAt DESC);
 END;
 GO
 

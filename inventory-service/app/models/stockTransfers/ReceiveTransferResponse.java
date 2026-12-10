@@ -25,6 +25,7 @@ public class ReceiveTransferResponse {
         public Integer receivedQuantity;    // Số thực nhận
         public Integer missingQuantity;     // Số lượng thiếu
         public Integer damagedQuantity;     // Số lượng hỏng
+        public Long targetLotId;
         public String reason;               // Lý do chênh lệch
         public Integer targetBalanceAfter;  // Tồn lô tại chi nhánh nhận sau xử lý
     }

@@ -6,7 +6,6 @@ import models.fefo.FefoLotAllocation;
 import models.fefo.FefoOperationResult;
 import models.fefo.FefoRestoreRequest;
 import repositories.fefo.FefoRepository;
-import repositories.fefo.InMemoryFefoRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -31,10 +30,6 @@ public class FefoStockService {
     @Inject
     public FefoStockService(FefoRepository repository) {
         this.repository = repository;
-    }
-
-    public FefoStockService() {
-        this(new InMemoryFefoRepository());
     }
 
     public synchronized FefoOperationResult deductByFefo(FefoDeductRequest request) {

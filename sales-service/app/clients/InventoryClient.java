@@ -6,6 +6,7 @@ import com.typesafe.config.Config;
 import integration.consul.ConsulServiceResolver;
 import integration.consul.ServiceResolver;
 import models.InvoiceDetail;
+import models.SalesReturnDetail;
 import play.libs.Json;
 import play.mvc.Http;
 import security.SalesBranchSupport;
@@ -79,6 +80,40 @@ public class InventoryClient {
         return success != null && success.isBoolean() && success.booleanValue();
     }
 
+    public JsonNode processSalesReturnInternal(
+            String returnCode,
+            Long invoiceId,
+            Long branchId,
+            Long userId,
+            String note,
+            List<SalesReturnDetail> details,
+            String requestId) throws Exception {
+        com.fasterxml.jackson.databind.node.ObjectNode request = Json.newObject();
+        request.put("returnCode", returnCode);
+        request.put("salesOrderId", String.valueOf(invoiceId));
+        request.put("branchId", branchId);
+        request.put("idempotencyKey", returnCode);
+        request.put("performedBy", String.valueOf(userId));
+        request.put("note", note);
+        com.fasterxml.jackson.databind.node.ArrayNode items = request.putArray("items");
+        for (SalesReturnDetail detail : details) {
+            com.fasterxml.jackson.databind.node.ObjectNode item = items.addObject();
+            item.put("invoiceDetailLotId", detail.getInvoiceDetailLotId());
+            item.put("quantityBase", detail.getQuantityBase());
+        }
+
+        String url = inventoryServiceUrl() + "/returns/sales";
+        JsonNode response = Json.parse(makeInternalHttpPost(
+                url, Json.stringify(request), branchId, requestId));
+        if (!returnCode.equals(response.path("returnCode").asText())
+                || !String.valueOf(invoiceId).equals(response.path("salesOrderId").asText())
+                || response.path("branchId").asLong(-1) != branchId
+                || !"COMPLETED".equals(response.path("status").asText())) {
+            throw new InventoryClientException(502, "Inventory returned an invalid Sales return response");
+        }
+        return response;
+    }
+
     public JsonNode deductInvoiceStock(
             Long invoiceId, Long branchId, List<InvoiceDetail> details, Http.RequestHeader originalRequest)
             throws Exception {
@@ -113,16 +148,6 @@ public class InventoryClient {
         JsonNode response = Json.parse(makeHttpPost(url, Json.stringify(request), originalRequest, branchId));
         JsonNode success = response.get("success");
         return success != null && success.isBoolean() && success.booleanValue();
-    }
-
-    public String getStockByLotFefo(Long drugId, java.math.BigDecimal quantity, Long branchId) throws Exception {
-        throw new UnsupportedOperationException(
-                "Prescription FEFO lookup is deferred to Phase 3");
-    }
-
-    public String deductStock(Long drugId, Long branchId, String lotAllocationsJson) throws Exception {
-        throw new UnsupportedOperationException(
-                "Prescription FEFO deduction is deferred to Phase 3");
     }
 
     // ========== Helper Methods ==========

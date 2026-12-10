@@ -16,12 +16,13 @@ public class StockLedgerEntry {
     private final String drugCode;
     private final String drugName;
     private final String lotNumber;
-    private final long quantityDelta;
-    private final long balanceBefore;
-    private final long balanceAfter;
+    private final BigDecimal quantityDelta;
+    private final BigDecimal balanceBefore;
+    private final BigDecimal balanceAfter;
     private final BigDecimal unitCost;
     private final String performedBy;
     private final Instant createdAt;
+    private final String note;
 
     public StockLedgerEntry(
             String ledgerId,
@@ -33,12 +34,13 @@ public class StockLedgerEntry {
             String drugCode,
             String drugName,
             String lotNumber,
-            long quantityDelta,
-            long balanceBefore,
-            long balanceAfter,
+            BigDecimal quantityDelta,
+            BigDecimal balanceBefore,
+            BigDecimal balanceAfter,
             BigDecimal unitCost,
             String performedBy,
-            Instant createdAt
+            Instant createdAt,
+            String note
     ) {
         this.ledgerId = ledgerId;
         this.movementType = movementType;
@@ -55,6 +57,7 @@ public class StockLedgerEntry {
         this.unitCost = unitCost;
         this.performedBy = performedBy;
         this.createdAt = createdAt;
+        this.note = note;
     }
 
     public String getLedgerId() { return ledgerId; }
@@ -66,10 +69,11 @@ public class StockLedgerEntry {
     public String getDrugCode() { return drugCode; }
     public String getDrugName() { return drugName; }
     public String getLotNumber() { return lotNumber; }
-    public long getQuantityDelta() { return quantityDelta; }
-    public long getBalanceBefore() { return balanceBefore; }
-    public long getBalanceAfter() { return balanceAfter; }
+    public BigDecimal getQuantityDelta() { return quantityDelta; }
+    public BigDecimal getBalanceBefore() { return balanceBefore; }
+    public BigDecimal getBalanceAfter() { return balanceAfter; }
     public BigDecimal getUnitCost() { return unitCost; }
     public String getPerformedBy() { return performedBy; }
     public Instant getCreatedAt() { return createdAt; }
+    public String getNote() { return note; }
 }

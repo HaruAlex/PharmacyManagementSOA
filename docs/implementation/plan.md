@@ -1,217 +1,273 @@
-# Kế hoạch triển khai: Hoàn thiện BE-51/62/71/104/106/46/47
+# Kế hoạch chuyển đổi kiến trúc theo hướng SOA
 
-**Ngày:** 2026-12-07 | **Đặc tả:** `docs/implementation/feature-spec.md`  
-**Trạng thái cập nhật:** Đã triển khai BE-51, BE-62, các API BE-104/106, một phần BE-71 và tạo collection BE-46. BE-47 cùng kiểm chứng SQL Server/runtime còn chưa đạt; các rủi ro tồn tại được ghi rõ trong `docs/INTEGRATION_REPORT.md`.
+**Ngày lập:** 2026-12-10
+**Nguồn yêu cầu:** Lộ trình 7 mục do người dùng cung cấp trong cuộc trò chuyện
+**Phạm vi:** Chuyển dần các service hiện hữu sang sở hữu dữ liệu độc lập, giao tiếp qua hợp đồng, có thể triển khai và kiểm thử độc lập.
+**Trạng thái:** Kế hoạch tuần tự; chưa thực hiện migration hoặc thay đổi code.
+
+> `REQ-001` đến `REQ-007` là mã truy vết riêng của kế hoạch này, được rút ra từ 7 mục trong yêu cầu người dùng; đây không phải mã yêu cầu sản phẩm đã được phê duyệt. Nội dung BE-63–66 và BE-100–101 chưa được cung cấp nên chỉ có task yêu cầu làm rõ, không tự suy diễn tính năng.
 
 ## Tóm tắt
 
-Hoàn thiện các gap BE được xác nhận và kiểm soát rủi ro branch-scope, in-memory persistence, FEFO, API duyệt chuyển kho và báo cáo. Kế hoạch giữ các service/framework, SQL Server và database/schema hiện tại; dùng routes hiện có làm căn cứ, còn contract chưa có sẽ được chốt riêng trước khi triển khai. Mỗi đầu việc cần đi qua test tầng phù hợp; runtime chỉ được kiểm chứng trên môi trường SQL Server/Consul đã được phép dùng.
+Giữ Java, Play Framework, SQL Server, Consul và API Gateway hiện tại; không viết lại toàn hệ thống. Trình tự ưu tiên là xác định quyền sở hữu dữ liệu và hợp đồng trước, loại bỏ truy cập chéo schema, chuyển Report sang read model riêng, rồi mới tách database và quyền truy cập theo service. Mỗi service được chuyển lần lượt, có kiểm chứng đọc/ghi, rollback và tương thích trước khi gỡ cấu trúc cũ.
+
+Kế hoạch không chọn sẵn message broker hoặc công cụ migration mới. Việc dùng REST command, transactional outbox, CDC hay kết hợp phải được quyết định ở bước thiết kế dựa trên hạ tầng được chấp thuận.
+
+## Baseline chức năng hiện trạng
+
+[Business-Functions-Inventory.md](../api/Business-Functions-Inventory.md) là danh mục chức năng hiện có theo routes và mã nguồn; [Business-Rules-v1.1-Code-Assessment.md](../api/Business-Rules-v1.1-Code-Assessment.md) ghi các giới hạn/persistence chưa đạt. Dùng hai tài liệu này làm baseline khi lập bản đồ owner, quyết định phạm vi chuyển đổi và thiết kế kiểm thử hồi quy.
+
+Danh mục hiện trạng **không tự động biến mọi route/chức năng thành yêu cầu mục tiêu**. Trước khi thay đổi hoặc loại bỏ chức năng, cần ghi quyết định `giữ nguyên`, `thay đổi`, `ngừng hỗ trợ` hoặc `chưa rõ` trong ma trận bao phủ; mọi mục `chưa rõ` phải được làm rõ trước khi cắt bỏ. Chỉ các nghiệp vụ đã được duyệt mới trở thành acceptance criteria. Các chức năng chỉ có route hoặc dùng in-memory phải được đánh dấu `UNVERIFIED` cho persistence/runtime cho tới khi có bằng chứng kiểm thử phù hợp.
 
 ## Bối cảnh kỹ thuật
 
-**Ngôn ngữ/nền tảng:** Java, Play Framework (các service có `conf/routes` và `sbt`).  
-**Service liên quan:** Auth, Purchase, Inventory, Sales, Report; API Gateway/Consul trong kiểm thử tích hợp.  
-**Lưu trữ:** SQL Server, database `PharmacyManagementSOA` dùng chung; schema hiện có `auth`, `catalog`, `purchase`, `inventory`, `sales`.  
-**Kiểm thử:** test suite module SBT hiện hữu; repository/integration tests với SQL Server test được duyệt; collection Postman và runtime qua Gateway cho luồng đã có contract.  
-**Mục tiêu hiệu năng:** Không đặt SLA mới khi chưa có yêu cầu đo lường. Query mới phải giữ filter ngày/branch và không gây truy xuất toàn chuỗi ngoài quyền.  
-**Ràng buộc:** Không đổi database/schema ownership/ID; không tạo Report Service; không thêm contract/KPI chưa được phê duyệt; không chạy mutation/migration trên DB thật nếu chưa có DB đích/backup và xác nhận.  
-**Nguồn thiết kế:** `architecture/current-state.md`, `constitution.md`, `feature-spec.md`, hai tài liệu rà soát đầu vào.
+**Ngôn ngữ/nền tảng:** Java, Play Framework, SBT.
+**Service:** API Gateway, Auth, Catalog, Purchase, Inventory, Sales, Report.
+**Dữ liệu hiện tại:** SQL Server, database dùng chung với schema theo service.
+**Giao tiếp:** Gateway/Consul và một số client HTTP giữa service; một số repository hiện truy vấn hoặc ghi schema thuộc service khác.
+**Nguồn hiện trạng đã xem:** [README](../../README.md), [PurchaseRepository](../../purchase-service/app/repository/PurchaseRepository.java), [CustomerRepository](../../catalog-service/app/repositories/CustomerRepository.java), [ReportModule](../../report-service/app/modules/ReportModule.java), [tài liệu BE-86](../BE86_DOI_SOAT_TON_KHO.md), [script so sánh schema chỉ đọc](../database/06_compare_schema_readonly.sql).
 
-## Kiểm tra Constitution
+**Giới hạn môi trường được kiểm tra khi lập kế hoạch:** Docker không có trên PATH; Node.js v24.13.0 có. SBT runner được tìm thấy nhưng lệnh kiểm tra kết thúc bất thường trước khi xác nhận phiên bản Java và khả năng chạy test module. Vì vậy kế hoạch yêu cầu SQL Server test database thật cho các kiểm thử SQL Server-specific; không xem mock hoặc H2 là bằng chứng persistence.
 
-| Nguyên tắc | Kết quả | Cách giữ |
+**Ràng buộc:** Không chạy migration trên production hoặc database dùng chung nếu chưa có phê duyệt, backup và kế hoạch rollback. Không xóa schema/tables cũ cho tới khi chứng minh không còn caller. Không tự định nghĩa nội dung cho các mã BE còn thiếu.
+
+## Constitution Check
+
+Tệp constitution cũ đã được người dùng dọn khỏi repository; không khôi phục hoặc giả định nội dung của nó. Các nguyên tắc dưới đây chỉ được lấy từ yêu cầu hiện tại:
+
+| Nguyên tắc | Trạng thái | Áp dụng trong kế hoạch |
 |---|---|---|
-| Giữ SOA/framework | Đạt | Bổ sung trong module/service đang sở hữu. |
-| Shared SQL Server DB, schema hiện hữu | Đạt có điều kiện | Chỉ additive change sau xác nhận; importer/compare schema là nguồn migration. |
-| Branch scope ở repository | Đạt | Task riêng cho transfer request và prescription; test xuyên call path. |
-| Persistence và tính nguyên tử | Đạt | Dùng JDBC/SQL Server, transaction cho chuyển trạng thái/tồn/ledger; test read-back. |
-| Không bịa API/KPI | Đạt có điều kiện | Các quyết định chưa rõ là blocking items, không tự đặt route hay metric. |
-| Bằng chứng theo tầng | Đạt | Unit, DB integration, Gateway/runtime được báo cáo riêng. |
-| Chỉ scope được duyệt | Đạt | Không có task mở rộng database/service hoặc code ngoài các gap liên quan. |
+| Giữ stack và service hiện hữu | Đạt | Không đổi Java/Play, SQL Server, Consul hoặc Gateway nếu chưa có quyết định riêng. |
+| Mỗi service sở hữu dữ liệu của mình | Mục tiêu | Chặn ghi trực tiếp qua schema service khác; tiến tới database và credentials riêng. |
+| Tính nhất quán khi giao tiếp liên service | Cần quyết định/kiểm chứng | Dùng idempotency, outbox/inbox hoặc saga phù hợp; không giả định transaction phân tán. |
+| Giữ tương thích API | Mục tiêu | Chuẩn hóa versioning có lộ trình; duy trì alias trong thời gian chuyển đổi. |
+| An toàn dữ liệu và rollout | Bắt buộc | Migration có version, backup, kiểm thử, read-back và rollback. |
+| Không bịa nghiệp vụ còn thiếu | Bắt buộc | BE-63–66 và BE-100–101 bị chặn cho đến khi có mô tả được duyệt. |
 
-## Quyết định kỹ thuật và điểm đang chặn
+## Applied Guidelines
 
-- Dùng `auth.Roles.IsActive` cho soft-delete role theo `yeu-cau-sprint1.md`; permission hiện không có `IsActive`, nên semantics xóa permission cần xác nhận trong giới hạn schema hiện tại.
-- BE-62 có thể đối chiếu `catalog.BranchDrugSettings.MinimumStock` với tồn từ `inventory.DrugLots` + `inventory.StockByLot`; chi tiết tồn khả dụng và output cần xác nhận.
-- BE-71 đã có handler, route, authorization, bảng request chuẩn và transaction tạo transfer; các API transfer/receive cũ vẫn cần được đồng bộ để xác minh toàn bộ vòng đời.
-- Branch scope của Prescription chưa thể coi `CreatedBy` là branch owner; schema thiếu `BranchId`.
-- Low-stock alert/stock adjustment không có bảng tương ứng được thấy trong schema tổng hợp. Thiết kế additive schema cần xác nhận; không dùng in-memory mặc định cho production.
-- BE-104/106: số liệu ứng viên được truy vết trong `architecture/current-state.md`; không chọn KPI hoặc contract trước xác nhận.
-- Không có migration DB/runtime trong giai đoạn tạo plan. Không đổi database/schema/ID contract.
+- Không áp dụng guideline chuyển framework: đây là tái cấu trúc kiến trúc trên Java/Play hiện hữu, không phải migration framework.
+- Không thêm broker, database engine hoặc nền tảng deploy mới trong kế hoạch nếu chưa có quyết định được duyệt.
 
-## Hướng dẫn áp dụng
+## Yêu cầu truy vết
 
-Không có migration/rewrite guideline áp dụng: đây là bổ sung tính năng trên service Java/Play hiện hữu, không chuyển framework. Quy tắc kiến trúc áp dụng là convention trong constitution và các routes/JDBC/schema hiện tại. Testing Strategy theo `runtime-validation` Part 1.
+| REQ ID | Yêu cầu từ roadmap |
+|---|---|
+| REQ-001 | Xác định service owner, chủ sở hữu dữ liệu và làm rõ các mã BE chưa có mô tả. |
+| REQ-002 | Loại bỏ truy cập đọc/ghi trực tiếp qua schema của service khác; dùng hợp đồng API/sự kiện có retry và idempotency. |
+| REQ-003 | Tách Report khỏi database giao dịch bằng read model/reporting store riêng. |
+| REQ-004 | Chuẩn hóa hợp đồng REST, versioning, lỗi, phân trang, xác thực và contract test; giữ Gateway làm ingress cho client. |
+| REQ-005 | Chuyển dần sang database và credential riêng cho từng service, có least privilege. |
+| REQ-006 | Quản lý schema bằng migration tương thích, expand–migrate–contract và xử lý schema drift như `sales.Prescriptions.BranchId`. |
+| REQ-007 | Đặt cổng test theo service, hợp đồng và E2E; xác minh persistence, branch scope, retry và lỗi liên service. |
 
-## Các bước triển khai
+## Implementation Steps
 
-### P1.1 — Chốt các contract/decision chặn
-- **Requirements:** REQ-001, REQ-002, REQ-003, REQ-008, REQ-009, REQ-012
-- **Đầu vào thiết kế:** `feature-spec.md` §6; `architecture/current-state.md`; routes hiện tại.
-- **Mô tả:** Lập quyết định được người dùng/sản phẩm duyệt cho route, role, request/response, branch semantics, KPI/formula/time period. Giữ nguyên các route đang có; chưa thêm route/payload mới trước quyết định. Chọn chính sách permission removal và bảng nguồn low-stock/adjustment.
+### Phase 1 — Chuẩn bị và quyết định kiến trúc
 
-### P1.2 — Hoàn thiện truy vấn theo branch
-- **Requirements:** REQ-004, REQ-005
-- **Đầu vào thiết kế:** `StockTransferRequestController`, `StockTransferRequestService`, `StockTransferRequestRepository`; `PrescriptionRepository`; schema `sales.Prescriptions`/`sales.Invoices`.
-- **Mô tả:** Truyền branch scope xuyên controller-service-repository cho transfer request theo ID và duyệt; tìm toàn bộ call path prescription để bắt buộc branch authorization cho SP. Không triển khai nếu prescription branch ownership chưa có quyết định; không lấp bằng CreatedBy.
+#### P1.1 — Lập bản đồ sở hữu dữ liệu và phụ thuộc
+- **Requirements:** REQ-001, REQ-002, REQ-005
+- **Design inputs:** yêu cầu người dùng; [danh mục chức năng hiện trạng](../api/Business-Functions-Inventory.md); [báo cáo đối chiếu code](../api/Business-Rules-v1.1-Code-Assessment.md); các repository và schema hiện hữu.
+- **Mô tả:** Lập bảng service → bảng/schema sở hữu; lập danh sách mọi truy vấn/ghi chéo service, caller HTTP, transaction boundary và dữ liệu dùng chung. Đối chiếu từng nhóm chức năng hiện trạng với service owner và route liên quan để không bỏ sót luồng trong giai đoạn chuyển đổi. Xác nhận các nhóm sở hữu đề xuất: Auth, Catalog, Purchase, Inventory, Sales; Report chỉ sở hữu dữ liệu tổng hợp.
+- **Deliverable:** owner map và ma trận chức năng `hiện trạng → owner → quyết định phạm vi → contract mục tiêu → bằng chứng kiểm thử`; các mục chưa được duyệt phải giữ trạng thái `chưa rõ`, không tự suy diễn.
 
-### P2.1 — Lưu bền vững repository Inventory
-- **Requirements:** REQ-006
-- **Đầu vào thiết kế:** interface/repository hiện có; schema Inventory/Sales; `docs/database/00_import_schema.sql`, `06_compare_schema_readonly.sql`.
-- **Mô tả:** Bổ sung JDBC repository cho low-stock alert, stock adjustment, Sales return và FEFO; bind Guice sang DB-backed implementation. Dùng các bảng tồn/lô/ledger hiện hữu cho FEFO; thiết kế bảng/migration cho alert/adjustment chỉ sau xác nhận. Giữ nghiệp vụ Sales Return và Inventory restore nhất quán, transaction-aware.
-
-### P2.2 — Hoàn tất FEFO Sales–Inventory
-- **Requirements:** REQ-006, REQ-007
-- **Đầu vào thiết kế:** `InventoryClient`, các route Sales stock hiện có trong `inventory-service/conf/routes`, `SalesStockRepository`, `DrugLots`/`StockByLot`/`StockLedger`.
-- **Mô tả:** Thay đường gọi unsupported bằng hợp đồng Inventory đã có hoặc được xác nhận. Kiểm tra phân bổ FEFO, chống tồn âm, timeout/failure/compensation và idempotency; không tự tạo route mới.
-
-### P3.1 — BE-51 Role/Permission lifecycle
+#### P1.2 — Làm rõ mã BE chưa có đặc tả
 - **Requirements:** REQ-001
-- **Đầu vào thiết kế:** `auth-service/conf/routes`, Role/Permission controllers/services/repositories, `auth.Roles`/`auth.Permissions`/`auth.RolePermissions`, `yeu-cau-sprint1.md` PHASE 6.
-- **Mô tả:** Hoàn thiện API lifecycle sau khi semantics DELETE được duyệt; role soft-deactivate, kiểm tra user active; permission không xóa khi còn assignment; bảo vệ quyền AD, audit và invalidation theo conventions hiện hành.
-- **Đã triển khai:** `DELETE /api/roles/:id` vô hiệu hóa role nếu không còn user hoạt động; `DELETE /api/permissions/:id` xóa permission chưa được gán, từ chối `USER_MANAGE`; có audit và test service. Các route cần xác thực qua test; chưa kiểm thử SQL Server runtime.
+- **Design inputs:** danh sách BE người dùng đã cung cấp.
+- **Mô tả:** Xin mô tả nghiệp vụ, actor, API, dữ liệu và tiêu chí nghiệm thu cho BE-63–66 và BE-100–101. Không tạo route, schema, task triển khai hoặc giả định nội dung cho các mã này trước khi được duyệt.
 
-### P3.2 — BE-62 Gợi ý đặt hàng
-- **Requirements:** REQ-002
-- **Đầu vào thiết kế:** Purchase routes/repository/service; `catalog.BranchDrugSettings`; `inventory.DrugLots`/`StockByLot`; Gateway route-role config hiện có.
-- **Mô tả:** Tạo truy vấn read-only theo ngưỡng đã được duyệt, có branch authorization và test dưới/bằng/trên threshold. Chưa tự sinh purchase order, supplier selection hoặc quantity recommendation.
-- **Đã triển khai:** Thêm route `GET /purchase-orders/recommendations/low-stock`, bắt buộc branch hiện hành, truy vấn thuốc hoạt động với lô chưa hết hạn/không bị khóa và chỉ trả tồn nhỏ hơn `MinimumStock`. Response không suy diễn số lượng mua; test service xác nhận branch scope.
+#### P1.3 — Chốt hợp đồng và cách xử lý giao dịch liên service
+- **Requirements:** REQ-002, REQ-003, REQ-004, REQ-006
+- **Design inputs:** [PurchaseRepository](../../purchase-service/app/repository/PurchaseRepository.java), [CustomerRepository](../../catalog-service/app/repositories/CustomerRepository.java), [tài liệu BE-86](../BE86_DOI_SOAT_TON_KHO.md).
+- **Mô tả:** Ghi quyết định cho Purchase→Inventory (REST command hay event), Catalog→Sales (xóa phụ thuộc hay projection), Report ingestion (outbox/CDC/khác), idempotency, retry, timeout, trạng thái pending và bù trừ. Chốt API compatibility và rollout schema. Chưa bắt đầu coding phần phụ thuộc vào quyết định này.
 
-### P3.3 — BE-71 Duyệt và sinh transfer
-- **Requirements:** REQ-003, REQ-004
-- **Đầu vào thiết kế:** `StockTransferRequestService`, `StockTransferRequestRepository`, `StockTransferRequestController`, `inventory.StockTransfers`/`StockTransferDetails`.
-- **Mô tả:** Hoàn thiện persistence transaction và route/handler đã duyệt. Bảo đảm request state + transfer headers/details cùng commit, branch scope cho approver và retry không tạo phiếu trùng.
+#### P1.4 — Chốt môi trường và chuẩn bằng chứng kiểm thử
+- **Requirements:** REQ-007
+- **Design inputs:** SBT test suites hiện có; yêu cầu sử dụng SQL Server test database.
+- **Mô tả:** Chọn database test tách biệt, tài khoản test riêng, fixture có mã định danh duy nhất và cleanup; ghi rõ lệnh test chuẩn cho từng module. Nếu chưa có SQL Server test database được phép dùng, các tiêu chí persistence phải ghi `UNVERIFIED`, không thay bằng test in-memory.
 
-### P4.1 — BE-104/106 báo cáo
-- **Requirements:** REQ-008, REQ-009, REQ-012
-- **Đầu vào thiết kế:** `ReportController`, `ReportRepository`, `report-service/conf/routes`, các bảng nguồn trong `architecture/current-state.md`, quyền Report Gateway hiện có.
-- **Mô tả:** Sau khi KPI/contract/role được duyệt, tạo truy vấn có status/date/branch filter, so sánh dữ liệu cùng định nghĩa và trả kết quả theo convention đã chọn. Không tính lợi nhuận thiếu phân bổ giá vốn; test query trên SQL Server test.
-- **Đã triển khai:** Thêm routes cho so sánh chi nhánh và dashboard cùng Gateway role policy; trả doanh thu, số hóa đơn, lượng bán trong kỳ và tồn khả dụng snapshot. Chỉ AD được gọi BE-104; dashboard cho AD/WH/SP theo branch scope. Unit test xác nhận trạng thái lọc và điều kiện tồn; chưa có SQL Server runtime verification.
+### Phase 2 — Bỏ phụ thuộc dữ liệu chéo và khôi phục persistence
 
-### P5.1 — Collection Sales và kiểm thử tích hợp BE-47
-- **Requirements:** REQ-007, REQ-010, REQ-011
-- **Đầu vào thiết kế:** `sales-service/conf/routes`, `inventory-service/conf/routes`, `api-gateway/conf/application.conf`, `auth-service/postman/AuthService.postman_collection.json`, test module hiện có.
-- **Mô tả:** Tạo collection Sales chỉ dùng route đã có/được phê duyệt, environment không chứa secret; bổ sung test tích hợp cho persistence, FEFO, branch, BE-71 và report. Chạy qua Gateway/Consul/SQL Server trên môi trường được cho phép; ghi rõ pass/fail/skip và các gate chưa đạt; cập nhật `docs/INTEGRATION_REPORT.md` theo checklist hiện hành. Không chạy mutation DB nếu chưa có phê duyệt riêng.
-- **Đã triển khai một phần:** Tạo Postman collection và environment rỗng không chứa credentials tại `sales-service/postman/`. Chưa chạy collection do Gateway/Consul/backend/SQL Server end-to-end chưa được xác minh; chưa có cleanup tự động.
+#### P2.1 — Chuẩn hóa API và contract test
+- **Requirements:** REQ-004, REQ-007
+- **Design inputs:** `api-gateway/conf/application.conf`, các `conf/routes` hiện có.
+- **Mô tả:** Chuẩn hóa đường dẫn versioned, OpenAPI, payload/mã lỗi, pagination, request ID, idempotency và auth. Giữ alias cũ trong thời gian chuyển đổi. Thêm contract tests cho các API liên service và Gateway mapping; không thay đổi caller trước khi contract đã được duyệt.
 
-### Trạng thái kiểm chứng đợt triển khai
+#### P2.2 — Chuyển nghiệp vụ nhận hàng Purchase–Inventory về Inventory
+- **Requirements:** REQ-002, REQ-007
+- **Design inputs:** [PurchaseRepository](../../purchase-service/app/repository/PurchaseRepository.java), `inventory-service/conf/routes`, `inventory-service/app/repositories/StockLedgerRepository.java`.
+- **Mô tả:** Inventory cung cấp contract nhận hàng đã duyệt và tự tạo lô, cập nhật tồn, ghi ledger trong ranh giới sở hữu của mình. Purchase không còn ghi trực tiếp `inventory.DrugLots`, `inventory.StockByLot` hoặc `inventory.StockLedger`. Bảo đảm xử lý lặp, timeout, retry, trạng thái pending và reconciliation; không tuyên bố atomicity xuyên hai database.
 
-- Auth: 88/88 test; Purchase: 12/12; Report: 29/29; Gateway: 3/3; Inventory: 120/120.
-- Collection Postman hợp lệ về JSON nhưng chưa chạy trên Gateway; chưa có SQL Server read-back hoặc kiểm chứng Consul/runtime.
-- BE-71 chưa được coi là hoàn tất end-to-end: các repository/API chuyển kho và nhận hàng hiện hữu chưa được xác minh đọc/tiếp tục các transfer mới sinh bởi luồng approve.
-- Rủi ro persistence, Sales FEFO, prescription branch scope và tích hợp toàn hệ thống được liệt kê trong báo cáo tích hợp.
+#### P2.3 — Bỏ Catalog truy vấn bảng Sales
+- **Requirements:** REQ-002, REQ-007
+- **Design inputs:** [CustomerRepository](../../catalog-service/app/repositories/CustomerRepository.java), API khách hàng Catalog và các caller Sales.
+- **Mô tả:** Chốt semantics khi khách hàng đã được tham chiếu bởi hóa đơn/đơn thuốc; sau đó bỏ truy vấn trực tiếp `sales.*` khỏi Catalog. Dùng chính sách vòng đời phù hợp hoặc contract/projection đã duyệt; kiểm thử xóa mềm, tra cứu và lịch sử Sales.
 
-## Cấu trúc dự kiến liên quan implementation
+#### P2.4 — Tạo read model cho Report
+- **Requirements:** REQ-003, REQ-007
+- **Design inputs:** [ReportModule](../../report-service/app/modules/ReportModule.java), `report-service/app/repositories/ReportRepository.java`.
+- **Mô tả:** Thiết kế store/projection riêng, nguồn cập nhật và cách đối soát. Thay các repository Inventory/Expiry/Transfer đang in-memory bằng implementation bền vững. Chuyển dần truy vấn báo cáo khỏi OLTP; kiểm tra số liệu và branch filter so với nguồn chuẩn.
 
-```text
-auth-service/
-  app/controllers/  app/services/  app/repositories/
-  conf/routes
-inventory-service/
-  app/controllers/StockTransferRequestController.java
-  app/services/StockTransferRequestService.java
-  app/repositories/StockTransferRequestRepository.java
-  app/repositories/{alerts,adjustments,returns,fefo}/
-  conf/routes
-purchase-service/
-  app/controllers/  app/service/  app/repository/
-  conf/routes
-sales-service/
-  app/clients/InventoryClient.java
-  app/repositories/PrescriptionRepository.java
-  app/services/
-report-service/
-  app/controllers/ReportController.java
-  app/repositories/ReportRepository.java
-  conf/routes
-docs/database/
-  00_import_schema.sql
-  06_compare_schema_readonly.sql
-tests/postman/
-  [Sales collection/environment path to confirm before execution]
-```
+#### P2.5 — Hoàn thiện persistence Inventory
+- **Requirements:** REQ-002, REQ-006, REQ-007
+- **Design inputs:** `inventory-service/app/repositories/alerts/`, `adjustments/`, `stocktakes/`, `docs/database/00_import_schema.sql`.
+- **Mô tả:** Thay binding in-memory cho low-stock alerts, stock adjustments và stocktakes bằng JDBC. Nếu schema thiếu bảng/cột, tạo migration có version sau khi được duyệt; giữ transaction giữa phiếu điều chỉnh/kiểm kê và ledger nhất quán.
+
+### Phase 3 — Cô lập database và quyền truy cập theo service
+
+#### P3.1 — Chuẩn bị migration framework và cấu hình database riêng
+- **Requirements:** REQ-005, REQ-006
+- **Design inputs:** `conf/application.conf` của từng service và `docs/database/`.
+- **Mô tả:** Chọn cách quản lý migration SQL Server có version và rollback; cấu hình connection riêng theo service thay cho một `DATABASE_URL` chung. Hỗ trợ giai đoạn chuyển đổi có kiểm soát, không đặt credential thật trong repository.
+
+#### P3.2 — Chuyển Auth và Catalog
+- **Requirements:** REQ-005, REQ-006, REQ-007
+- **Design inputs:** schema `auth.*`, `catalog.*`; Auth/Catalog repositories và migration.
+- **Mô tả:** Tạo database riêng, chuyển dữ liệu do Auth/Catalog sở hữu, cấu hình service credential riêng, kiểm tra row counts và API read-back. Không đổi ID hoặc contract trong giai đoạn cutover.
+
+#### P3.3 — Chuyển Inventory và Purchase
+- **Requirements:** REQ-002, REQ-005, REQ-006, REQ-007
+- **Design inputs:** schema `inventory.*`, `purchase.*`; P2.2 phải hoàn tất trước.
+- **Mô tả:** Chuyển dữ liệu mỗi domain sang database riêng; kiểm tra tồn/lô/ledger và phiếu nhập/chi tiết/công nợ bằng API và SQL read-back. Thực hiện Purchase sau khi luồng nhập không còn ghi trực tiếp schema Inventory.
+
+#### P3.4 — Chuyển Sales và Report
+- **Requirements:** REQ-003, REQ-005, REQ-006, REQ-007
+- **Design inputs:** schema `sales.*`; read model P2.4; API Inventory/Catalog đã chuẩn hóa.
+- **Mô tả:** Chuyển Sales sang database riêng; Report đọc từ reporting store thay vì database nghiệp vụ. Xử lý tương thích các khóa tham chiếu, dữ liệu cũ và dữ liệu projection trước khi cutover.
+
+#### P3.5 — Áp least privilege và kiểm tra ranh giới
+- **Requirements:** REQ-002, REQ-005, REQ-007
+- **Design inputs:** cấu hình production/local của từng service và mapping DB ở P1.1.
+- **Mô tả:** Mỗi service chỉ được cấp quyền trên database do nó sở hữu; Report chỉ có quyền đọc projection. Chạy kiểm thử xác nhận credential Purchase không truy cập Inventory DB và tương tự cho mọi cặp service.
+
+### Phase 4 — Tương thích, E2E và gỡ cấu trúc cũ
+
+#### P4.1 — Sửa schema branch ownership và kiểm chứng dữ liệu
+- **Requirements:** REQ-006, REQ-007
+- **Design inputs:** `sales.Prescriptions`, `sales-service/app/repositories/PrescriptionRepository.java`, `docs/database/06_compare_schema_readonly.sql`.
+- **Mô tả:** Chốt cách backfill branch cho prescription cũ từ nguồn đáng tin cậy; không suy ra branch chỉ từ CreatedBy. Áp migration sau backup/approval, cập nhật comparer chỉ đọc để đối chiếu database theo service, xác nhận type/nullability/index/constraint bằng công cụ thích hợp.
+
+#### P4.2 — Chạy bộ nghiệm thu liên service
+- **Requirements:** REQ-002, REQ-003, REQ-004, REQ-007
+- **Design inputs:** các test module, contract tests và môi trường SQL Server/Consul/Gateway đã được duyệt.
+- **Mô tả:** Chạy E2E cho Purchase→Inventory, Sales FEFO/restore/compensation, prescription cross-branch, Report projection/parity và API version compatibility. Bao gồm thiếu token, lỗi upstream, timeout, retry trùng, branch isolation và SQL read-back. Mỗi tầng ghi lệnh, exit code, pass/fail/skip; không dùng script root đã bị xóa làm điều kiện tiên quyết.
+
+#### P4.3 — Gỡ quyền/schema cũ và cập nhật vận hành
+- **Requirements:** REQ-002, REQ-004, REQ-005, REQ-006
+- **Design inputs:** kết quả P3.5/P4.2 và hướng dẫn hiện có trong `README.md`, `docs/RUN_LOCAL.md`.
+- **Mô tả:** Chỉ sau khi log/kiểm thử chứng minh không còn caller, thu hồi quyền chéo, bỏ compatibility view/alias/schema cũ theo từng đợt. Cập nhật hướng dẫn hiện đang trỏ tới các script đã xóa; giữ rollback trong thời hạn vận hành đã duyệt.
+
+## Thứ tự và cổng dừng
+
+Các phase phải chạy tuần tự; không bắt đầu tách database trước khi P2 loại bỏ truy cập chéo. Mỗi phase chỉ đạt khi test và đọc lại dữ liệu tương ứng đạt trên môi trường test được duyệt.
+
+1. **Gate A:** P1 hoàn tất; các quyết định và mã BE thiếu đã được ghi rõ. BE chưa có mô tả không được triển khai.
+2. **Gate B:** P2 không còn in-memory repository thuộc phạm vi; các service gọi nhau qua contract đã duyệt.
+3. **Gate C:** P3 từng database đã chuyển dữ liệu, read-back đạt, credential bị giới hạn đúng owner.
+4. **Gate D:** P4 E2E và rollback đạt; sau đó mới thu hồi quyền/schema cũ.
 
 ## Chiến lược kiểm thử
 
-- **appType:** REST API / service-to-service; không có UI thuộc phạm vi các BE này.
-- **Hành trình trọng yếu:**
-  1. AD sửa RBAC hợp lệ, bị chặn khi xóa permission còn gán hoặc vô hiệu hóa role đang dùng.
-  2. User branch-scoped yêu cầu gợi ý tồn dưới ngưỡng và không tạo đơn mua tự động.
-  3. Approver duyệt request hợp lệ tạo transfer đúng một lần; truy vấn ID branch khác không rò dữ liệu.
-  4. Sales dùng FEFO qua Inventory; lỗi/thiếu tồn không gây tồn âm hoặc trạng thái không nhất quán.
-  5. Report branch/time-scoped trả chỉ số có thể đối chiếu về SQL; Dashboard/branch compare chỉ gồm metric đã duyệt.
-- **primaryValidationStack:** SBT module test; integration test với SQL Server test riêng biệt và service dependencies được stub/contract-test độc lập; Gateway + Consul + các service qua HTTP cho smoke/E2E; Postman collection cho kịch bản đã duyệt.
-- **fallbackMatrix:**
-  - `infra-tier`: SQL Server thực tế trong test database được phê duyệt là primary. Nếu không có test DB được phép, giới hạn ở unit/integration dùng JDBC mock và đánh dấu DB persistence `UNVERIFIED`; không coi H2 là thay thế SQL Server vì có T-SQL/SQL Server-specific behavior. Test service-to-service dùng mock HTTP/stub hợp đồng; cần runtime thật để chứng minh Consul/Gateway.
-  - `browser-tier`: Không áp dụng—không có giao diện người dùng/browser trong phạm vi. Kiểm thử API native/Postman là tier phù hợp, không cần Playwright.
-- **Yêu cầu môi trường:** JDK/SBT versions theo project; SQL Server test DB disposable/backup-approved; Consul/Gateway/backend ports; test users/branches fixture; Postman/Newman khi dùng collection. Docker/Node availability chưa được xác minh ở lượt tài liệu này và không được suy ra từ snapshot cũ.
-- **Test data:** Fixture branch A/B, role AD/WH/SP, threshold, lô nhiều expiry date, tồn, request transfer, invoices/prescriptions. Tạo trong DB kiểm thử được duyệt bằng test fixture; unique test identifiers; rollback/cleanup; không dùng/ghi lên DB dùng chung thật.
-- **Known gaps:** SQL Server test DB không sẵn → DB persistence, schema compat, transaction `UNVERIFIED`; Consul/Gateway không sẵn → E2E định tuyến `UNVERIFIED`; không có prescription fixture branch relationship → REQ-005 không thể được nghiệm thu; API/KPI chưa được duyệt → endpoints/report tests bị block, không được tạo contract giả.
-- **PASS:** Mọi module test mới chạy bằng lệnh module chuẩn với exit code 0; SQL integration tests có write/read-back và rollback; Gateway/runtime collection có command, environment, kết quả/status rõ; không có cross-branch leakage hoặc duplicate transfer/ledger.
-- **Rà soát cuối:** Kiểm tra các route mới có phê duyệt, role/branch tại service layer, schema diff, metrics traceable, retry/idempotency, test run exit codes và giới hạn chưa xác minh.
-- **External dependencies/test seams:** SQL Server dùng test DB riêng; Auth/JWT/Consul/Gateway và các service gọi nhau dùng mock HTTP/stub cho module tests, contract tests cho payload/protocol đã duyệt, runtime thật cho integration gate. Không bắt implementer phụ thuộc thủ công vào production data.
-- **Test setup:** Reuse fixture/base helpers trong module hiện có; không tạo riêng framework kiểm thử song song. Mỗi task chạy lại test module bị ảnh hưởng và báo pass/fail/skip. Nếu suite không thể chạy vì prerequisite được phép chưa có, báo `UNVERIFIED`/blocker, không tuyên bố pass.
+- **appType:** REST API và giao tiếp service-to-service; không có browser UI trong phạm vi.
+- **Critical journeys:**
+  1. Duyệt phiếu nhập, Inventory tạo lô/cộng tồn/ghi ledger; retry không cộng tồn lần hai.
+  2. Inventory unavailable hoặc timeout; Purchase giữ trạng thái có thể đối soát, không báo thành công giả.
+  3. Catalog quản lý khách hàng mà không truy vấn trực tiếp database Sales; Sales vẫn đọc được khách hàng và lịch sử theo chính sách đã duyệt.
+  4. Report nhận dữ liệu vào read model, kết quả đối soát được với nguồn giao dịch và giữ branch scope.
+  5. Sales hoàn tất hóa đơn theo FEFO; lỗi giữa chừng được retry/compensate idempotent.
+  6. Mỗi service chạy bằng credential riêng và bị từ chối khi truy cập database service khác.
+- **Primary validation stack:** SBT module tests; contract tests HTTP; SQL Server test database thật cho migration/transaction/persistence; Consul + Gateway + service instances cho E2E.
+- **Infra tier:** Docker hiện không khả dụng theo lần kiểm tra; không chọn H2 thay SQL Server cho T-SQL-specific behavior. Dùng SQL Server test database được cấp riêng. Nếu không có test database, ghi tầng SQL là `UNVERIFIED`, không hạ cấp thành PASS.
+- **Browser tier:** Không áp dụng vì REST API không có UI.
+- **Dependencies:** Mỗi module test dùng stub/mock HTTP cho service ngoài; contract test xác nhận giao thức; E2E dùng service thật. Không cần cài broker trước khi ADR xác định có dùng hay không.
+- **Test data:** Fixture branch và ID riêng cho mỗi test; tạo bằng seed/test setup; dùng transaction rollback hoặc cleanup; tuyệt đối không dùng database production.
+- **PASS:** Lệnh kết thúc exit code 0; ghi pass/fail/skip; write/read-back đúng; retry không nhân đôi; branch isolation đạt; các service không truy cập DB ngoài quyền.
+- **Known gaps:** SQL Server test DB, Java/SBT execution và các hợp đồng còn chờ quyết định chưa được xác minh trong lúc lập plan. Không có browser test; không có message broker được chọn.
+- **Review:** Xác nhận schema ownership, contract/version, least privilege, migration rollback, consistency model, metrics/log correlation và không còn cross-schema direct access trước khi kết luận SOA target đạt.
+
+## Cấu trúc dự kiến
+
+```text
+docs/
+  api/openapi/                     # Hợp đồng REST được duyệt
+  architecture/decisions/          # ADR ranh giới, outbox, reporting, migration
+  database/migrations/<service>/   # Migration có phiên bản theo service
+  implementation/
+    plan.md                         # Kế hoạch này
+    feature-coverage.md             # Ma trận hiện trạng → quyết định → kiểm thử
+    checkpoints/
+      spec-to-plan.yaml
+      plan-to-tasks.yaml
+<service>-service/
+  conf/application.conf             # Cấu hình riêng theo database/service
+  app/                              # Controller/service/repository của bounded context
+  test/                             # Unit, SQL integration, contract tests
+report-service/
+  app/repositories/reports/         # Repository của read model bền vững
+```
 
 ## Task Breakdown
 
-### Phase 1 — Setup và xác nhận đầu vào
+### Phase 1: Setup và quyết định nền tảng
 
-- [ ] T001 [Plan: P1.1] Chốt bằng văn bản route, role, payload/status cho các API mới BE-62/71/104/106 và ngữ nghĩa delete của Permission trong `docs/implementation/feature-spec.md`; không sửa route/source trước khi được duyệt.
-- [ ] T002 [Plan: P1.1] Chốt branch ownership của Prescription, dữ liệu threshold/available stock, metric dashboard/so sánh, DB test/backup và quyền chạy runtime; cập nhật quyết định trong `docs/implementation/feature-spec.md` hoặc artifact được duyệt.
+- [ ] T001 [Plan:1.1] Lập bảng owner→table/schema và danh sách caller đọc/ghi chéo; rà các truy vấn trong `purchase-service/app/repository/PurchaseRepository.java`, `catalog-service/app/repositories/CustomerRepository.java`, `report-service/app/repositories/ReportRepository.java` và các repository service khác. Đối chiếu từng nhóm chức năng trong `docs/api/Business-Functions-Inventory.md` với service owner, route, persistence và quyết định `giữ nguyên/thay đổi/ngừng hỗ trợ/chưa rõ`; lưu ma trận tại `docs/implementation/feature-coverage.md`, không tự biến chức năng hiện trạng thành yêu cầu sản phẩm.
+- [ ] T002 [Plan:1.2] Bổ sung mô tả được duyệt cho BE-63–66 và BE-100–101 vào `docs/implementation/feature-spec.md`; không tạo nghiệp vụ hoặc API suy đoán.
+- [ ] T003 [Plan:1.3] Tạo `docs/architecture/decisions/ADR-001-interservice-consistency.md` để chốt REST command/event cho Purchase→Inventory, semantics Catalog–Sales và consistency/idempotency/retry/compensation.
+- [ ] T004 [Plan:1.3] Tạo `docs/architecture/decisions/ADR-002-reporting-and-database-cutover.md` để chốt Report ingestion và thứ tự tách database; không chốt broker/CDC nếu chưa xác nhận hạ tầng/quyền vận hành.
+- [ ] T005 [Plan:1.4] Ghi môi trường SQL Server test, tài khoản, backup/rollback, fixture/cleanup và lệnh test module vào `docs/implementation/testing-environment.md`.
 
-### Phase 2 — Nền tảng bảo mật và persistence
+### Phase 2: Hợp đồng và loại bỏ phụ thuộc chéo
 
-- [x] T003 [Plan: P1.2] Truyền `branchId` qua `inventory-service/app/controllers/StockTransferRequestController.java`, `inventory-service/app/services/StockTransferRequestService.java` và `inventory-service/app/repositories/StockTransferRequestRepository.java`; thêm test cho cùng branch, khác branch và actor không đủ quyền.
-- [ ] T004 [Plan: P1.2] Áp branch-scope đã duyệt cho `sales-service/app/repositories/PrescriptionRepository.java` và các call path trong `sales-service/app/services/PrescriptionService.java`/`InvoiceService.java`; thêm test SP cross-branch, scope hợp lệ, prescription chưa gắn branch theo quyết định.
-- [ ] T005 [Plan: P2.1] Thiết kế schema additive được duyệt cho low-stock alert và stock adjustment, cập nhật `docs/database/00_import_schema.sql` và `docs/database/06_compare_schema_readonly.sql`; không chạy migration trên DB ngoài test được phép.
-- [ ] T006 [Plan: P2.1] Tạo `inventory-service/app/repositories/alerts/JdbcLowStockAlertRepository.java` triển khai `LowStockAlertRepository`, thay binding `InMemoryLowStockAlertRepository` tại module Inventory và kiểm thử persistence.
-- [ ] T007 [Plan: P2.1] Tạo `inventory-service/app/repositories/adjustments/JdbcStockAdjustmentRepository.java` triển khai `StockAdjustmentRepository`; bao transaction adjustment/ledger và kiểm thử persistence/read-back/rollback.
-- [ ] T008 [Plan: P2.1] Tạo `inventory-service/app/repositories/returns/JdbcSalesReturnRepository.java` triển khai `SalesReturnRepository`; bảo toàn liên kết Sales return/Inventory ledger, branch scope và kiểm thử persistence/read-back/idempotency theo contract.
-- [ ] T009 [Plan: P2.1, P2.2] Tạo `inventory-service/app/repositories/fefo/JdbcFefoRepository.java` thay binding `InMemoryFefoRepository` trên `inventory.DrugLots`, `inventory.StockByLot`, `inventory.StockLedger`; kiểm tra FEFO, lock/conditional update, tồn âm và rollback.
-- [ ] T010 [Plan: P2.2] Hoàn thiện `sales-service/app/clients/InventoryClient.java` để không còn UnsupportedOperationException; dùng route/payload FEFO đã chứng minh hoặc được phê duyệt và thêm tests với stub HTTP cho success, timeout, lỗi và branch/request headers.
+- [ ] T006 [Plan:2.1] Chuẩn hóa API versioning/OpenAPI và compatibility policy trong `docs/api/`; đồng bộ Gateway mapping trong `api-gateway/conf/application.conf` và route files mà không bỏ alias đang có.
+- [ ] T007 [Plan:2.1] Thêm contract tests cho Gateway→service, Sales→Inventory/Catalog và Purchase→Inventory trong test modules tương ứng.
+- [ ] T008 [Plan:2.2] Thêm contract nhận hàng đã duyệt ở `inventory-service/conf/routes`, `inventory-service/app/controllers/` và `inventory-service/app/services/`; đảm bảo Inventory tự ghi lô, tồn, ledger với idempotency key.
+- [ ] T009 [Plan:2.2] Chuyển quy trình approve trong `purchase-service/app/repository/PurchaseRepository.java` và service/controller tương ứng sang contract/outbox đã duyệt; loại bỏ SQL ghi `inventory.*` khỏi Purchase.
+- [ ] T010 [Plan:2.2] Thêm test cho nhận hàng thành công, retry trùng, timeout, Inventory không khả dụng, reconciliation và SQL read-back trong `purchase-service/test/` và `inventory-service/test/`.
+- [ ] T011 [Plan:2.3] Chốt semantics xóa/ngừng hoạt động khách hàng đã được Sales tham chiếu; ghi quyết định trước khi thay đổi hành vi hiện tại.
+- [ ] T012 [Plan:2.3] Loại bỏ truy vấn `sales.*` khỏi `catalog-service/app/repositories/CustomerRepository.java`; thêm test Catalog/Sales theo chính sách đã duyệt.
+- [ ] T013 [Plan:2.4] Tạo schema và cơ chế cập nhật read model của Report trong `report-service/` và `docs/database/migrations/report/` theo ADR.
+- [ ] T014 [Plan:2.4] Thay binding in-memory của Inventory/Expiry/Transfer reports trong `report-service/app/modules/ReportModule.java`; kiểm thử persistence, branch filter và đối soát kết quả.
+- [ ] T015 [Plan:2.5] Thay in-memory bindings low-stock alert, adjustment, stocktake bằng JDBC trong `inventory-service/app/repositories/` và module liên quan; thêm migration có version và transaction/read-back tests.
 
-### Phase 3 — User stories
+### Phase 3: Database riêng theo service
 
-#### US1 — RBAC (P1)
+- [ ] T016 [Plan:3.1] Thiết lập migration có version và connection config per-service trong các `*/conf/application*.conf`; hỗ trợ chạy local/test/production bằng biến cấu hình riêng, không commit secret.
+- [ ] T017 [Plan:3.2] Tạo database Auth/Catalog, di chuyển dữ liệu `auth.*` và `catalog.*`, chuyển cấu hình các service, rồi xác minh count/API read-back và rollback.
+- [ ] T018 [Plan:3.3] Tạo database Inventory/Purchase và di chuyển dữ liệu sau khi T009 hoàn tất; xác minh tồn, lô, ledger, phiếu nhập, chi tiết và công nợ.
+- [ ] T019 [Plan:3.4] Tạo database Sales và di chuyển dữ liệu Sales; xác minh invoice/prescription read-back trước cutover.
+- [ ] T020 [Plan:3.4] Tạo reporting database/read store, nạp projection ban đầu và xác minh tính nhất quán với nguồn Sales/Inventory/Purchase.
+- [ ] T021 [Plan:3.5] Cấp DB credential riêng theo service, áp least privilege và thêm kiểm thử từ chối truy cập database không thuộc owner.
+- [ ] T022 [Plan:3.5] Cập nhật `docs/database/06_compare_schema_readonly.sql` hoặc tạo comparer chỉ đọc theo từng service database; xác minh script chỉ đọc, kiểm tra schema phù hợp và không thay DDL/data.
 
-- [x] T011 [US1] [Plan: P3.1] Hoàn thiện lifecycle Role/Permission/RolePermission trong `auth-service/conf/routes`, `auth-service/app/controllers/RoleController.java`, `PermissionController.java`, `auth-service/app/repositories/RoleRepository.java`, `PermissionRepository.java`, `RolePermissionRepository.java` và các repository JDBC; tuân thủ soft-delete/assignment guard, transaction, audit/cache invalidation và test dương/âm.
+### Phase 4: Nghiệm thu, rollback và dọn cấu trúc cũ
 
-#### US2 — Gợi ý đặt hàng (P1)
+- [ ] T023 [Plan:4.1] Chốt nguồn backfill branch đã được duyệt, thêm migration cho `sales.Prescriptions.BranchId` và kiểm tra dữ liệu cũ; không suy ra branch từ `CreatedBy`.
+- [ ] T024 [Plan:4.2] Thêm và chạy E2E Purchase→Inventory qua Gateway/Consul/SQL Server: approve, retry trùng, timeout/reconciliation, tồn và ledger read-back.
+- [ ] T025 [Plan:4.2] Thêm và chạy E2E Sales FEFO/restore/compensation cùng kiểm tra prescription cross-branch trên schema đã migrate.
+- [ ] T026 [Plan:4.2] Thêm và chạy E2E Report projection/parity, API version compatibility, branch/role filters và failure/retry cases; đối chiếu từng chức năng được duyệt trong `docs/implementation/feature-coverage.md` với test hồi quy/contract/integration phù hợp, ghi rõ `UNVERIFIED` và xác nhận không route/chức năng nào bị loại bỏ ngoài quyết định đã duyệt.
+- [ ] T027 [Plan:4.3] Chỉ sau khi chứng minh không còn caller, thu hồi cross-database grants, bỏ các truy vấn/compatibility objects cũ theo từng service; giữ backup và rollback window.
+- [ ] T028 [Plan:4.3] Cập nhật `README.md`, `docs/RUN_LOCAL.md`, `docs/RUN-FULL-DEMO.md`, `docs/ADD_NEW_SERVICE.md` và tài liệu BE liên quan để bỏ hướng dẫn tới các script đã xóa và mô tả cách test/migrate mới.
 
-- [x] T012 [US2] [Plan: P3.2] Thêm read-only recommendation trong `purchase-service/conf/routes`, `purchase-service/app/controllers/PurchaseController.java`, `purchase-service/app/service/PurchaseService.java`, `purchase-service/app/repository/PurchaseRepository.java`; chỉ dùng threshold/stock/filter/permission contract đã duyệt; test service branch scope và không tạo purchase order. Chưa có test SQL Server cho các ngưỡng.
+## Dependencies và thứ tự thực thi
 
-#### US3 — Duyệt yêu cầu chuyển kho (P1)
-
-- [ ] T013 [US3] [Plan: P3.3] (Đã triển khai, cần xác minh SQL Server) Transaction approve-and-create-transfer tạo header/details và cập nhật request trong `inventory-service/app/repositories/StockTransferRequestRepository.java`; Inventory unit tests đạt nhưng chưa có SQL integration/read-back.
-- [ ] T014 [US3] [Plan: P3.3] (Đã nối route/policy, cần E2E) Handler/route approve tại `inventory-service/conf/routes`, Gateway mapping/role tại `api-gateway/conf/application.conf`; còn phải kiểm chứng role/branch và response qua HTTP runtime.
-
-#### US4 — Báo cáo so sánh và dashboard (P1)
-
-- [ ] T015 [US4] [Plan: P4.1] (Đã triển khai, cần xác minh SQL Server) API BE-104/106 có truy vấn, routes, role policy và unit tests; cần read-back/query execution trên SQL Server thật.
-
-### Phase 4 — Tích hợp, Postman và bàn giao
-
-- [ ] T016 [Plan: P5.1] (Đã tạo một phần) Tạo `sales-service/postman/SalesService.postman_collection.json` và environment rỗng; collection có status/schema assertions nhưng chưa chạy, chưa bao gồm đầy đủ return/cleanup.
-- [ ] T017 [Plan: P5.1] Thêm/rà soát integration tests tại `inventory-service/test/`, `sales-service/test/`, `purchase-service/test/`, `report-service/test/` và `api-gateway/test/` cho persistence, branch scope, BE-71, FEFO, report; chỉ kiểm thử route được duyệt và dùng SQL Server test được phép.
-- [ ] T018 [Plan: P5.1] Chạy lệnh test module và smoke/E2E qua Gateway/Consul trên môi trường được cấp quyền; cập nhật `docs/INTEGRATION_REPORT.md` với command, exit code, pass/fail/skip, DB schema comparison, route/sequence đã xác minh và giới hạn; không ghi nhận runtime pass nếu chưa thực sự chạy.
+- T001–T005 là nền tảng; T002 chặn mọi triển khai liên quan đến các mã BE chưa mô tả.
+- T001 tạo owner map và ma trận chức năng; các quyết định phạm vi chưa rõ phải được phê duyệt trước khi thay đổi hoặc loại bỏ chức năng. Ma trận là đầu vào cho T026.
+- T006–T007 phải xong trước khi thay đổi giao tiếp service.
+- T008 phải có trước T009; T009–T010 phải đạt trước khi tách database Inventory/Purchase.
+- T011 phải được duyệt trước T012.
+- T013 phải có trước T014 và T020.
+- T016 là prerequisite cho T017–T022. Chuyển database tuần tự từng bounded context; không chạy nhiều cutover cùng lúc.
+- T026 chỉ được chạy sau T021–T025 và được phê duyệt rollback.
+- T027 hoàn tất sau khi lệnh vận hành/test mới đã chạy thành công.
 
 ## Requirement Mapping
 
-| REQ ID | Tóm tắt | Plan Items | Implementation Evidence |
+| REQ ID | Mô tả | Plan Items | Implementation Evidence |
 |---|---|---|---|
-| REQ-001 | Hoàn thiện RBAC | P1.1, P3.1 | `auth-service/conf/routes`, `auth-service/app/controllers/RoleController.java`, `PermissionController.java`, service/repository tương ứng |
-| REQ-002 | Gợi ý tồn thấp | P1.1, P3.2 | `purchase-service/app/controllers/`, `purchase-service/app/service/`, `purchase-service/app/repository/PurchaseRepository.java` |
-| REQ-003 | Duyệt và tạo transfer thật | P1.1, P3.3 | `inventory-service/app/services/StockTransferRequestService.java`, `inventory-service/app/repositories/StockTransferRequestRepository.java`, `inventory-service/app/controllers/StockTransferRequestController.java` |
-| REQ-004 | Branch-scope transfer request ID | P1.2, P3.3 | `inventory-service/app/controllers/StockTransferRequestController.java`, `StockTransferRequestService.java`, `StockTransferRequestRepository.java` |
-| REQ-005 | Branch-scope prescription | P1.2 | `sales-service/app/repositories/PrescriptionRepository.java`, `sales-service/app/services/PrescriptionService.java`, `InvoiceService.java` |
-| REQ-006 | Inventory persistence | P2.1, P2.2 | Inventory alert/adjustment/returns/FEFO repositories; `docs/database/00_import_schema.sql`, `06_compare_schema_readonly.sql` |
-| REQ-007 | Sales–Inventory FEFO hoạt động | P2.2, P5.1 | `sales-service/app/clients/InventoryClient.java`; `inventory-service/app/repositories/fefo/`; Sales/Inventory tests |
-| REQ-008 | So sánh chi nhánh | P1.1, P4.1 | `report-service/app/controllers/ReportController.java`, `report-service/app/repositories/ReportRepository.java`, `report-service/conf/routes` |
-| REQ-009 | Dashboard tổng quan | P1.1, P4.1 | `report-service/app/controllers/ReportController.java`, `report-service/app/repositories/ReportRepository.java`, `report-service/conf/routes` |
-| REQ-010 | Postman luồng Sales | P5.1 | `sales-service/postman/` hoặc vị trí đã phê duyệt; environment không chứa secret |
-| REQ-011 | Tích hợp và bằng chứng BE-47 | P5.1 | module tests, Gateway/Consul runtime evidence và kết quả nghiệm thu được duyệt |
-| REQ-012 | Không tự tạo contract/scope | P1.1, P1.2, P3.1–P5.1 | các quyết định đã duyệt; diff routes/schema; `docs/implementation/feature-spec.md` |
-
-## Theo dõi độ phức tạp
-
-Không có vi phạm Constitution được đề xuất. Schema additive cho alert/adjustment và route/KPI mới đang là quyết định cần phê duyệt, không phải ngoại lệ được mặc định chấp thuận.
+| REQ-001 | Quyền sở hữu dữ liệu, chức năng hiện trạng và mã BE còn thiếu | P1.1, P1.2 | Owner map; ma trận feature-coverage; đặc tả được duyệt; không tự suy diễn BE-63–66/100–101 |
+| REQ-002 | Loại bỏ truy cập trực tiếp qua schema service khác | P1.1, P1.3, P2.2, P2.3, P3.3, P3.5, P4.2 | Purchase/Inventory contracts, Catalog customer policy, DB permissions và source scan |
+| REQ-003 | Report có read model riêng, bền vững | P1.3, P2.4, P3.4, P4.1 | Report projection schema/repository, parity tests và E2E |
+| REQ-004 | Hợp đồng API versioned, có Gateway/contract tests | P1.3, P2.1, P4.3 | OpenAPI, route mapping, compatibility và contract tests |
+| REQ-005 | Database/credential độc lập theo service | P1.1, P3.1–P3.5 | Database per service, connection config, least-privilege test |
+| REQ-006 | Migration có version và rollout expand–migrate–contract | P1.3, P2.5, P3.1–P3.4, P4.1–P4.2 | Migration scripts, branch backfill, comparer và rollback evidence |
+| REQ-007 | Kiểm thử module, contract, persistence, feature parity và E2E | P1.4, P2.1–P2.5, P3.2–P3.5, P4.1–P4.2 | Test reports có exit code, SQL read-back, failure/retry/branch coverage và trạng thái từng chức năng được duyệt |

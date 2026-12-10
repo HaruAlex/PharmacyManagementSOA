@@ -8,7 +8,6 @@ import play.mvc.Http;
 import play.mvc.Result;
 import play.libs.Json;
 import services.PrescriptionService;
-import clients.InventoryClient;
 import security.BranchContext;
 import security.BranchContext.BranchContextException;
 import security.SalesBranchSupport;
@@ -28,19 +27,18 @@ import static play.mvc.Results.*;
  * Features:
  * - Lập đơn thuốc
  * - Tìm kiếm đơn thuốc
- * - Tích hợp Inventory API - trừ tồn theo FEFO
+ * - Gắn đơn thuốc với chi nhánh đã xác thực
+ * - Tồn kho FEFO chỉ được trừ một lần khi hoàn tất hóa đơn
  * 
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
 public class SalesPrescriptionController extends Controller {
     
     private final PrescriptionService prescriptionService;
-    private final InventoryClient inventoryClient;
     
     @Inject
-    public SalesPrescriptionController(PrescriptionService prescriptionService, InventoryClient inventoryClient) {
+    public SalesPrescriptionController(PrescriptionService prescriptionService) {
         this.prescriptionService = prescriptionService;
-        this.inventoryClient = inventoryClient;
     }
     
     /**
@@ -63,11 +61,13 @@ public class SalesPrescriptionController extends Controller {
         try {
             BranchContext context = SalesBranchSupport.context(request);
             context.requireRole("SP", "AD");
+            long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
             
             if (json == null) {
                 return badRequest("{\"error\": \"Invalid JSON\"}");
             }
+            SalesBranchSupport.verifyBodyBranch(json, branchId);
             
             // Parse request
             String prescriptionCode = json.has("prescriptionCode") ? json.get("prescriptionCode").asText() : null;
@@ -92,6 +92,7 @@ public class SalesPrescriptionController extends Controller {
             }
             prescription.setNotes(notes);
             prescription.setCreatedBy(createdBy);
+            prescription.setBranchId(branchId);
             
             // Create via service
             Prescription created = prescriptionService.createPrescription(prescription);
@@ -117,7 +118,8 @@ public class SalesPrescriptionController extends Controller {
     public Result getPrescription(Http.Request request, Long id) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
-            Optional<Prescription> prescription = prescriptionService.getPrescriptionById(id);
+            Long branchScope = SalesBranchSupport.readScope(request);
+            Optional<Prescription> prescription = prescriptionService.getPrescriptionById(id, branchScope);
             
             if (!prescription.isPresent()) {
                 return notFound("{\"error\": \"Prescription not found\"}");
@@ -140,7 +142,8 @@ public class SalesPrescriptionController extends Controller {
     public Result getPrescriptionByCode(Http.Request request, String code) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
-            Optional<Prescription> prescription = prescriptionService.getPrescriptionByCode(code);
+            Long branchScope = SalesBranchSupport.readScope(request);
+            Optional<Prescription> prescription = prescriptionService.getPrescriptionByCode(code, branchScope);
             
             if (!prescription.isPresent()) {
                 return notFound("{\"error\": \"Prescription not found\"}");
@@ -163,7 +166,9 @@ public class SalesPrescriptionController extends Controller {
     public Result getPrescriptionsByCustomerId(Http.Request request, Long customerId) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
-            List<Prescription> prescriptions = prescriptionService.getPrescriptionsByCustomerId(customerId);
+            Long branchScope = SalesBranchSupport.readScope(request);
+            List<Prescription> prescriptions =
+                    prescriptionService.getPrescriptionsByCustomerId(customerId, branchScope);
             
             return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
             
@@ -182,8 +187,10 @@ public class SalesPrescriptionController extends Controller {
     public Result getPrescriptionsByDate(Http.Request request, String date) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
             LocalDate prescriptionDate = LocalDate.parse(date);
-            List<Prescription> prescriptions = prescriptionService.getPrescriptionsByDate(prescriptionDate);
+            List<Prescription> prescriptions =
+                    prescriptionService.getPrescriptionsByDate(prescriptionDate, branchScope);
             
             return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
             
@@ -204,7 +211,8 @@ public class SalesPrescriptionController extends Controller {
     public Result deletePrescription(Http.Request request, Long id) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
-            boolean deleted = prescriptionService.deletePrescription(id);
+            Long branchScope = SalesBranchSupport.readScope(request);
+            boolean deleted = prescriptionService.deletePrescription(id, branchScope);
             
             if (!deleted) {
                 return notFound("{\"error\": \"Prescription not found\"}");
@@ -229,69 +237,11 @@ public class SalesPrescriptionController extends Controller {
     public Result getPrescriptionCount(Http.Request request, Long customerId) {
         try {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
-            int count = prescriptionService.getPrescriptionCountByCustomerId(customerId);
+            Long branchScope = SalesBranchSupport.readScope(request);
+            int count = prescriptionService.getPrescriptionCountByCustomerId(customerId, branchScope);
             
             String json = "{\"customerId\": " + customerId + ", \"count\": " + count + "}";
             return ok(json).withHeader("Content-Type", "application/json");
-            
-        } catch (BranchContextException e) {
-            return SalesBranchSupport.error(request, e);
-        } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
-        } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
-        }
-    }
-    
-    /**
-     * POST /api/v1/sales/prescriptions/:prescriptionId/deduct-stock
-     * 
-     * Trừ tồn kho theo FEFO (First Expired First Out)
-     * Tích hợp với Inventory API
-     */
-    public Result deductStockByFefo(Http.Request request, Long prescriptionId) {
-        try {
-            BranchContext context = SalesBranchSupport.context(request);
-            context.requireRole("SP", "AD");
-            long selectedBranchId = SalesBranchSupport.requireWriteBranch(request);
-            JsonNode json = request.body().asJson();
-            
-            if (json == null) {
-                return badRequest("{\"error\": \"Invalid JSON\"}");
-            }
-            
-            Long drugId = json.has("drugId") ? json.get("drugId").asLong() : null;
-            java.math.BigDecimal quantity = json.has("quantity") 
-                ? java.math.BigDecimal.valueOf(json.get("quantity").asDouble()) 
-                : null;
-            SalesBranchSupport.verifyBodyBranch(json, selectedBranchId);
-            Long branchId = selectedBranchId;
-            
-            if (drugId == null || quantity == null) {
-                return badRequest("{\"error\": \"Missing required fields: drugId, quantity, branchId\"}");
-            }
-            
-            // Gọi Inventory API để lấy tồn kho theo FEFO
-            String stockResponse = inventoryClient.getStockByLotFefo(drugId, quantity, branchId);
-            
-            if (stockResponse == null || !stockResponse.contains("\"lots\"")) {
-                return badRequest("{\"error\": \"Invalid response from Inventory API\"}");
-            }
-            
-            // Trích xuất lot allocations từ response
-            String lotAllocationsJson = stockResponse.substring(
-                stockResponse.indexOf("\"lots\"") + 7,
-                stockResponse.lastIndexOf("]") + 1
-            );
-            
-            // Trừ tồn kho qua API
-            String deductResponse = inventoryClient.deductStock(drugId, branchId, lotAllocationsJson);
-            
-            if (deductResponse.contains("\"success\": true")) {
-                return ok(deductResponse).withHeader("Content-Type", "application/json");
-            } else {
-                return badRequest("{\"error\": \"Failed to deduct stock\"}");
-            }
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
@@ -311,6 +261,11 @@ public class SalesPrescriptionController extends Controller {
         ObjectNode json = Json.newObject();
         json.put("prescriptionId", prescription.getPrescriptionId());
         json.put("prescriptionCode", prescription.getPrescriptionCode());
+        if (prescription.getBranchId() == null) {
+            json.putNull("branchId");
+        } else {
+            json.put("branchId", prescription.getBranchId());
+        }
         if (prescription.getCustomerId() == null) {
             json.putNull("customerId");
         } else {

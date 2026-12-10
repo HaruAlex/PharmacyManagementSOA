@@ -3,7 +3,11 @@ package repositories;
 import models.stockByLot.StockLot;
 import org.junit.Before;
 import org.junit.Test;
+import play.db.Database;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.List;
@@ -11,6 +15,10 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Unit test cho {@link InventoryRepository} theo mô hình Stock By Lot (BE-28).
@@ -77,5 +85,38 @@ public class InventoryRepositoryTest {
     public void findLotsByMedicineId_whenNotFound_shouldReturnEmptyList() {
         List<StockLot> result = repository.findLotsByMedicineId("UNKNOWN-ID");
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    public void setDrugLotBlocked_shouldUpdateOnlyLotInSelectedBranch() throws SQLException {
+        Database database = mock(Database.class);
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        when(database.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeUpdate()).thenReturn(1);
+        InventoryRepository jdbcRepository = new InventoryRepository(database);
+
+        assertTrue(jdbcRepository.setDrugLotBlocked(2L, 22L, true));
+
+        verify(connection).prepareStatement(
+                "UPDATE inventory.DrugLots SET IsBlocked=? WHERE LotId=? AND BranchId=?");
+        verify(statement).setBoolean(1, true);
+        verify(statement).setLong(2, 22L);
+        verify(statement).setLong(3, 2L);
+    }
+
+    @Test
+    public void setDrugLotBlocked_shouldReportMissingLotInSelectedBranch() throws SQLException {
+        Database database = mock(Database.class);
+        Connection connection = mock(Connection.class);
+        PreparedStatement statement = mock(PreparedStatement.class);
+        when(database.getConnection()).thenReturn(connection);
+        when(connection.prepareStatement(anyString())).thenReturn(statement);
+        when(statement.executeUpdate()).thenReturn(0);
+
+        assertFalse(new InventoryRepository(database).setDrugLotBlocked(3L, 22L, true));
+
+        verify(statement).setLong(3, 3L);
     }
 }

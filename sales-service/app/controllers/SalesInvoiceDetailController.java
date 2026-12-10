@@ -2,10 +2,13 @@ package controllers;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import models.InvoiceDetail;
+import models.InvoiceDetailLot;
+import play.libs.Json;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
 import services.InvoiceDetailService;
+import repositories.InvoiceDetailLotRepository;
 import security.BranchContext;
 import security.BranchContext.BranchContextException;
 import security.SalesBranchSupport;
@@ -36,10 +39,14 @@ import static play.mvc.Results.*;
 public class SalesInvoiceDetailController extends Controller {
     
     private final InvoiceDetailService invoiceDetailService;
+    private final InvoiceDetailLotRepository invoiceDetailLotRepository;
     
     @Inject
-    public SalesInvoiceDetailController(InvoiceDetailService invoiceDetailService) {
+    public SalesInvoiceDetailController(
+            InvoiceDetailService invoiceDetailService,
+            InvoiceDetailLotRepository invoiceDetailLotRepository) {
         this.invoiceDetailService = invoiceDetailService;
+        this.invoiceDetailLotRepository = invoiceDetailLotRepository;
     }
     
     /**
@@ -192,6 +199,23 @@ public class SalesInvoiceDetailController extends Controller {
             return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
             return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+        }
+    }
+
+    public Result getInvoiceDetailLots(Http.Request request, Long id) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
+            if (invoiceDetailService.getInvoiceDetailById(id, branchScope).isEmpty()) {
+                return notFound("{\"error\": \"InvoiceDetail not found\"}");
+            }
+            List<InvoiceDetailLot> lots = invoiceDetailLotRepository.findByInvoiceDetailId(id);
+            return ok(Json.toJson(lots)).withHeader("Content-Type", "application/json");
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (Exception e) {
+            return internalServerError("{\"error\": \"Could not read invoice lot allocations\"}");
         }
     }
     

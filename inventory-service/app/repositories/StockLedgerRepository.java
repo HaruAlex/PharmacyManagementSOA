@@ -3,18 +3,22 @@ package repositories;
 import models.common.PagedResponse;
 import models.stockLedger.StockLedger;
 import models.stockLedger.StockLedgerDto;
+import models.stockLedger.StockLedgerType;
 import play.db.Database;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
-import java.sql.*;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
-/**
- * Tầng Repository truy xuất bảng BienDongKho trên SQL Server bằng JDBC + PreparedStatement.
- */
 @Singleton
 public class StockLedgerRepository {
 
@@ -25,59 +29,48 @@ public class StockLedgerRepository {
         this.db = db;
     }
 
-    /**
-     * Ghi bản ghi biến động kho dùng chung Connection/Transaction của nghiệp vụ gọi.
-     */
     public Long insert(Connection conn, StockLedger ledger) throws SQLException {
-        String sql = "INSERT INTO BienDongKho (" +
-                "branch_id, drug_id, lot_id, loai_bien_dong, so_luong_thay_doi, " +
-                "ton_sau_bien_dong, don_gia_von, loai_chung_tu, chung_tu_id, ma_chung_tu, " +
-                "ghi_chu, nguoi_thuc_hien, ngay_tao) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
-
+        String sql = "INSERT INTO inventory.StockLedger " +
+                "(BranchId, DrugId, LotId, TransactionType, ReferenceType, ReferenceId, " +
+                "QuantityChange, UnitCostBase, CreatedBy, CreatedAt, Note) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         try (PreparedStatement ps = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
             ps.setInt(1, ledger.getBranchId());
             ps.setInt(2, ledger.getDrugId());
             ps.setInt(3, ledger.getLotId());
-            ps.setString(4, ledger.getMovementType());
-            ps.setInt(5, ledger.getQuantityChange());
-            ps.setInt(6, ledger.getBalanceAfter());
-
-            if (ledger.getUnitCost() != null) {
-                ps.setBigDecimal(7, ledger.getUnitCost());
+            ps.setString(4, StockLedgerType.toDatabaseCode(ledger.getMovementType()));
+            ps.setString(5, ledger.getReferenceType());
+            if (ledger.getReferenceId() == null) {
+                ps.setNull(6, Types.BIGINT);
             } else {
-                ps.setNull(7, Types.DECIMAL);
+                ps.setLong(6, ledger.getReferenceId());
             }
-
-            ps.setString(8, ledger.getReferenceType());
-
-            if (ledger.getReferenceId() != null) {
-                ps.setLong(9, ledger.getReferenceId());
+            ps.setBigDecimal(7, ledger.getQuantityChange());
+            if (ledger.getUnitCost() == null) {
+                ps.setNull(8, Types.DECIMAL);
             } else {
-                ps.setNull(9, Types.BIGINT);
+                ps.setBigDecimal(8, ledger.getUnitCost());
             }
-
-            ps.setString(10, ledger.getReferenceCode());
+            if (ledger.getCreatedBy() == null) {
+                ps.setNull(9, Types.INTEGER);
+            } else {
+                ps.setInt(9, ledger.getCreatedBy());
+            }
+            LocalDateTime createdAt = ledger.getCreatedAt() == null
+                    ? LocalDateTime.now()
+                    : ledger.getCreatedAt();
+            ps.setTimestamp(10, Timestamp.valueOf(createdAt));
             ps.setString(11, ledger.getNote());
-            ps.setInt(12, ledger.getCreatedBy());
-            ps.setTimestamp(13, Timestamp.valueOf(
-                    ledger.getCreatedAt() != null ? ledger.getCreatedAt() : LocalDateTime.now()
-            ));
-
             ps.executeUpdate();
-
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                if (rs.next()) {
-                    return rs.getLong(1);
+            try (ResultSet keys = ps.getGeneratedKeys()) {
+                if (!keys.next()) {
+                    throw new SQLException("Không lấy được StockLedgerId vừa tạo");
                 }
+                return keys.getLong(1);
             }
         }
-        return null;
     }
 
-    /**
-     * Truy vấn danh sách biến động thẻ kho theo chi nhánh và bộ lọc, trả về PagedResponse.
-     */
     public PagedResponse findLedger(
             Integer branchId,
             Integer drugId,
@@ -89,120 +82,108 @@ public class StockLedgerRepository {
             int size,
             String sortOrder
     ) throws SQLException {
-
-        StringBuilder whereClause = new StringBuilder(" WHERE 1=1 ");
+        StringBuilder where = new StringBuilder(" WHERE 1=1 ");
         List<Object> params = new ArrayList<>();
         if (branchId != null) {
-            whereClause.append(" AND b.branch_id = ? ");
+            where.append(" AND b.BranchId = ? ");
             params.add(branchId);
         }
-
         if (drugId != null) {
-            whereClause.append(" AND b.drug_id = ? ");
+            where.append(" AND b.DrugId = ? ");
             params.add(drugId);
         }
         if (lotId != null) {
-            whereClause.append(" AND b.lot_id = ? ");
+            where.append(" AND b.LotId = ? ");
             params.add(lotId);
         }
         if (movementType != null && !movementType.isBlank()) {
-            whereClause.append(" AND b.loai_bien_dong = ? ");
-            params.add(movementType.trim().toUpperCase());
+            where.append(" AND b.TransactionType = ? ");
+            params.add(StockLedgerType.toDatabaseCode(movementType));
         }
         if (fromDate != null) {
-            whereClause.append(" AND b.ngay_tao >= ? ");
+            where.append(" AND b.CreatedAt >= ? ");
             params.add(Timestamp.valueOf(fromDate));
         }
         if (toDate != null) {
-            whereClause.append(" AND b.ngay_tao <= ? ");
+            where.append(" AND b.CreatedAt <= ? ");
             params.add(Timestamp.valueOf(toDate));
         }
 
-        // Chỉ chấp nhận ASC hoặc DESC để an toàn mệnh đề ORDER BY
-        String orderDirection = "ASC".equalsIgnoreCase(sortOrder) ? "ASC" : "DESC";
+        String direction = "ASC".equalsIgnoreCase(sortOrder) ? "ASC" : "DESC";
         int offset = (page - 1) * size;
-
-        String countSql = "SELECT COUNT(*) FROM BienDongKho b " + whereClause;
-
-        String dataSql = "SELECT b.id, b.branch_id, b.drug_id, b.lot_id, " +
-                "l.so_lo, l.han_dung, " +
-                "b.loai_bien_dong, b.so_luong_thay_doi, b.ton_sau_bien_dong, " +
-                "b.don_gia_von, b.loai_chung_tu, b.chung_tu_id, b.ma_chung_tu, " +
-                "b.ghi_chu, b.nguoi_thuc_hien, b.ngay_tao " +
-                "FROM BienDongKho b " +
-                "LEFT JOIN LoThuoc l ON b.lot_id = l.id " +
-                whereClause +
-                " ORDER BY b.ngay_tao " + orderDirection + ", b.id " + orderDirection +
+        String countSql = "SELECT COUNT(*) FROM inventory.StockLedger b " + where;
+        String dataSql = "SELECT b.StockLedgerId AS Id, b.BranchId, b.DrugId, b.LotId, " +
+                "l.LotNumber, l.ExpiryDate, b.TransactionType, b.QuantityChange, b.UnitCostBase, " +
+                "b.ReferenceType, b.ReferenceId, t.TransferCode AS ReferenceCode, b.Note, " +
+                "b.CreatedBy, b.CreatedAt " +
+                "FROM inventory.StockLedger b " +
+                "LEFT JOIN inventory.DrugLots l ON l.LotId = b.LotId " +
+                "LEFT JOIN inventory.StockTransfers t ON b.ReferenceType = 'TRANSFER' AND t.TransferId = b.ReferenceId " +
+                where +
+                " ORDER BY b.CreatedAt " + direction + ", b.StockLedgerId " + direction +
                 " OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
 
         try (Connection conn = db.getConnection()) {
-            long total = 0;
-            try (PreparedStatement countPs = conn.prepareStatement(countSql)) {
-                setParameters(countPs, params);
-                try (ResultSet rs = countPs.executeQuery()) {
-                    if (rs.next()) {
-                        total = rs.getLong(1);
-                    }
+            long total;
+            try (PreparedStatement ps = conn.prepareStatement(countSql)) {
+                setParameters(ps, params);
+                try (ResultSet rs = ps.executeQuery()) {
+                    rs.next();
+                    total = rs.getLong(1);
                 }
             }
 
             List<Object> items = new ArrayList<>();
-            try (PreparedStatement dataPs = conn.prepareStatement(dataSql)) {
-                setParameters(dataPs, params);
-                int idx = params.size() + 1;
-                dataPs.setInt(idx++, offset);
-                dataPs.setInt(idx, size);
-
-                try (ResultSet rs = dataPs.executeQuery()) {
+            try (PreparedStatement ps = conn.prepareStatement(dataSql)) {
+                setParameters(ps, params);
+                ps.setInt(params.size() + 1, offset);
+                ps.setInt(params.size() + 2, size);
+                try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        items.add(mapRowToDto(rs));
+                        items.add(mapRow(rs));
                     }
                 }
             }
-
             return new PagedResponse(items, page, size, total);
         }
     }
 
     private void setParameters(PreparedStatement ps, List<Object> params) throws SQLException {
         for (int i = 0; i < params.size(); i++) {
-            Object param = params.get(i);
-            if (param instanceof Integer) {
-                ps.setInt(i + 1, (Integer) param);
-            } else if (param instanceof String) {
-                ps.setString(i + 1, (String) param);
-            } else if (param instanceof Timestamp) {
-                ps.setTimestamp(i + 1, (Timestamp) param);
+            Object value = params.get(i);
+            int position = i + 1;
+            if (value instanceof Integer) {
+                ps.setInt(position, (Integer) value);
+            } else if (value instanceof Timestamp) {
+                ps.setTimestamp(position, (Timestamp) value);
+            } else if (value instanceof Long) {
+                ps.setLong(position, (Long) value);
+            } else if (value instanceof String) {
+                ps.setString(position, (String) value);
             }
         }
     }
 
-    private StockLedgerDto mapRowToDto(ResultSet rs) throws SQLException {
+    private StockLedgerDto mapRow(ResultSet rs) throws SQLException {
         StockLedgerDto dto = new StockLedgerDto();
-        dto.id = rs.getLong("id");
-        dto.branchId = rs.getObject("branch_id", Integer.class);
-        dto.drugId = rs.getObject("drug_id", Integer.class);
-        dto.lotId = rs.getObject("lot_id", Integer.class);
-        dto.lotNumber = rs.getString("so_lo");
-
-        Date hanDung = rs.getDate("han_dung");
-        dto.expiryDate = (hanDung != null) ? hanDung.toLocalDate() : null;
-
-        dto.movementType = rs.getString("loai_bien_dong");
-        dto.quantityChange = rs.getObject("so_luong_thay_doi", Integer.class);
-        dto.balanceAfter = rs.getObject("ton_sau_bien_dong", Integer.class);
-        dto.unitCost = rs.getBigDecimal("don_gia_von");
-        dto.referenceType = rs.getString("loai_chung_tu");
-
-        long refId = rs.getLong("chung_tu_id");
-        dto.referenceId = rs.wasNull() ? null : refId;
-
-        dto.referenceCode = rs.getString("ma_chung_tu");
-        dto.note = rs.getString("ghi_chu");
-        dto.createdBy = rs.getObject("nguoi_thuc_hien", Integer.class);
-
-        Timestamp ngayTao = rs.getTimestamp("ngay_tao");
-        dto.createdAt = (ngayTao != null) ? ngayTao.toLocalDateTime() : null;
+        dto.id = rs.getLong("Id");
+        dto.branchId = rs.getObject("BranchId", Integer.class);
+        dto.drugId = rs.getObject("DrugId", Integer.class);
+        dto.lotId = rs.getInt("LotId");
+        dto.lotNumber = rs.getString("LotNumber");
+        java.sql.Date expiryDate = rs.getDate("ExpiryDate");
+        dto.expiryDate = expiryDate == null ? null : expiryDate.toLocalDate();
+        dto.movementType = StockLedgerType.toApiCode(rs.getString("TransactionType"));
+        dto.quantityChange = rs.getBigDecimal("QuantityChange");
+        dto.balanceAfter = null;
+        dto.unitCost = rs.getBigDecimal("UnitCostBase");
+        dto.referenceType = rs.getString("ReferenceType");
+        dto.referenceId = rs.getLong("ReferenceId");
+        dto.referenceCode = rs.getString("ReferenceCode");
+        dto.note = rs.getString("Note");
+        dto.createdBy = rs.getObject("CreatedBy", Integer.class);
+        Timestamp createdAt = rs.getTimestamp("CreatedAt");
+        dto.createdAt = createdAt == null ? null : createdAt.toLocalDateTime();
         return dto;
     }
 }

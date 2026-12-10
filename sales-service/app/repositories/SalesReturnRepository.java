@@ -212,7 +212,8 @@ public class SalesReturnRepository {
                     statement.setLong(2, salesReturn.getInvoiceId());
                     statement.setLong(3, salesReturn.getCreatedBy());
                     statement.setTimestamp(4, Timestamp.valueOf(salesReturn.getReturnDate()));
-                    statement.setString(5, salesReturn.getNote() == null ? "Customer return" : salesReturn.getNote());
+                    statement.setString(5, salesReturn.getNote() == null || salesReturn.getNote().isBlank()
+                            ? "Customer return" : salesReturn.getNote());
                     statement.setString(6, salesReturn.getStatus().name());
                     statement.setString(7, salesReturn.getReturnReasonCode());
                     statement.setString(8, salesReturn.getNote());

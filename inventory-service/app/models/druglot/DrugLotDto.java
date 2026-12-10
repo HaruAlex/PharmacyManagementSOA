@@ -44,6 +44,9 @@ public class DrugLotDto {
     /** Trạng thái hạn sử dụng: CON_HAN (còn hạn), SAP_HET_HAN (sắp hết hạn), HET_HAN (hết hạn). */
     private String expiryStatus;
 
+    /** Lô có bị khóa khỏi các nghiệp vụ xuất kho hay không. */
+    private boolean blocked;
+
     /** @return ID lô thuốc. */
     public Long getLotId() { return lotId; }
 
@@ -115,4 +118,10 @@ public class DrugLotDto {
 
     /** @param expiryStatus trạng thái hạn sử dụng cần gán. */
     public void setExpiryStatus(String expiryStatus) { this.expiryStatus = expiryStatus; }
+
+    /** @return true nếu lô bị khóa khỏi nghiệp vụ xuất kho. */
+    public boolean isBlocked() { return blocked; }
+
+    /** @param blocked trạng thái khóa lô. */
+    public void setBlocked(boolean blocked) { this.blocked = blocked; }
 }

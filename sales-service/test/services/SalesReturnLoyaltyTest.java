@@ -1,11 +1,13 @@
 package services;
 
 import clients.InventoryClient;
+import clients.InventoryClientException;
 import models.Invoice;
 import models.SalesReturn;
 import models.SalesReturnDetail;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import play.libs.Json;
 import repositories.InvoiceRepository;
 import repositories.SalesReturnRepository;
 
@@ -34,20 +36,59 @@ class SalesReturnLoyaltyTest {
 
 	// BE-82: approval delegates to one transaction that changes return state and queues its refund reversal.
 	@Test
-	void paidInvoiceReturnQueuesLoyaltyReversalWhenApproved() {
+	void paidInvoiceReturnQueuesLoyaltyReversalWhenApproved() throws Exception {
 		SalesReturn draft = new SalesReturn("RET-1", 41L, 7L);
 		draft.setSalesReturnId(55L);
+		draft.setNote("Customer return");
 		when(repository.findById(55L, 2L)).thenReturn(Optional.of(draft));
+		Invoice invoice = new Invoice();
+		invoice.setInvoiceId(41L);
+		invoice.setBranchId(2L);
+		invoice.setStatus(Invoice.InvoiceStatus.COMPLETED);
+		invoice.setPaymentStatus(Invoice.PaymentStatus.PAID);
+		when(invoiceRepository.findById(41L, 2L)).thenReturn(Optional.of(invoice));
+		SalesReturnDetail detail = new SalesReturnDetail(55L, 501L,
+				new java.math.BigDecimal("1.00"), new java.math.BigDecimal("10.00"));
+		when(repository.findDetailsByReturnId(55L)).thenReturn(List.of(detail));
 		SalesReturn approvedReturn = new SalesReturn("RET-1", 41L, 7L);
 		approvedReturn.setSalesReturnId(55L);
 		approvedReturn.setStatus(SalesReturn.SalesReturnStatus.APPROVED);
 		when(repository.approveWithLoyaltyReversal(55L, 2L)).thenReturn(approvedReturn);
-		when(repository.findDetailsByReturnId(55L)).thenReturn(java.util.List.of());
+		when(inventoryClient.processSalesReturnInternal(
+				eq("RET-1"), eq(41L), eq(2L), eq(7L), eq("Customer return"),
+				anyList(), isNull())).thenReturn(Json.newObject());
 
 		SalesReturn approved = service.approveSalesReturn(55L, 2L);
 
 		assertEquals(SalesReturn.SalesReturnStatus.APPROVED, approved.getStatus());
+		verify(inventoryClient).processSalesReturnInternal(
+				eq("RET-1"), eq(41L), eq(2L), eq(7L), eq("Customer return"),
+				anyList(), isNull());
 		verify(repository).approveWithLoyaltyReversal(55L, 2L);
+	}
+
+	@Test
+	void inventoryFailureLeavesReturnUnapproved() throws Exception {
+		SalesReturn draft = new SalesReturn("RET-FAIL", 41L, 7L);
+		draft.setSalesReturnId(56L);
+		draft.setNote("Customer return");
+		when(repository.findById(56L, 2L)).thenReturn(Optional.of(draft));
+		Invoice invoice = new Invoice();
+		invoice.setInvoiceId(41L);
+		invoice.setBranchId(2L);
+		invoice.setStatus(Invoice.InvoiceStatus.COMPLETED);
+		invoice.setPaymentStatus(Invoice.PaymentStatus.PAID);
+		when(invoiceRepository.findById(41L, 2L)).thenReturn(Optional.of(invoice));
+		when(repository.findDetailsByReturnId(56L)).thenReturn(List.of(
+				new SalesReturnDetail(56L, 501L,
+						new java.math.BigDecimal("1.00"), new java.math.BigDecimal("10.00"))));
+		when(inventoryClient.processSalesReturnInternal(
+				eq("RET-FAIL"), eq(41L), eq(2L), eq(7L), eq("Customer return"),
+				anyList(), isNull())).thenThrow(new InventoryClientException(409, "conflict"));
+
+		assertThrows(IllegalStateException.class, () -> service.approveSalesReturn(56L, 2L));
+
+		verify(repository, never()).approveWithLoyaltyReversal(anyLong(), any());
 	}
 
 	@Test

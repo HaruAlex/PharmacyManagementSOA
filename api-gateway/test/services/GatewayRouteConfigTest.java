@@ -153,6 +153,22 @@ class GatewayRouteConfigTest {
     }
 
     @Test
+    void drugLotManagementRouteMapsToInventoryAndRestrictsBlockChanges() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        assertThat(routes.findRoute("/api/inventory/drug-lots/12/status"))
+                .hasValueSatisfying(route -> {
+                    assertThat(route.getServiceName()).isEqualTo("inventory-service");
+                    assertThat(route.getUpstreamPrefix()).isEqualTo("/api/drug-lots");
+                });
+        assertThat(routes.allowedRoles("/api/inventory/drug-lots", "GET"))
+                .contains(Set.of("AD", "WH"));
+        assertThat(routes.allowedRoles("/api/inventory/drug-lots/12/status", "PATCH"))
+                .contains(Set.of("AD", "WH"));
+    }
+
+    @Test
     void transferRequestApprovalAndReportRoutesHaveExpectedPolicies() {
         Config applicationConfig = ConfigFactory.load("application.conf");
         GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);

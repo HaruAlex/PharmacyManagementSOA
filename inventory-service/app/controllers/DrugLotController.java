@@ -3,6 +3,7 @@ package controllers;
 import java.util.Map;
 import java.util.Optional;
 import javax.inject.Inject;
+import com.fasterxml.jackson.databind.JsonNode;
 import models.druglot.DrugLotDto;
 import models.common.ErrorResponse;
 import models.common.PagedResponse;
@@ -36,13 +37,52 @@ public class DrugLotController extends Controller {
      */
     public Result getLots(
             Http.Request request, Long drugId, String status, int page, int size, String sort) {
+        return getLots(request, drugId, status, page, size, sort, null);
+    }
+
+    public Result getLots(
+            Http.Request request, Long drugId, String status, int page, int size, String sort, Boolean blocked) {
         try {
             BranchContext context = InventoryBranchSupport.context(request);
             context.requireRole("WH", "AD");
             Long branchId = InventoryBranchSupport.readScope(request);
             PagedResponse data =
-                    drugLotService.getLots(branchId, drugId, status, page, size, sort);
+                    drugLotService.getLots(branchId, drugId, status, page, size, sort, blocked);
             return InventoryBranchSupport.withRequestId(ok(Json.toJson(data)), request);
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
+        } catch (IllegalArgumentException ex) {
+            return InventoryBranchSupport.withRequestId(badRequest(
+                    Json.toJson(new ErrorResponse("INVALID_PARAMETER", ex.getMessage(), Map.of()))), request);
+        } catch (Exception ex) {
+            return InventoryBranchSupport.withRequestId(internalServerError(
+                    Json.toJson(new ErrorResponse("INTERNAL_ERROR", ex.getMessage(), Map.of()))), request);
+        }
+    }
+
+    public Result changeLotBlockedStatus(Http.Request request, Long id) {
+        try {
+            BranchContext context = InventoryBranchSupport.context(request);
+            context.requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.isObject() || !body.has("blocked")
+                    || !body.get("blocked").isBoolean()) {
+                return InventoryBranchSupport.withRequestId(badRequest(
+                        Json.toJson(new ErrorResponse(
+                                "INVALID_PARAMETER",
+                                "blocked phải là giá trị boolean",
+                                Map.of()))), request);
+            }
+            Optional<DrugLotDto> updated = drugLotService.updateBlockedStatus(
+                    id, branchId, body.get("blocked").booleanValue());
+            if (updated.isEmpty()) {
+                return InventoryBranchSupport.withRequestId(notFound(Json.toJson(new ErrorResponse(
+                        "LOT_NOT_FOUND",
+                        "Không tìm thấy lô thuốc tại chi nhánh hiện hành",
+                        Map.of("lotId", id, "branchId", branchId)))), request);
+            }
+            return InventoryBranchSupport.withRequestId(ok(Json.toJson(updated.get())), request);
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {

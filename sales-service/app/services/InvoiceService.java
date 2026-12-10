@@ -377,7 +377,8 @@ public class InvoiceService {
             Invoice invoice, List<InvoiceDetail> details, Http.RequestHeader originalRequest) throws Exception {
         models.Prescription prescription = null;
         if (invoice.getPrescriptionId() != null) {
-            prescription = prescriptionRepository.findById(invoice.getPrescriptionId())
+            prescription = prescriptionRepository.findById(
+                            invoice.getPrescriptionId(), invoice.getBranchId())
                     .orElseThrow(() -> new IllegalArgumentException("Đơn thuốc không tồn tại"));
         }
 

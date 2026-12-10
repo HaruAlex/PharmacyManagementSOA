@@ -40,6 +40,11 @@ public class DrugLotService {
      */
     public PagedResponse getLots(
             Long branchId, Long drugId, String status, int page, int size, String sort) {
+        return getLots(branchId, drugId, status, page, size, sort, null);
+    }
+
+    public PagedResponse getLots(
+            Long branchId, Long drugId, String status, int page, int size, String sort, Boolean blocked) {
         // Kiểm tra tham số phân trang hợp lệ.
         if (page < 0 || size <= 0) {
             throw new IllegalArgumentException("Tham số phân trang page hoặc size không hợp lệ");
@@ -50,7 +55,7 @@ public class DrugLotService {
                 (status != null && !status.isBlank()) ? status.trim().toUpperCase(Locale.ROOT) : null;
 
         // Lấy danh sách lô thuốc từ repository và lọc theo điều kiện.
-        List<StockLot> rawLots = inventoryRepository.findAllLots(null, branchId);
+        List<StockLot> rawLots = inventoryRepository.findDrugLotsForManagement(branchId, blocked);
         List<Object> filtered = new ArrayList<>();
         long index = 1L;
 
@@ -87,17 +92,21 @@ public class DrugLotService {
         }
 
         LocalDate today = LocalDate.now();
-        List<StockLot> rawLots = inventoryRepository.findAllLots(null, branchId);
+        return inventoryRepository.findDrugLotForManagement(branchId, lotId)
+                .map(lot -> toDto(lot, branchId, lotId, today));
+    }
 
-        for (int i = 0; i < rawLots.size(); i++) {
-            long currentId = rawLots.get(i).getLotId() == null
-                    ? i + 1L
-                    : rawLots.get(i).getLotId();
-            if (currentId == lotId) {
-                return Optional.of(toDto(rawLots.get(i), branchId, currentId, today));
-            }
+    public Optional<DrugLotDto> updateBlockedStatus(Long lotId, Long branchId, boolean blocked) {
+        if (lotId == null || lotId <= 0) {
+            throw new IllegalArgumentException("lotId phải là số nguyên dương");
         }
-        return Optional.empty();
+        if (branchId == null || branchId <= 0) {
+            throw new IllegalArgumentException("branchId phải là số nguyên dương");
+        }
+        if (!inventoryRepository.setDrugLotBlocked(branchId, lotId, blocked)) {
+            return Optional.empty();
+        }
+        return getLotDetail(lotId, branchId);
     }
 
     /**
@@ -187,9 +196,11 @@ public class DrugLotService {
 
         // Gán thông tin định danh lô, mã/tên thuốc và số lô.
         dto.setLotId(lot.getLotId() == null ? lotId : lot.getLotId());
+        dto.setDrugId(lot.getDrugId());
         dto.setDrugCode(lot.getMedicineId());
         dto.setDrugName(lot.getMedicineName());
         dto.setLotNumber(lot.getLotNumber());
+        dto.setManufactureDate(lot.getManufactureDate());
         dto.setExpiryDate(lot.getExpiryDate());
 
         // Gán chi nhánh hiện hành, số lượng tồn cơ sở và giá vốn mặc định.
@@ -199,7 +210,8 @@ public class DrugLotService {
                 ? lot.getBranchName()
                 : actualBranchId == null ? null : "Chi nhánh #" + actualBranchId);
         dto.setQuantityBase(lot.getQuantity());
-        dto.setCostBase(BigDecimal.ZERO);
+        dto.setCostBase(lot.getUnitCostBase() == null ? BigDecimal.ZERO : lot.getUnitCostBase());
+        dto.setBlocked(lot.isBlocked());
 
         // Tính và gán trạng thái hạn sử dụng hiện tại.
         dto.setExpiryStatus(resolveExpiryStatus(lot.getExpiryDate(), referenceDate));

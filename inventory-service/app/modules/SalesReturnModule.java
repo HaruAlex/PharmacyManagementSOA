@@ -1,7 +1,7 @@
 package modules;
 
 import com.google.inject.AbstractModule;
-import repositories.returns.InMemorySalesReturnRepository;
+import repositories.returns.JdbcSalesReturnRepository;
 import repositories.returns.SalesReturnRepository;
 
 /**
@@ -11,6 +11,6 @@ public class SalesReturnModule extends AbstractModule {
 
     @Override
     protected void configure() {
-        bind(SalesReturnRepository.class).to(InMemorySalesReturnRepository.class);
+        bind(SalesReturnRepository.class).to(JdbcSalesReturnRepository.class);
     }
 }

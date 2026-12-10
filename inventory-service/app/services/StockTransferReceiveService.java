@@ -40,6 +40,9 @@ public class StockTransferReceiveService {
             int userId,
             ReceiveTransferRequest request
     ) {
+        if (branchId <= 0 || userId <= 0) {
+            throw new IllegalArgumentException("Chi nhánh nhận hoặc người thực hiện không hợp lệ");
+        }
         validateRequest(transferId, request);
 
         return CompletableFuture.supplyAsync(() -> {
@@ -62,6 +65,9 @@ public class StockTransferReceiveService {
         if (request == null || request.items == null || request.items.isEmpty()) {
             throw new IllegalArgumentException("Danh sách dòng nhận hàng không được để trống");
         }
+        if (request.note != null && request.note.length() > 300) {
+            throw new IllegalArgumentException("Ghi chú nhận hàng không được vượt quá 300 ký tự");
+        }
 
         for (ReceiveTransferRequest.ItemDiscrepancy item : request.items) {
             if (item == null || item.drugId == null || item.drugId <= 0 || item.lotId == null || item.lotId <= 0) {
@@ -79,6 +85,9 @@ public class StockTransferReceiveService {
                 throw new IllegalArgumentException(
                         "Bắt buộc nhập lý do khi có hàng thiếu hoặc hỏng (drugId=" + item.drugId + ", lotId=" + item.lotId + ")"
                 );
+            }
+            if (item.reason != null && item.reason.length() > 300) {
+                throw new IllegalArgumentException("Lý do chênh lệch không được vượt quá 300 ký tự");
             }
         }
     }

@@ -10,6 +10,11 @@ public class StockTransferItem {
     private Integer lotId;          // Mã lô thuốc (LoThuoc)
     private String lotNumber;       // Số lô (hiển thị khi tra cứu)
     private Integer quantity;       // Số lượng chuyển theo đơn vị cơ sở (> 0)
+    private Integer receivedQuantity;
+    private Integer missingQuantity;
+    private Integer damagedQuantity;
+    private Long targetLotId;
+    private String discrepancyReason;
 
     public StockTransferItem() {}
 
@@ -30,4 +35,19 @@ public class StockTransferItem {
 
     public Integer getQuantity() { return quantity; }
     public void setQuantity(Integer quantity) { this.quantity = quantity; }
+
+    public Integer getReceivedQuantity() { return receivedQuantity; }
+    public void setReceivedQuantity(Integer receivedQuantity) { this.receivedQuantity = receivedQuantity; }
+
+    public Integer getMissingQuantity() { return missingQuantity; }
+    public void setMissingQuantity(Integer missingQuantity) { this.missingQuantity = missingQuantity; }
+
+    public Integer getDamagedQuantity() { return damagedQuantity; }
+    public void setDamagedQuantity(Integer damagedQuantity) { this.damagedQuantity = damagedQuantity; }
+
+    public Long getTargetLotId() { return targetLotId; }
+    public void setTargetLotId(Long targetLotId) { this.targetLotId = targetLotId; }
+
+    public String getDiscrepancyReason() { return discrepancyReason; }
+    public void setDiscrepancyReason(String discrepancyReason) { this.discrepancyReason = discrepancyReason; }
 }

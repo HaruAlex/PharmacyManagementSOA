@@ -22,6 +22,7 @@ public class Prescription {
     private Long prescriptionId;       // Primary Key
     private String prescriptionCode;   // Unique: mã đơn thuốc
     private Long customerId;           // FK -> catalog.Customers (nullable)
+    private Long branchId;             // FK -> catalog.Branches (nullable for legacy data)
     
     // Thông tin bác sĩ & cơ sở
     private String prescriberName;     // Họ tên bác sĩ
@@ -58,6 +59,9 @@ public class Prescription {
     
     public Long getCustomerId() { return customerId; }
     public void setCustomerId(Long customerId) { this.customerId = customerId; }
+
+    public Long getBranchId() { return branchId; }
+    public void setBranchId(Long branchId) { this.branchId = branchId; }
     
     public String getPrescriberName() { return prescriberName; }
     public void setPrescriberName(String prescriberName) { this.prescriberName = prescriberName; }

@@ -48,7 +48,7 @@ public class StockTransferControllerTest {
         createdDto.transferCode = "TF-20261126210000";
         createdDto.sourceBranchId = 2;
         createdDto.targetBranchId = 3;
-        createdDto.status = "COMPLETED";
+        createdDto.status = "IN_TRANSIT";
 
         when(mockService.createTransfer(eq(2), eq(3), anyString(), eq(5), anyList()))
                 .thenReturn(CompletableFuture.completedFuture(createdDto));

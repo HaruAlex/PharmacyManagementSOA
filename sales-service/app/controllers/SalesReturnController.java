@@ -180,7 +180,7 @@ public class SalesReturnController extends Controller {
             BranchContext context = SalesBranchSupport.context(request);
             context.requireRole("SP", "AD");
             SalesReturn approved = salesReturnService.approveSalesReturn(
-                    id, SalesBranchSupport.requireWriteBranch(request));
+                    id, SalesBranchSupport.requireWriteBranch(request), request);
             
             return ok(toJson(approved)).withHeader("Content-Type", "application/json");
             

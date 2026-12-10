@@ -1,6 +1,5 @@
 package repositories.fefo;
 
-import com.google.inject.ImplementedBy;
 import models.fefo.FefoOperationResult;
 
 import java.time.LocalDate;
@@ -8,10 +7,9 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Giao diện lưu trữ cho nghiệp vụ trừ tồn FEFO và hoàn tồn (BE-37).
- * Dùng @ImplementedBy để Guice tự động bind tới InMemoryFefoRepository.
+ * Giao diện lưu trữ cũ chỉ dùng bởi unit test FEFO.
+ * Luồng bán hàng thực tế dùng SalesStockRepository với SQL Server.
  */
-@ImplementedBy(InMemoryFefoRepository.class)
 public interface FefoRepository {
 
     /**

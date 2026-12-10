@@ -22,8 +22,9 @@ GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getS
 GET     /api/v1/inventory/branches/:branchId/stock   controllers.InventoryController.getBranchDrugStock(request: Request, branchId: Long, drugId: Long)
 
 # Đường dẫn quản lý lô thuốc (BE-29)
-GET     /api/drug-lots                      controllers.DrugLotController.getLots(request: Request, drugId: java.lang.Long ?= null, status: String ?= null, page: Int ?= 0, size: Int ?= 20, sort: String ?= null)
+GET     /api/drug-lots                      controllers.DrugLotController.getLots(request: Request, drugId: java.lang.Long ?= null, status: String ?= null, page: Int ?= 0, size: Int ?= 20, sort: String ?= null, blocked: java.lang.Boolean ?= null)
 GET     /api/drug-lots/:id                  controllers.DrugLotController.getLotDetail(request: Request, id: Long)
+PATCH   /api/drug-lots/:id/status           controllers.DrugLotController.changeLotBlockedStatus(request: Request, id: Long)
 
 # Stock Ledger (BE-30 / BE-68 / FR-KH-03)
 GET     /api/v1/inventory/ledger            controllers.StockLedgerController.getLedger(request: Request, drugId: Integer ?= null, lotId: Integer ?= null, type: String ?= null, from: String ?= null, to: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
@@ -86,4 +87,4 @@ POST    /api/v1/inventory/transfer-requests/:id/reject     controllers.StockTran
 
 # BE-75: API hoan ton cho Sales va ghi Stock Ledger
 POST    /api/v1/inventory/returns/sales       controllers.returns.SalesReturnController.returnFromSales(request: Request)
-GET     /api/v1/inventory/ledger/reference/:referenceId   controllers.returns.SalesReturnController.getLedgerByReference(referenceId: String)
+GET     /api/v1/inventory/ledger/reference/:referenceId   controllers.returns.SalesReturnController.getLedgerByReference(request: Request, referenceId: String)

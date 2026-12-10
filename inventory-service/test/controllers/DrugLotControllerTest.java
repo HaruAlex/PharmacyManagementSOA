@@ -2,12 +2,19 @@ package controllers;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
 import static play.mvc.Http.Status.BAD_REQUEST;
+import static play.mvc.Http.Status.FORBIDDEN;
 import static play.mvc.Http.Status.NOT_FOUND;
 import static play.mvc.Http.Status.OK;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import org.junit.Before;
 import org.junit.Test;
+import models.druglot.DrugLotDto;
+import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
 import play.test.Helpers;
@@ -126,6 +133,56 @@ public class DrugLotControllerTest {
         Result notFoundResult = controller.getLotDetail(notFoundRequest, 999L);
         assertEquals(NOT_FOUND, notFoundResult.status());
         assertEquals(true, Helpers.contentAsString(notFoundResult).contains("LOT_NOT_FOUND"));
+    }
+
+    @Test
+    public void changeLotBlockedStatus_shouldUpdateLotInSelectedBranch() {
+        DrugLotService service = mock(DrugLotService.class);
+        DrugLotDto updatedLot = new DrugLotDto();
+        updatedLot.setLotId(1L);
+        updatedLot.setBranchId(1L);
+        updatedLot.setBlocked(true);
+        when(service.updateBlockedStatus(1L, 1L, true)).thenReturn(java.util.Optional.of(updatedLot));
+        DrugLotController controller = new DrugLotController(service);
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("PATCH", "/api/drug-lots/1/status")
+                        .header("X-Branch-Id", "1")
+                        .bodyJson(Json.parse("{\"blocked\":true}")),
+                "WH", 5, List.of(1));
+
+        Result result = controller.changeLotBlockedStatus(request, 1L);
+
+        assertEquals(OK, result.status());
+        assertTrue(Helpers.contentAsString(result).contains("\"blocked\":true"));
+        verify(service).updateBlockedStatus(1L, 1L, true);
+    }
+
+    @Test
+    public void changeLotBlockedStatus_shouldRejectRequestWithoutBooleanField() {
+        DrugLotController controller = new DrugLotController(mock(DrugLotService.class));
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("PATCH", "/api/drug-lots/1/status")
+                        .header("X-Branch-Id", "1")
+                        .bodyJson(Json.parse("{\"status\":\"BLOCKED\"}")),
+                "WH", 5, List.of(1));
+
+        Result result = controller.changeLotBlockedStatus(request, 1L);
+
+        assertEquals(BAD_REQUEST, result.status());
+        assertTrue(Helpers.contentAsString(result).contains("INVALID_PARAMETER"));
+    }
+
+    @Test
+    public void changeLotBlockedStatus_shouldRequireWriteBranch() {
+        DrugLotController controller = new DrugLotController(mock(DrugLotService.class));
+        Http.Request request = authenticated(
+                Helpers.fakeRequest("PATCH", "/api/drug-lots/1/status")
+                        .bodyJson(Json.parse("{\"blocked\":true}")),
+                "WH", 5, List.of(1));
+
+        Result result = controller.changeLotBlockedStatus(request, 1L);
+
+        assertEquals(FORBIDDEN, result.status());
     }
 
     private Http.Request authenticated(

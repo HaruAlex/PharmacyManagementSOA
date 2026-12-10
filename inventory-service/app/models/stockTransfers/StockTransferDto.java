@@ -16,6 +16,7 @@ public class StockTransferDto {
     public String note;
     public Integer createdBy;
     public LocalDateTime createdAt;
+    public LocalDateTime receivedAt;
     public List<StockTransferItem> items = new ArrayList<>();
 
     public StockTransferDto() {}

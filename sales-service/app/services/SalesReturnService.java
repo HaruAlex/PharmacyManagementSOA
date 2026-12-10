@@ -7,6 +7,7 @@ import models.SalesReturn;
 import play.mvc.Http;
 import repositories.InvoiceRepository;
 import repositories.SalesReturnRepository;
+import security.SalesBranchSupport;
 
 import javax.inject.Inject;
 import java.math.BigDecimal;
@@ -93,9 +94,11 @@ public class SalesReturnService {
         if (salesReturn == null) {
             throw new IllegalArgumentException("SalesReturn cannot be null");
         }
-        if (salesReturn.getReturnCode() == null || salesReturn.getReturnCode().trim().isEmpty()) {
-            throw new IllegalArgumentException("ReturnCode cannot be empty");
+        if (salesReturn.getReturnCode() == null
+                || !salesReturn.getReturnCode().trim().matches("[A-Za-z0-9._-]{1,30}")) {
+            throw new IllegalArgumentException("ReturnCode must use only letters, digits, dot, dash or underscore");
         }
+        salesReturn.setReturnCode(salesReturn.getReturnCode().trim());
         if (salesReturn.getInvoiceId() == null || salesReturn.getInvoiceId() <= 0) {
             throw new IllegalArgumentException("InvoiceId must be > 0");
         }
@@ -104,6 +107,11 @@ public class SalesReturnService {
         }
         if (salesReturn.getDetails() == null || salesReturn.getDetails().isEmpty()) {
             throw new IllegalArgumentException("At least one return detail is required");
+        }
+        String note = salesReturn.getNote();
+        salesReturn.setNote(note == null || note.isBlank() ? "Customer return" : note.trim());
+        if (salesReturn.getNote().length() > 300) {
+            throw new IllegalArgumentException("Return note must not exceed 300 characters");
         }
 
         // Đối chiếu hóa đơn gốc tồn tại, đúng chi nhánh và đã COMPLETED
@@ -141,6 +149,12 @@ public class SalesReturnService {
 
     public SalesReturn approveSalesReturn(Long salesReturnId, Long branchScope)
             throws IllegalArgumentException, IllegalStateException {
+        return approveSalesReturn(salesReturnId, branchScope, null);
+    }
+
+    public SalesReturn approveSalesReturn(
+            Long salesReturnId, Long branchScope, Http.RequestHeader requestHeader)
+            throws IllegalArgumentException, IllegalStateException {
         if (salesReturnId == null || salesReturnId <= 0) {
             throw new IllegalArgumentException("SalesReturnId must be > 0");
         }
@@ -150,6 +164,31 @@ public class SalesReturnService {
 
         if (!salesReturn.canApprove()) {
             throw new IllegalStateException("SalesReturn cannot be approved with status: " + salesReturn.getStatus());
+        }
+
+        Invoice invoice = verifyCompletedInvoice(salesReturn.getInvoiceId(), branchScope);
+        if (invoice.getBranchId() == null || invoice.getBranchId() <= 0) {
+            throw new IllegalStateException("Invoice has no valid branch for Inventory return");
+        }
+        List<models.SalesReturnDetail> details =
+                salesReturnRepository.findDetailsByReturnId(salesReturnId);
+        if (details.isEmpty()) {
+            throw new IllegalStateException("SalesReturn has no saved details");
+        }
+        salesReturn.setDetails(details);
+        Long actorId = requestHeader == null
+                ? salesReturn.getCreatedBy() : SalesBranchSupport.actorId(requestHeader);
+        String note = salesReturn.getNote();
+        if (note == null || note.isBlank()) note = "Customer return";
+
+        try {
+            inventoryClient.processSalesReturnInternal(
+                    salesReturn.getReturnCode(), invoice.getInvoiceId(), invoice.getBranchId(),
+                    actorId, note, details,
+                    requestHeader == null ? null : SalesBranchSupport.requestId(requestHeader));
+        } catch (Exception e) {
+            throw new IllegalStateException(
+                    "Inventory could not process Sales return " + salesReturn.getReturnCode(), e);
         }
 
         SalesReturn approved = salesReturnRepository.approveWithLoyaltyReversal(salesReturnId, branchScope);
@@ -173,45 +212,7 @@ public class SalesReturnService {
             Long salesReturnId,
             Long branchScope,
             Http.RequestHeader requestHeader) {
-        if (salesReturnId == null || salesReturnId <= 0) {
-            throw new IllegalArgumentException("SalesReturnId must be > 0");
-        }
-
-        // Lấy phiếu trả và kiểm tra trạng thái hợp lệ để duyệt (DRAFT)
-        SalesReturn salesReturn = salesReturnRepository.findById(salesReturnId, branchScope)
-                .orElseThrow(() -> new IllegalArgumentException("SalesReturn not found with id: " + salesReturnId));
-
-        if (!salesReturn.canApprove()) {
-            throw new IllegalStateException("SalesReturn cannot be approved with status: " + salesReturn.getStatus());
-        }
-
-        // Đối chiếu hóa đơn gốc phải tồn tại, thuộc phạm vi chi nhánh và đã COMPLETED
-        Invoice invoice = verifyCompletedInvoice(salesReturn.getInvoiceId(), branchScope);
-
-        // Hoàn tồn kho sang inventory-service; bắt Exception để bọc thành lỗi nghiệp vụ rõ ràng
-        boolean restored;
-        try {
-            restored = inventoryClient.restoreStockByInvoiceId(
-                    invoice.getInvoiceId(),
-                    salesReturn.getCreatedBy(),
-                    requestHeader);
-        } catch (Exception e) {
-            throw new IllegalStateException(
-                    "Lỗi khi gọi hoàn tồn cho phiếu trả: " + salesReturn.getReturnCode(), e);
-        }
-
-        if (!restored) {
-            throw new IllegalStateException("Hoàn tồn thất bại cho phiếu trả: " + salesReturn.getReturnCode());
-        }
-
-        // Cập nhật trạng thái phiếu trả sau khi hoàn tồn thành công
-        salesReturn.setStatus(SalesReturn.SalesReturnStatus.APPROVED);
-        boolean updated = salesReturnRepository.update(salesReturn, branchScope);
-        if (!updated) {
-            throw new RuntimeException("Failed to approve SalesReturn after restock");
-        }
-
-        return salesReturn;
+        return approveSalesReturn(salesReturnId, branchScope, requestHeader);
     }
 
     /**

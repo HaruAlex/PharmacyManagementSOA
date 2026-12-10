@@ -5,7 +5,9 @@ import models.stockTransfers.ApproveStockTransferRequestResult;
 import models.stockTransfers.StockTransferRequestDto;
 import models.stockTransfers.StockTransferRequestEntity;
 import models.stockTransfers.StockTransferRequestItem;
+import models.stockTransfers.StockTransferItem;
 import play.db.Database;
+import services.StockLedgerService;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -22,10 +24,18 @@ import java.util.*;
 public class StockTransferRequestRepository {
 
     private final Database db;
+    private final StockTransferRepository transferRepository;
+    private final StockLedgerService ledgerService;
 
     @Inject
-    public StockTransferRequestRepository(Database db) {
+    public StockTransferRequestRepository(
+            Database db,
+            StockTransferRepository transferRepository,
+            StockLedgerService ledgerService
+    ) {
         this.db = db;
+        this.transferRepository = transferRepository;
+        this.ledgerService = ledgerService;
     }
 
     /**
@@ -369,42 +379,64 @@ public class StockTransferRequestRepository {
                         ? currentDto.note + " | " + approvalNote.trim()
                         : approvalNote.trim())
                         : currentDto.note;
-
-                String transferSql = "INSERT INTO inventory.StockTransfers " +
-                        "(TransferCode, FromBranchId, ToBranchId, CreatedBy, ApprovedBy, Status, Note) " +
-                        "VALUES (?, ?, ?, ?, ?, 'APPROVED', ?)";
-                long generatedTransferId;
-                try (PreparedStatement transferPs = conn.prepareStatement(
-                        transferSql, Statement.RETURN_GENERATED_KEYS)) {
-                    transferPs.setString(1, transferCode);
-                    transferPs.setInt(2, effectiveSourceBranchId);
-                    transferPs.setInt(3, currentDto.requestingBranchId);
-                    transferPs.setInt(4, userId);
-                    transferPs.setInt(5, userId);
-                    transferPs.setString(6, mergedNote);
-                    transferPs.executeUpdate();
-                    try (ResultSet keys = transferPs.getGeneratedKeys()) {
-                        if (!keys.next()) {
-                            throw new SQLException("Không thể lấy TransferId của phiếu chuyển vừa tạo");
-                        }
-                        generatedTransferId = keys.getLong(1);
-                    }
+                if (mergedNote != null && mergedNote.length() > 300) {
+                    throw new IllegalArgumentException("Ghi chú duyệt không được vượt quá 300 ký tự");
                 }
 
                 Map<Long, BigDecimal> allocatedByLot = new HashMap<>();
-                String detailSql = "INSERT INTO inventory.StockTransferDetails " +
-                        "(TransferId, FromLotId, QuantitySent) VALUES (?, ?, ?)";
-                try (PreparedStatement detailPs = conn.prepareStatement(detailSql)) {
-                    for (StockTransferRequestItem item : items) {
-                        for (LotAllocation allocation : allocateLots(
-                                conn, effectiveSourceBranchId, item, allocatedByLot)) {
-                            detailPs.setLong(1, generatedTransferId);
-                            detailPs.setLong(2, allocation.lotId);
-                            detailPs.setBigDecimal(3, allocation.quantity);
-                            detailPs.addBatch();
+                Map<Long, StockTransferItem> transferItemsByLot = new LinkedHashMap<>();
+                for (StockTransferRequestItem item : items) {
+                    for (LotAllocation allocation : allocateLots(
+                            conn, effectiveSourceBranchId, item, allocatedByLot)) {
+                        StockTransferItem transferItem = transferItemsByLot.get(allocation.lotId);
+                        if (transferItem == null) {
+                            transferItem = new StockTransferItem();
+                            transferItem.setDrugId(item.getDrugId());
+                            transferItem.setLotId(Math.toIntExact(allocation.lotId));
+                            transferItem.setQuantity(allocation.quantity.intValueExact());
+                            transferItemsByLot.put(allocation.lotId, transferItem);
+                        } else {
+                            transferItem.setQuantity(Math.addExact(
+                                    transferItem.getQuantity(), allocation.quantity.intValueExact()
+                            ));
                         }
                     }
-                    detailPs.executeBatch();
+                }
+                List<StockTransferItem> transferItems = new ArrayList<>(transferItemsByLot.values());
+                long generatedTransferId = transferRepository.createInTransitTransfer(
+                        conn,
+                        transferCode,
+                        effectiveSourceBranchId,
+                        currentDto.requestingBranchId,
+                        userId,
+                        userId,
+                        mergedNote,
+                        transferItems
+                );
+                for (StockTransferItem transferItem : transferItems) {
+                    BigDecimal quantity = BigDecimal.valueOf(transferItem.getQuantity());
+                    StockTransferRepository.LotStockChange sourceChange = transferRepository.debitSourceLot(
+                            conn,
+                            effectiveSourceBranchId,
+                            transferItem.getDrugId(),
+                            transferItem.getLotId(),
+                            transferItem.getQuantity()
+                    );
+                    ledgerService.recordMovement(
+                            conn,
+                            effectiveSourceBranchId,
+                            transferItem.getDrugId(),
+                            transferItem.getLotId(),
+                            "TRANSFER_OUT",
+                            quantity.negate(),
+                            sourceChange.balanceAfter,
+                            sourceChange.unitCost,
+                            "TRANSFER",
+                            generatedTransferId,
+                            transferCode,
+                            "Duyệt yêu cầu bổ sung chuyển đến chi nhánh #" + currentDto.requestingBranchId,
+                            userId
+                    );
                 }
 
                 String updateRequestSql = "UPDATE inventory.StockTransferRequests " +
@@ -468,7 +500,7 @@ public class StockTransferRequestRepository {
         String reservedSql = "SELECT COALESCE(SUM(d.QuantitySent), 0) " +
                 "FROM inventory.StockTransferDetails d " +
                 "JOIN inventory.StockTransfers t ON t.TransferId = d.TransferId " +
-                "WHERE d.FromLotId = l.LotId AND t.Status IN ('APPROVED', 'IN_TRANSIT')";
+                "WHERE d.FromLotId = l.LotId AND t.Status = 'APPROVED'";
         String requestedLotFilter = item.getLotId() == null ? "" : "AND l.LotId = ? ";
         String sql = "SELECT l.LotId, s.QuantityBase - (" + reservedSql + ") AS AvailableQuantity " +
                 "FROM inventory.DrugLots l " +

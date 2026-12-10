@@ -91,9 +91,8 @@ public class StockTransferReceiveController extends Controller {
             );
         }
 
-        int userId = parseUserId(request);
-
         try {
+            int userId = parseUserId(request);
             return receiveService.receiveWithDiscrepancy(branchId, id, userId, payload)
                     .thenApply(res -> ok(Json.toJson(res)))
                     .exceptionally(ex -> handleException(ex));
@@ -110,13 +109,18 @@ public class StockTransferReceiveController extends Controller {
 
     private int parseUserId(Http.Request request) {
         Optional<String> headerUser = request.header("X-User-Id");
-        if (headerUser.isPresent() && !headerUser.get().isBlank()) {
-            try {
-                return Integer.parseInt(headerUser.get().trim());
-            } catch (NumberFormatException ignored) {
-            }
+        if (headerUser.isEmpty() || headerUser.get().isBlank()) {
+            throw new IllegalArgumentException("Thiếu header X-User-Id của người thực hiện");
         }
-        return 1;
+        try {
+            int userId = Integer.parseInt(headerUser.get().trim());
+            if (userId <= 0) {
+                throw new IllegalArgumentException("Header X-User-Id phải là số nguyên dương");
+            }
+            return userId;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Header X-User-Id phải là số nguyên dương", e);
+        }
     }
 
     private Result handleException(Throwable ex) {

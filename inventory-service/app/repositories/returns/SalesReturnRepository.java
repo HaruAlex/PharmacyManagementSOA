@@ -1,7 +1,7 @@
 package repositories.returns;
 
 import java.util.List;
-import java.util.Optional;
+import models.returns.SalesReturnRequest;
 import models.returns.SalesReturnResponse;
 import models.returns.StockLedgerEntry;
 
@@ -10,15 +10,7 @@ import models.returns.StockLedgerEntry;
  */
 public interface SalesReturnRepository {
 
-    long getBatchQuantity(Integer branchId, Long drugId, String lotNumber);
-
-    long addBatchQuantity(Integer branchId, Long drugId, String lotNumber, long quantityToAdd);
-
-    void appendLedgerEntry(StockLedgerEntry entry);
+    SalesReturnResponse processSalesReturn(SalesReturnRequest request);
 
     List<StockLedgerEntry> findLedgerByReferenceId(String referenceId);
-
-    Optional<SalesReturnResponse> findByIdempotencyKey(String idempotencyKey);
-
-    void saveIdempotentResponse(String idempotencyKey, SalesReturnResponse response);
 }

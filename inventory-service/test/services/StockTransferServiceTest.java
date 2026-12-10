@@ -10,6 +10,7 @@ import play.libs.concurrent.HttpExecutionContext;
 import repositories.StockTransferRepository;
 
 import java.sql.Connection;
+import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -21,9 +22,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * Unit Test cho StockTransferService (BE-31 / Stock Transfers).
- * Kiểm thử quy tắc chuyển kho, trừ/cộng tồn lô, ghi thẻ kho 2 đầu CHUYEN_XUAT / CHUYEN_NHAN
- * và rollback giao dịch khi xảy ra lỗi.
+ * Kiểm thử tạo phiếu đang vận chuyển, trừ tồn nguồn, ghi thẻ kho và rollback.
  */
 public class StockTransferServiceTest {
 
@@ -52,8 +51,7 @@ public class StockTransferServiceTest {
     }
 
     /**
-     * Tạo phiếu chuyển kho hợp lệ: lưu phiếu, trừ tồn chi nhánh xuất, cộng tồn chi nhánh nhận,
-     * ghi 2 biến động thẻ kho (CHUYEN_XUAT và CHUYEN_NHAN) và commit transaction.
+     * Tạo phiếu chuyển kho hợp lệ: trừ tồn nguồn, ghi TRANSFER_OUT và commit.
      */
     @Test
     public void createTransfer_shouldTransferStockAndRecordLedger_whenValid() throws Exception {
@@ -62,9 +60,13 @@ public class StockTransferServiceTest {
         item.setLotId(10);
         item.setQuantity(25);
 
-        when(mockRepo.insertTransfer(eq(mockConn), any())).thenReturn(88L);
-        when(mockRepo.upsertLotStock(eq(mockConn), eq(2), eq(1), eq(10), eq(-25))).thenReturn(75);
-        when(mockRepo.upsertLotStock(eq(mockConn), eq(3), eq(1), eq(10), eq(25))).thenReturn(25);
+        when(mockRepo.createInTransitTransfer(
+                eq(mockConn), anyString(), eq(2), eq(3), eq(5), isNull(), eq("Chuyển hàng nhánh 3"), anyList()
+        )).thenReturn(88L);
+        when(mockRepo.debitSourceLot(eq(mockConn), eq(2), eq(1), eq(10L), eq(25)))
+                .thenReturn(new StockTransferRepository.LotStockChange(
+                        new BigDecimal("75.00"), new BigDecimal("600.00")
+                ));
 
         CompletionStage<StockTransferDto> stage = service.createTransfer(
                 2, 3, "Chuyển hàng nhánh 3", 5, List.of(item)
@@ -76,20 +78,15 @@ public class StockTransferServiceTest {
         assertEquals(Long.valueOf(88L), result.id);
         assertEquals(Integer.valueOf(2), result.sourceBranchId);
         assertEquals(Integer.valueOf(3), result.targetBranchId);
-        assertEquals("COMPLETED", result.status);
+        assertEquals("IN_TRANSIT", result.status);
         assertEquals(1, result.items.size());
 
-        // Kiểm tra commit giao dịch và ghi biến động thẻ kho cho cả 2 chi nhánh
+        // Kiểm tra commit và ghi biến động xuất kho cho chi nhánh nguồn.
         verify(mockConn, times(1)).commit();
         verify(mockLedgerService, times(1)).recordMovement(
-                eq(mockConn), eq(2), eq(1), eq(10), eq("CHUYEN_XUAT"),
-                eq(-25), eq(75), isNull(), eq("TRANSFER"), eq(88L),
-                anyString(), anyString(), eq(5)
-        );
-        verify(mockLedgerService, times(1)).recordMovement(
-                eq(mockConn), eq(3), eq(1), eq(10), eq("CHUYEN_NHAN"),
-                eq(25), eq(25), isNull(), eq("TRANSFER"), eq(88L),
-                anyString(), anyString(), eq(5)
+                eq(mockConn), eq(2), eq(1), eq(10), eq("TRANSFER_OUT"),
+                eq(BigDecimal.valueOf(-25)), eq(new BigDecimal("75.00")), eq(new BigDecimal("600.00")),
+                eq("TRANSFER"), eq(88L), anyString(), anyString(), eq(5)
         );
     }
 
@@ -103,8 +100,10 @@ public class StockTransferServiceTest {
         item.setLotId(10);
         item.setQuantity(500);
 
-        when(mockRepo.insertTransfer(eq(mockConn), any())).thenReturn(89L);
-        when(mockRepo.upsertLotStock(eq(mockConn), eq(2), eq(1), eq(10), eq(-500)))
+        when(mockRepo.createInTransitTransfer(
+                eq(mockConn), anyString(), eq(2), eq(3), eq(5), isNull(), eq("Chuyển vượt tồn"), anyList()
+        )).thenReturn(89L);
+        when(mockRepo.debitSourceLot(eq(mockConn), eq(2), eq(1), eq(10L), eq(500)))
                 .thenThrow(new IllegalStateException("Không đủ tồn kho"));
 
         CompletionStage<StockTransferDto> stage = service.createTransfer(

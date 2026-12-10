@@ -2,6 +2,7 @@ package services;
 
 import models.common.PagedResponse;
 import models.stockLedger.StockLedger;
+import models.stockLedger.StockLedgerType;
 import play.libs.concurrent.HttpExecutionContext;
 import repositories.StockLedgerRepository;
 
@@ -26,9 +27,7 @@ import java.util.concurrent.CompletionStage;
 public class StockLedgerService {
 
     // Danh sách loại biến động kho hợp lệ
-    public static final Set<String> VALID_MOVEMENT_TYPES = Set.of(
-            "NHAP", "BAN", "TRA_KH", "TRA_NCC", "HUY", "CHUYEN_XUAT", "CHUYEN_NHAN", "DIEU_CHINH"
-    );
+    public static final Set<String> VALID_MOVEMENT_TYPES = StockLedgerType.acceptedCodes();
 
     private final StockLedgerRepository ledgerRepository;
     private final HttpExecutionContext httpExecutionContext;
@@ -57,21 +56,55 @@ public class StockLedgerService {
             String note,
             int userId
     ) throws SQLException {
-        if (!VALID_MOVEMENT_TYPES.contains(movementType)) {
+        return recordMovement(
+                conn, branchId, drugId, lotId, movementType,
+                BigDecimal.valueOf(quantityChange), BigDecimal.valueOf(balanceAfter),
+                unitCost, referenceType, referenceId, referenceCode, note, userId
+        );
+    }
+
+    public Long recordMovement(
+            Connection conn,
+            int branchId,
+            int drugId,
+            int lotId,
+            String movementType,
+            BigDecimal quantityChange,
+            BigDecimal balanceAfter,
+            BigDecimal unitCost,
+            String referenceType,
+            Long referenceId,
+            String referenceCode,
+            String note,
+            int userId
+    ) throws SQLException {
+        if (!StockLedgerType.isValid(movementType)) {
             throw new IllegalArgumentException("Loại biến động kho không hợp lệ: " + movementType);
         }
-        if (quantityChange == 0) {
+        if (quantityChange == null || quantityChange.signum() == 0) {
             throw new IllegalArgumentException("Số lượng biến động kho phải khác 0");
         }
-        if (balanceAfter < 0) {
+        if (balanceAfter == null || balanceAfter.signum() < 0) {
             throw new IllegalArgumentException("Tồn sau biến động không được âm");
+        }
+        if (referenceType == null || referenceType.isBlank() || referenceId == null) {
+            throw new IllegalArgumentException("Chứng từ tham chiếu bắt buộc phải có loại và ID");
+        }
+        if (referenceType.length() > 25) {
+            throw new IllegalArgumentException("Loại chứng từ tham chiếu không được vượt quá 25 ký tự");
+        }
+        if (referenceCode != null && referenceCode.length() > 60) {
+            throw new IllegalArgumentException("Mã chứng từ tham chiếu không được vượt quá 60 ký tự");
+        }
+        if (note != null && note.length() > 300) {
+            throw new IllegalArgumentException("Ghi chú biến động kho không được vượt quá 300 ký tự");
         }
 
         StockLedger ledger = new StockLedger();
         ledger.setBranchId(branchId);
         ledger.setDrugId(drugId);
         ledger.setLotId(lotId);
-        ledger.setMovementType(movementType);
+        ledger.setMovementType(StockLedgerType.toDatabaseCode(movementType));
         ledger.setQuantityChange(quantityChange);
         ledger.setBalanceAfter(balanceAfter);
         ledger.setUnitCost(unitCost);
@@ -106,7 +139,7 @@ public class StockLedgerService {
             throw new IllegalArgumentException("Tham số 'from' không được lớn hơn 'to'");
         }
 
-        if (type != null && !type.isBlank() && !VALID_MOVEMENT_TYPES.contains(type.trim().toUpperCase())) {
+        if (type != null && !type.isBlank() && !StockLedgerType.isValid(type)) {
             throw new IllegalArgumentException("Loại biến động 'type' không hợp lệ");
         }
 

@@ -11,6 +11,7 @@ public class StockLot {
 
     private Long lotId;
     private Long branchId;
+    private Long drugId;
     private String branchName;
 
     // Mã lô thuốc (ví dụ: LOT-2026-01)
@@ -33,6 +34,9 @@ public class StockLot {
 
     // Ngày hết hạn của lô thuốc
     private LocalDate expiryDate;
+    private LocalDate manufactureDate;
+    private BigDecimal unitCostBase;
+    private boolean blocked;
 
     // Thời điểm cập nhật lô gần nhất (UTC)
     private Instant updatedAt;
@@ -124,6 +128,14 @@ public class StockLot {
         this.branchId = branchId;
     }
 
+    public Long getDrugId() {
+        return drugId;
+    }
+
+    public void setDrugId(Long drugId) {
+        this.drugId = drugId;
+    }
+
     public String getBranchName() {
         return branchName;
     }
@@ -186,6 +198,30 @@ public class StockLot {
 
     public void setExpiryDate(LocalDate expiryDate) {
         this.expiryDate = expiryDate;
+    }
+
+    public LocalDate getManufactureDate() {
+        return manufactureDate;
+    }
+
+    public void setManufactureDate(LocalDate manufactureDate) {
+        this.manufactureDate = manufactureDate;
+    }
+
+    public BigDecimal getUnitCostBase() {
+        return unitCostBase;
+    }
+
+    public void setUnitCostBase(BigDecimal unitCostBase) {
+        this.unitCostBase = unitCostBase;
+    }
+
+    public boolean isBlocked() {
+        return blocked;
+    }
+
+    public void setBlocked(boolean blocked) {
+        this.blocked = blocked;
     }
 
     public Instant getUpdatedAt() {

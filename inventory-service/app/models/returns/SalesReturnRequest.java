@@ -3,9 +3,7 @@ package models.returns;
 import java.util.List;
 
 /**
- * Payload yeu cau hoan ton cho Sales (BE-75).
- * - returnCode / referenceId: ma phieu hoan tra hoac ma tham chieu don hang Sales
- * - idempotencyKey: khoa chong xu ly trung lap khi retry
+ * Payload nội bộ để Inventory hoàn tồn theo phiếu trả đã được tạo trong Sales.
  */
 public class SalesReturnRequest {
     private String returnCode;

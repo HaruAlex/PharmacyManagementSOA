@@ -8,6 +8,7 @@ import static org.junit.Assert.assertTrue;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import models.druglot.DrugLotDto;
@@ -208,5 +209,102 @@ public class DrugLotServiceTest {
         Optional<DrugLotDto> found = drugLotService.getLotDetail(1L, null);
 
         assertTrue(found.isPresent());
+    }
+
+    @Test
+    public void getLots_shouldFilterBlockedLotsAndMapCanonicalFields() {
+        MutableInventoryRepository repository = new MutableInventoryRepository();
+        DrugLotService service = new DrugLotService(repository);
+
+        PagedResponse response = service.getLots(2L, null, null, 0, 10, null, true);
+
+        assertEquals(1L, response.getTotal());
+        DrugLotDto lot = (DrugLotDto) response.getItems().get(0);
+        assertEquals(Long.valueOf(22L), lot.getLotId());
+        assertEquals(Long.valueOf(2L), lot.getDrugId());
+        assertEquals(LocalDate.of(2026, 1, 1), lot.getManufactureDate());
+        assertEquals(new BigDecimal("12.50"), lot.getCostBase());
+        assertTrue(lot.isBlocked());
+    }
+
+    @Test
+    public void updateBlockedStatus_shouldUseBranchScopedRepositoryAndReturnUpdatedLot() {
+        MutableInventoryRepository repository = new MutableInventoryRepository();
+        DrugLotService service = new DrugLotService(repository);
+
+        Optional<DrugLotDto> updated = service.updateBlockedStatus(22L, 2L, true);
+
+        assertTrue(updated.isPresent());
+        assertTrue(updated.get().isBlocked());
+        assertEquals(Long.valueOf(2L), repository.lastUpdatedBranchId);
+    }
+
+    @Test
+    public void updateBlockedStatus_shouldReturnEmptyWhenLotIsNotInBranch() {
+        MutableInventoryRepository repository = new MutableInventoryRepository();
+        DrugLotService service = new DrugLotService(repository);
+
+        Optional<DrugLotDto> updated = service.updateBlockedStatus(22L, 3L, true);
+
+        assertFalse(updated.isPresent());
+        assertEquals(null, repository.lastUpdatedBranchId);
+    }
+
+    private static final class MutableInventoryRepository extends InventoryRepository {
+        private final List<StockLot> lots = new ArrayList<>();
+        private Long lastUpdatedBranchId;
+
+        private MutableInventoryRepository() {
+            StockLot active = stockLot(21L, 2L, false);
+            StockLot blocked = stockLot(22L, 2L, true);
+            lots.add(active);
+            lots.add(blocked);
+        }
+
+        @Override
+        public List<StockLot> findDrugLotsForManagement(Long branchId, Boolean blocked) {
+            return lots.stream()
+                    .filter(lot -> branchId == null || branchId.equals(lot.getBranchId()))
+                    .filter(lot -> blocked == null || blocked == lot.isBlocked())
+                    .toList();
+        }
+
+        @Override
+        public Optional<StockLot> findDrugLotForManagement(Long branchId, Long lotId) {
+            return lots.stream()
+                    .filter(lot -> lotId.equals(lot.getLotId()))
+                    .filter(lot -> branchId == null || branchId.equals(lot.getBranchId()))
+                    .findFirst();
+        }
+
+        @Override
+        public boolean setDrugLotBlocked(Long branchId, Long lotId, boolean blocked) {
+            Optional<StockLot> lot = findDrugLotForManagement(branchId, lotId);
+            if (lot.isEmpty()) {
+                return false;
+            }
+            lastUpdatedBranchId = branchId;
+            lot.get().setBlocked(blocked);
+            return true;
+        }
+
+        private static StockLot stockLot(Long id, Long branchId, boolean blocked) {
+            StockLot lot = new StockLot(
+                    id,
+                    branchId,
+                    "LOT-" + id,
+                    "MED-02",
+                    "Test medicine",
+                    "Vi",
+                    BigDecimal.TEN,
+                    BigDecimal.ZERO,
+                    LocalDate.of(2027, 1, 1),
+                    Instant.parse("2026-12-09T08:00:00Z"));
+            lot.setDrugId(2L);
+            lot.setManufactureDate(LocalDate.of(2026, 1, 1));
+            lot.setUnitCostBase(new BigDecimal("12.50"));
+            lot.setBlocked(blocked);
+            return lot;
+        }
     }
 }

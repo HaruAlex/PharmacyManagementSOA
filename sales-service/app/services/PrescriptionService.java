@@ -32,20 +32,28 @@ public class PrescriptionService {
      * UC-BH-03.1: Lấy đơn thuốc theo ID
      */
     public Optional<Prescription> getPrescriptionById(Long prescriptionId) {
+        return getPrescriptionById(prescriptionId, null);
+    }
+
+    public Optional<Prescription> getPrescriptionById(Long prescriptionId, Long branchScope) {
         if (prescriptionId == null || prescriptionId <= 0) {
             return Optional.empty();
         }
-        return prescriptionRepository.findById(prescriptionId);
+        return prescriptionRepository.findById(prescriptionId, branchScope);
     }
     
     /**
      * UC-BH-03.2: Lấy đơn thuốc theo mã đơn
      */
     public Optional<Prescription> getPrescriptionByCode(String prescriptionCode) {
+        return getPrescriptionByCode(prescriptionCode, null);
+    }
+
+    public Optional<Prescription> getPrescriptionByCode(String prescriptionCode, Long branchScope) {
         if (prescriptionCode == null || prescriptionCode.trim().isEmpty()) {
             return Optional.empty();
         }
-        return prescriptionRepository.findByCode(prescriptionCode);
+        return prescriptionRepository.findByCode(prescriptionCode, branchScope);
     }
     
     /**
@@ -74,6 +82,10 @@ public class PrescriptionService {
         if (prescription.getCreatedBy() == null || prescription.getCreatedBy() <= 0) {
             throw new IllegalArgumentException("CreatedBy must be > 0");
         }
+        if (prescription.getBranchId() == null || prescription.getBranchId() <= 0
+                || prescription.getBranchId() > Integer.MAX_VALUE) {
+            throw new IllegalArgumentException("BranchId must be a positive 32-bit integer");
+        }
         
         // Kiểm tra PrescriptionCode có trùng không
         Optional<Prescription> existing = prescriptionRepository.findByCode(prescription.getPrescriptionCode());
@@ -100,12 +112,17 @@ public class PrescriptionService {
      * UC-BH-03.4: Cập nhật ghi chú đơn thuốc
      */
     public Prescription updatePrescriptionNotes(Long prescriptionId, String notes) throws IllegalArgumentException {
+        return updatePrescriptionNotes(prescriptionId, notes, null);
+    }
+
+    public Prescription updatePrescriptionNotes(Long prescriptionId, String notes, Long branchScope)
+            throws IllegalArgumentException {
         if (prescriptionId == null || prescriptionId <= 0) {
             throw new IllegalArgumentException("PrescriptionId must be > 0");
         }
         
         // Lấy đơn thuốc
-        Optional<Prescription> optional = prescriptionRepository.findById(prescriptionId);
+        Optional<Prescription> optional = prescriptionRepository.findById(prescriptionId, branchScope);
         if (!optional.isPresent()) {
             throw new IllegalArgumentException("Prescription not found with id: " + prescriptionId);
         }
@@ -114,7 +131,7 @@ public class PrescriptionService {
         prescription.setNotes(notes);
         
         // Cập nhật vào database
-        boolean updated = prescriptionRepository.update(prescription);
+        boolean updated = prescriptionRepository.update(prescription, branchScope);
         if (!updated) {
             throw new RuntimeException("Failed to update Prescription");
         }
@@ -126,30 +143,42 @@ public class PrescriptionService {
      * UC-BH-03.5: Lấy tất cả đơn thuốc của một khách hàng
      */
     public List<Prescription> getPrescriptionsByCustomerId(Long customerId) {
+        return getPrescriptionsByCustomerId(customerId, null);
+    }
+
+    public List<Prescription> getPrescriptionsByCustomerId(Long customerId, Long branchScope) {
         if (customerId == null || customerId <= 0) {
             return Collections.emptyList();
         }
-        return prescriptionRepository.findByCustomerId(customerId);
+        return prescriptionRepository.findByCustomerId(customerId, branchScope);
     }
     
     /**
      * UC-BH-03.6: Lấy đơn thuốc theo ngày
      */
     public List<Prescription> getPrescriptionsByDate(LocalDate date) {
+        return getPrescriptionsByDate(date, null);
+    }
+
+    public List<Prescription> getPrescriptionsByDate(LocalDate date, Long branchScope) {
         if (date == null) {
             return Collections.emptyList();
         }
-        return prescriptionRepository.findByPrescriptionDate(date);
+        return prescriptionRepository.findByPrescriptionDate(date, branchScope);
     }
     
     /**
      * UC-BH-03.7: Lấy đơn thuốc theo người lập
      */
     public List<Prescription> getPrescriptionsByCreatedBy(Long userId) {
+        return getPrescriptionsByCreatedBy(userId, null);
+    }
+
+    public List<Prescription> getPrescriptionsByCreatedBy(Long userId, Long branchScope) {
         if (userId == null || userId <= 0) {
             return Collections.emptyList();
         }
-        return prescriptionRepository.findByCreatedBy(userId);
+        return prescriptionRepository.findByCreatedBy(userId, branchScope);
     }
     
     /**
@@ -158,27 +187,36 @@ public class PrescriptionService {
      * Note: Chỉ xóa được đơn chưa có hóa đơn liên kết
      */
     public boolean deletePrescription(Long prescriptionId) throws IllegalArgumentException {
+        return deletePrescription(prescriptionId, null);
+    }
+
+    public boolean deletePrescription(Long prescriptionId, Long branchScope) throws IllegalArgumentException {
         if (prescriptionId == null || prescriptionId <= 0) {
             throw new IllegalArgumentException("PrescriptionId must be > 0");
         }
         
         // Lấy đơn thuốc
-        Optional<Prescription> optional = prescriptionRepository.findById(prescriptionId);
+        Optional<Prescription> optional = prescriptionRepository.findById(prescriptionId, branchScope);
         if (!optional.isPresent()) {
             throw new IllegalArgumentException("Prescription not found with id: " + prescriptionId);
         }
         
-        return prescriptionRepository.delete(prescriptionId);
+        return prescriptionRepository.delete(prescriptionId, branchScope);
     }
     
     /**
      * UC-BH-03.9: Lấy số lượng đơn thuốc của một khách hàng
      */
     public int getPrescriptionCountByCustomerId(Long customerId) throws IllegalArgumentException {
+        return getPrescriptionCountByCustomerId(customerId, null);
+    }
+
+    public int getPrescriptionCountByCustomerId(Long customerId, Long branchScope)
+            throws IllegalArgumentException {
         if (customerId == null || customerId <= 0) {
             throw new IllegalArgumentException("CustomerId must be > 0");
         }
-        return prescriptionRepository.getCountByCustomerId(customerId);
+        return prescriptionRepository.getCountByCustomerId(customerId, branchScope);
     }
     
     /**

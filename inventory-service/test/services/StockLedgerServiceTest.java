@@ -18,6 +18,7 @@ import java.util.concurrent.Executor;
 import static org.junit.Assert.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import org.mockito.ArgumentCaptor;
 
 /**
  * Unit Test cho StockLedgerService (BE-30 / FR-KH-03).
@@ -54,8 +55,8 @@ public class StockLedgerServiceTest {
         item.lotId = 5;
         item.lotNumber = "LOT-2026-01";
         item.movementType = "BAN";
-        item.quantityChange = -10;
-        item.balanceAfter = 90;
+        item.quantityChange = BigDecimal.valueOf(-10);
+        item.balanceAfter = BigDecimal.valueOf(90);
         item.unitCost = new BigDecimal("600.00");
         item.referenceType = "INVOICE";
         item.referenceId = 1001L;
@@ -153,7 +154,9 @@ public class StockLedgerServiceTest {
         );
 
         assertEquals(Long.valueOf(555L), generatedId);
-        verify(mockRepository, times(1)).insert(eq(mockConn), any(StockLedger.class));
+        ArgumentCaptor<StockLedger> ledgerCaptor = ArgumentCaptor.forClass(StockLedger.class);
+        verify(mockRepository, times(1)).insert(eq(mockConn), ledgerCaptor.capture());
+        assertEquals("PURCHASE_IN", ledgerCaptor.getValue().getMovementType());
     }
 
     /**

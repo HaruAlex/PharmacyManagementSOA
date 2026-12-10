@@ -9,24 +9,24 @@ import repositories.StockTransferRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.math.BigDecimal;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
-import java.time.format.DateTimeFormatter;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 
 /**
  * Tầng Service xử lý nghiệp vụ chuyển kho giữa các chi nhánh (BE-31 / Stock Transfers),
- * đảm bảo trừ/cộng tồn kho theo lô và ghi biến động thẻ kho CHUYEN_XUAT / CHUYEN_NHAN
- * trong cùng một giao dịch (transaction).
+ * ghi nhận xuất kho theo lô; tồn tại chi nhánh nhận chỉ tăng khi xác nhận nhận hàng.
  */
 @Singleton
 public class StockTransferService {
-
-    private static final DateTimeFormatter CODE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
     private final StockTransferRepository transferRepository;
     private final StockLedgerService ledgerService;
@@ -44,7 +44,7 @@ public class StockTransferService {
     }
 
     /**
-     * Tạo phiếu chuyển kho từ chi nhánh nguồn sang chi nhánh đích và ghi nhận thẻ kho 2 đầu.
+     * Tạo phiếu đang vận chuyển, trừ tồn nguồn và ghi thẻ kho trong cùng transaction.
      */
     public CompletionStage<StockTransferDto> createTransfer(
             int sourceBranchId,
@@ -54,16 +54,26 @@ public class StockTransferService {
             List<StockTransferItem> items
     ) {
         // Kiểm tra ràng buộc nghiệp vụ trước khi mở transaction
-        if (targetBranchId <= 0) {
-            throw new IllegalArgumentException("Chi nhánh nhận (targetBranchId) không hợp lệ");
+        if (sourceBranchId <= 0 || targetBranchId <= 0) {
+            throw new IllegalArgumentException("Chi nhánh xuất/nhận không hợp lệ");
         }
         if (sourceBranchId == targetBranchId) {
             throw new IllegalArgumentException("Chi nhánh xuất và chi nhánh nhận phải khác nhau");
         }
+        if (userId <= 0) {
+            throw new IllegalArgumentException("Người thực hiện không hợp lệ");
+        }
         if (items == null || items.isEmpty()) {
             throw new IllegalArgumentException("Phiếu chuyển kho phải có ít nhất 1 dòng thuốc");
         }
+        if (note != null && note.length() > 300) {
+            throw new IllegalArgumentException("Ghi chú không được vượt quá 300 ký tự");
+        }
+        Set<Integer> lotIds = new HashSet<>();
         for (StockTransferItem item : items) {
+            if (item == null) {
+                throw new IllegalArgumentException("Dòng chuyển kho không được để trống");
+            }
             if (item.getDrugId() == null || item.getDrugId() <= 0) {
                 throw new IllegalArgumentException("Mã thuốc (drugId) không hợp lệ");
             }
@@ -72,6 +82,9 @@ public class StockTransferService {
             }
             if (item.getQuantity() == null || item.getQuantity() <= 0) {
                 throw new IllegalArgumentException("Số lượng chuyển phải lớn hơn 0");
+            }
+            if (!lotIds.add(item.getLotId())) {
+                throw new IllegalArgumentException("Không được lặp lại lô thuốc trong cùng phiếu chuyển");
             }
         }
 
@@ -82,63 +95,29 @@ public class StockTransferService {
 
                 try {
                     LocalDateTime now = LocalDateTime.now();
-                    String transferCode = "TF-" + now.format(CODE_FORMATTER);
+                    String transferCode = "TF-" + UUID.randomUUID().toString().replace("-", "").substring(0, 27);
+                    long transferId = transferRepository.createInTransitTransfer(
+                            conn, transferCode, sourceBranchId, targetBranchId, userId, null, note, items
+                    );
 
-                    StockTransfer transfer = new StockTransfer();
-                    transfer.setTransferCode(transferCode);
-                    transfer.setSourceBranchId(sourceBranchId);
-                    transfer.setTargetBranchId(targetBranchId);
-                    transfer.setStatus("COMPLETED");
-                    transfer.setNote(note);
-                    transfer.setCreatedBy(userId);
-                    transfer.setCreatedAt(now);
-                    transfer.setItems(items);
-
-                    // 1. Lưu phiếu chuyển kho và danh sách dòng chi tiết
-                    Long transferId = transferRepository.insertTransfer(conn, transfer);
-
-                    // 2. Xử lý từng lô thuốc: trừ tồn chi nhánh xuất, cộng tồn chi nhánh nhận, ghi thẻ kho
                     for (StockTransferItem item : items) {
                         int qty = item.getQuantity();
-
-                        int sourceBalanceAfter = transferRepository.upsertLotStock(
-                                conn, sourceBranchId, item.getDrugId(), item.getLotId(), -qty
+                        StockTransferRepository.LotStockChange sourceChange = transferRepository.debitSourceLot(
+                                conn, sourceBranchId, item.getDrugId(), item.getLotId(), qty
                         );
-                        int targetBalanceAfter = transferRepository.upsertLotStock(
-                                conn, targetBranchId, item.getDrugId(), item.getLotId(), qty
-                        );
-
-                        // Ghi biến động xuất chuyển cho chi nhánh nguồn (số lượng âm)
                         ledgerService.recordMovement(
                                 conn,
                                 sourceBranchId,
                                 item.getDrugId(),
                                 item.getLotId(),
-                                "CHUYEN_XUAT",
-                                -qty,
-                                sourceBalanceAfter,
-                                null,
+                                "TRANSFER_OUT",
+                                BigDecimal.valueOf(-qty),
+                                sourceChange.balanceAfter,
+                                sourceChange.unitCost,
                                 "TRANSFER",
                                 transferId,
                                 transferCode,
-                                note != null ? note : "Chuyển kho sang chi nhánh #" + targetBranchId,
-                                userId
-                        );
-
-                        // Ghi biến động nhận chuyển cho chi nhánh đích (số lượng dương)
-                        ledgerService.recordMovement(
-                                conn,
-                                targetBranchId,
-                                item.getDrugId(),
-                                item.getLotId(),
-                                "CHUYEN_NHAN",
-                                qty,
-                                targetBalanceAfter,
-                                null,
-                                "TRANSFER",
-                                transferId,
-                                transferCode,
-                                note != null ? note : "Nhận chuyển kho từ chi nhánh #" + sourceBranchId,
+                                note != null ? note : "Chuyển kho đến chi nhánh #" + targetBranchId,
                                 userId
                         );
                     }
@@ -151,21 +130,24 @@ public class StockTransferService {
                     dto.transferCode = transferCode;
                     dto.sourceBranchId = sourceBranchId;
                     dto.targetBranchId = targetBranchId;
-                    dto.status = transfer.getStatus();
+                    dto.status = "IN_TRANSIT";
                     dto.note = note;
                     dto.createdBy = userId;
                     dto.createdAt = now;
                     dto.items = items;
                     return dto;
                 } catch (Exception ex) {
-                    // Rollback toàn bộ nếu có bất kỳ lỗi tồn kho hoặc ghi thẻ kho nào
                     try {
                         conn.rollback();
                         conn.setAutoCommit(prevAutoCommit);
-                    } catch (SQLException ignored) {
+                    } catch (SQLException rollbackException) {
+                        ex.addSuppressed(rollbackException);
                     }
-                    if (ex instanceof IllegalStateException) {
-                        throw new IllegalArgumentException(ex.getMessage(), ex);
+                    if (ex instanceof RuntimeException) {
+                        throw (RuntimeException) ex;
+                    }
+                    if (ex instanceof SQLException) {
+                        throw new RuntimeException("Lỗi SQL khi tạo phiếu chuyển kho", ex);
                     }
                     throw new RuntimeException("Lỗi khi xử lý giao dịch chuyển kho", ex);
                 }
