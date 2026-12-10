@@ -136,6 +136,7 @@ INSERT INTO @ExpectedColumns (SchemaName, TableName, ColumnName, ExpectedType, I
     ('catalog', 'Drugs', 'ControlledDrug', 'bit', 0, 0),
     ('catalog', 'Drugs', 'RegistrationNumber', 'varchar(60)', 1, 0),
     ('catalog', 'Drugs', 'Description', 'nvarchar(500)', 1, 0),
+    ('catalog', 'Drugs', 'ImageUrl', 'nvarchar(2048)', 1, 0),
     ('catalog', 'Drugs', 'IsActive', 'bit', 0, 0),
     ('catalog', 'Drugs', 'CreatedAt', 'datetime2(0)', 0, 0),
     ('catalog', 'Drugs', 'Concentration', 'nvarchar(100)', 1, 0),
