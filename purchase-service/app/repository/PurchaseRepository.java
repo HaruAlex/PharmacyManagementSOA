@@ -1,5 +1,7 @@
 package repository;
 
+import clients.InventoryClient;
+import models.internal.*;
 import play.db.Database;
 
 import javax.inject.Inject;
@@ -8,16 +10,20 @@ import java.math.BigDecimal;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 @Singleton
 public class PurchaseRepository {
     private final Database database;
+    private final InventoryClient inventoryClient;
 
     @Inject
-    public PurchaseRepository(Database database) {
+    public PurchaseRepository(Database database, InventoryClient inventoryClient) {
         this.database = database;
+        this.inventoryClient = inventoryClient;
     }
 
     public boolean supplierExists(int supplierId) throws SQLException {
@@ -528,6 +534,13 @@ public class PurchaseRepository {
         }
     }
 
+    /**
+     * Approve receipt và gọi Inventory Service qua REST API (không còn truy cập inventory schema trực tiếp).
+     * 
+     * FIX: SOA Architecture Violation - Cross-service Database Access
+     * Before: Purchase Service ghi trực tiếp vào inventory.DrugLots, inventory.StockByLot, inventory.StockLedger
+     * After: Gọi Inventory Service qua REST API /internal/v1/inventory/receipts
+     */
     private void approveInventoryAndReceipt(Connection c, long receiptId, Integer approvedBy) throws SQLException {
         int branchId;
         int createdBy;
@@ -541,6 +554,9 @@ public class PurchaseRepository {
             }
         }
         int actor = approvedBy != null ? approvedBy : createdBy;
+        
+        // Collect receipt items
+        List<PurchaseReceiptItem> items = new ArrayList<>();
         try (PreparedStatement ps = c.prepareStatement(
                 "SELECT PurchaseReceiptDetailId,DrugId,LotNumber,ExpiryDate,ManufactureDate,QuantityBase,UnitCostBase " +
                 "FROM purchase.PurchaseReceiptDetails WHERE PurchaseReceiptId=?")) {
@@ -554,81 +570,40 @@ public class PurchaseRepository {
                     Date manufacture = rs.getDate("ManufactureDate");
                     BigDecimal quantity = rs.getBigDecimal("QuantityBase");
                     BigDecimal cost = rs.getBigDecimal("UnitCostBase");
-                    long lotId = ensureLot(c, branchId, drugId, detailId, lotNumber, manufacture, expiry, cost);
-                    try (PreparedStatement stock = c.prepareStatement(
-                            "UPDATE inventory.StockByLot SET QuantityBase=QuantityBase+?,UpdatedAt=SYSDATETIME() WHERE LotId=?")) {
-                        stock.setBigDecimal(1, quantity);
-                        stock.setLong(2, lotId);
-                        if (stock.executeUpdate() == 0) {
-                            try (PreparedStatement insert = c.prepareStatement(
-                                    "INSERT INTO inventory.StockByLot(LotId,QuantityBase) VALUES(?,?)")) {
-                                insert.setLong(1, lotId);
-                                insert.setBigDecimal(2, quantity);
-                                insert.executeUpdate();
-                            }
-                        }
-                    }
-                    try (PreparedStatement ledger = c.prepareStatement(
-                            "INSERT INTO inventory.StockLedger(BranchId,DrugId,LotId,TransactionType,ReferenceType,ReferenceId,QuantityChange,UnitCostBase,CreatedBy,Note) " +
-                            "VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                        ledger.setInt(1, branchId);
-                        ledger.setInt(2, drugId);
-                        ledger.setLong(3, lotId);
-                        ledger.setString(4, "PURCHASE_IN");
-                        ledger.setString(5, "PURCHASE_RECEIPT");
-                        ledger.setLong(6, receiptId);
-                        ledger.setBigDecimal(7, quantity);
-                        ledger.setBigDecimal(8, cost);
-                        ledger.setInt(9, actor);
-                        ledger.setString(10, "Approved purchase receipt");
-                        ledger.executeUpdate();
-                    }
+                    
+                    String expiryStr = expiry.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE);
+                    String manufactureStr = manufacture != null 
+                            ? manufacture.toLocalDate().format(DateTimeFormatter.ISO_LOCAL_DATE) 
+                            : null;
+                    
+                    items.add(new PurchaseReceiptItem(detailId, drugId, lotNumber, 
+                                                     manufactureStr, expiryStr, quantity, cost));
                 }
             }
         }
+        
+        // Call Inventory Service via REST API
+        String idempotencyKey = "receipt-" + receiptId + "-" + UUID.randomUUID().toString();
+        PurchaseReceiptRequest request = new PurchaseReceiptRequest(
+            idempotencyKey, receiptId, branchId, actor, "PURCHASE_IN", items, 
+            "Approved purchase receipt"
+        );
+        
+        try {
+            PurchaseReceiptResponse response = inventoryClient.receiveGoods(request);
+            if (!response.isSuccess()) {
+                throw new SQLException("Inventory Service failed: " + response.getError());
+            }
+        } catch (Exception e) {
+            throw new SQLException("Failed to call Inventory Service: " + e.getMessage(), e);
+        }
+        
+        // Update receipt status in purchase schema (THIS is our responsibility)
         try (PreparedStatement ps = c.prepareStatement(
                 "UPDATE purchase.PurchaseReceipts SET Status='APPROVED',ApprovedBy=? WHERE PurchaseReceiptId=?")) {
             ps.setInt(1, actor);
             ps.setLong(2, receiptId);
             ps.executeUpdate();
-        }
-    }
-
-    private long ensureLot(Connection c, int branchId, int drugId, long detailId, String lotNumber,
-                           Date manufacture, Date expiry, BigDecimal cost) throws SQLException {
-        try (PreparedStatement ps = c.prepareStatement(
-                "SELECT LotId,ManufactureDate,ExpiryDate FROM inventory.DrugLots " +
-                "WHERE BranchId=? AND DrugId=? AND LotNumber=?")) {
-            ps.setInt(1, branchId);
-            ps.setInt(2, drugId);
-            ps.setString(3, lotNumber);
-            try (ResultSet rs = ps.executeQuery()) {
-                if (rs.next()) {
-                    Date existingManufacture = rs.getDate("ManufactureDate");
-                    Date existingExpiry = rs.getDate("ExpiryDate");
-                    if (!java.util.Objects.equals(existingManufacture, manufacture)
-                            || !java.util.Objects.equals(existingExpiry, expiry)) {
-                        throw new SQLException("Lot number already exists with different dates", "23000");
-                    }
-                    return rs.getLong("LotId");
-                }
-            }
-        }
-        try (PreparedStatement ps = c.prepareStatement(
-                "INSERT INTO inventory.DrugLots(BranchId,DrugId,PurchaseReceiptDetailId,LotNumber,ManufactureDate,ExpiryDate,UnitCostBase) " +
-                "VALUES(?,?,?,?,?,?,?)", Statement.RETURN_GENERATED_KEYS)) {
-            ps.setInt(1, branchId);
-            ps.setInt(2, drugId);
-            ps.setLong(3, detailId);
-            ps.setString(4, lotNumber);
-            if (manufacture == null) ps.setNull(5, Types.DATE); else ps.setDate(5, manufacture);
-            ps.setDate(6, expiry);
-            ps.setBigDecimal(7, cost);
-            ps.executeUpdate();
-            try (ResultSet rs = ps.getGeneratedKeys()) {
-                rs.next();
-                return rs.getLong(1);
-            }
         }
     }
 
@@ -738,22 +713,36 @@ public class PurchaseRepository {
         }
     }
 
+    /**
+     * Confirm supplier return và gọi Inventory Service qua REST API.
+     * 
+     * FIX: SOA Architecture Violation - Cross-service Database Access
+     * Before: Purchase Service ghi trực tiếp vào inventory.StockByLot, inventory.StockLedger
+     * After: Gọi Inventory Service qua REST API /internal/v1/inventory/supplier-returns
+     */
     public boolean confirmSupplierReturn(long returnId, int createdBy) throws SQLException {
         Connection c = database.getConnection();
         try {
             c.setAutoCommit(false);
             String status;
             int branchId;
+            String reason;
             try (PreparedStatement ps = c.prepareStatement(
-                    "SELECT Status,BranchId FROM purchase.SupplierReturns WITH (UPDLOCK,ROWLOCK) WHERE SupplierReturnId=?")) {
+                    "SELECT Status,BranchId,Reason FROM purchase.SupplierReturns WITH (UPDLOCK,ROWLOCK) WHERE SupplierReturnId=?")) {
                 ps.setLong(1, returnId);
                 try (ResultSet rs = ps.executeQuery()) {
                     if (!rs.next()) return false;
                     status = rs.getString("Status");
                     branchId = rs.getInt("BranchId");
+                    reason = rs.getString("Reason");
                 }
             }
-            if (!"DRAFT".equals(status)) throw new IllegalArgumentException("Only DRAFT supplier return can be confirmed");
+            if (!"DRAFT".equals(status)) {
+                throw new IllegalArgumentException("Only DRAFT supplier return can be confirmed");
+            }
+            
+            // Collect return items
+            List<SupplierReturnItem> items = new ArrayList<>();
             try (PreparedStatement ps = c.prepareStatement(
                     "SELECT d.LotId,d.QuantityBase,d.UnitCostBase,l.DrugId " +
                     "FROM purchase.SupplierReturnDetails d JOIN inventory.DrugLots l ON l.LotId=d.LotId " +
@@ -765,32 +754,28 @@ public class PurchaseRepository {
                         int drugId = rs.getInt("DrugId");
                         BigDecimal quantity = rs.getBigDecimal("QuantityBase");
                         BigDecimal cost = rs.getBigDecimal("UnitCostBase");
-                        try (PreparedStatement stock = c.prepareStatement(
-                                "UPDATE inventory.StockByLot SET QuantityBase=QuantityBase-?,UpdatedAt=SYSDATETIME() " +
-                                "WHERE LotId=? AND QuantityBase>=?")) {
-                            stock.setBigDecimal(1, quantity);
-                            stock.setLong(2, lotId);
-                            stock.setBigDecimal(3, quantity);
-                            if (stock.executeUpdate() != 1) throw new SQLException("Return quantity exceeds available stock");
-                        }
-                        try (PreparedStatement ledger = c.prepareStatement(
-                                "INSERT INTO inventory.StockLedger(BranchId,DrugId,LotId,TransactionType,ReferenceType,ReferenceId,QuantityChange,UnitCostBase,CreatedBy,Note) " +
-                                "VALUES(?,?,?,?,?,?,?,?,?,?)")) {
-                            ledger.setInt(1, branchId);
-                            ledger.setInt(2, drugId);
-                            ledger.setLong(3, lotId);
-                            ledger.setString(4, "SUPPLIER_RETURN");
-                            ledger.setString(5, "SUPPLIER_RETURN");
-                            ledger.setLong(6, returnId);
-                            ledger.setBigDecimal(7, quantity.negate());
-                            ledger.setBigDecimal(8, cost);
-                            ledger.setInt(9, createdBy);
-                            ledger.setString(10, "Supplier return confirmed");
-                            ledger.executeUpdate();
-                        }
+                        
+                        items.add(new SupplierReturnItem(lotId, drugId, quantity, cost));
                     }
                 }
             }
+            
+            // Call Inventory Service via REST API
+            String idempotencyKey = "supplier-return-" + returnId + "-" + UUID.randomUUID().toString();
+            SupplierReturnRequest request = new SupplierReturnRequest(
+                idempotencyKey, returnId, branchId, createdBy, items, reason
+            );
+            
+            try {
+                SupplierReturnResponse response = inventoryClient.returnToSupplier(request);
+                if (!response.isSuccess()) {
+                    throw new SQLException("Inventory Service failed: " + response.getError());
+                }
+            } catch (Exception e) {
+                throw new SQLException("Failed to call Inventory Service: " + e.getMessage(), e);
+            }
+            
+            // Update supplier return status in purchase schema (THIS is our responsibility)
             try (PreparedStatement ps = c.prepareStatement(
                     "UPDATE purchase.SupplierReturns SET Status='APPROVED' WHERE SupplierReturnId=?")) {
                 ps.setLong(1, returnId);

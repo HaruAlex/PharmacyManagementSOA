@@ -10,6 +10,21 @@ GET     /health                             controllers.HealthController.health(
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
 
 # ============================================================================
+# INTERNAL REPORT ENDPOINTS - FOR REPORT SERVICE ONLY
+# ============================================================================
+# Phase 3: SOA Fix - Aggregation API Pattern
+# These endpoints are INTERNAL and require X-Service-Token authentication
+
+# Branch aggregation
+GET     /internal/v1/reports/branches       controllers.InternalReportController.branches(request: Request)
+
+# Drug aggregation
+GET     /internal/v1/reports/drugs          controllers.InternalReportController.drugs(request: Request)
+
+# Health check for report API
+GET     /internal/v1/reports/health         controllers.InternalReportController.health(request: Request)
+
+# ============================================================================
 # CÁC API CỦA CATALOG SERVICE
 # ============================================================================
 

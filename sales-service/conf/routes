@@ -10,6 +10,30 @@ GET     /health                             controllers.HealthController.health(
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
 
 # ============================================================================
+# INTERNAL REPORT ENDPOINTS - FOR REPORT SERVICE ONLY
+# ============================================================================
+# Phase 3: SOA Fix - Aggregation API Pattern
+# These endpoints are INTERNAL and require X-Service-Token authentication
+
+# Drug sales aggregation
+GET     /internal/v1/reports/drug-sales     controllers.InternalReportController.drugSales(request: Request)
+
+# Prescription journal aggregation
+GET     /internal/v1/reports/prescriptions  controllers.InternalReportController.prescriptions(request: Request)
+
+# Revenue aggregation
+GET     /internal/v1/reports/revenue        controllers.InternalReportController.revenue(request: Request)
+
+# Sales KPIs aggregation
+GET     /internal/v1/reports/sales-kpis     controllers.InternalReportController.salesKpis(request: Request)
+
+# Profit aggregation
+GET     /internal/v1/reports/profit         controllers.InternalReportController.profit(request: Request)
+
+# Health check for report API
+GET     /internal/v1/reports/health         controllers.InternalReportController.health(request: Request)
+
+# ============================================================================
 # SALES SERVICE ENDPOINTS - SHIFTS (Ca làm việc)
 # ============================================================================
 # UC-BH-08: Mở ca, chốt ca

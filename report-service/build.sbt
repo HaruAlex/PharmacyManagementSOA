@@ -10,6 +10,7 @@ Compile / unmanagedSourceDirectories += baseDirectory.value.getParentFile / "sha
 
 libraryDependencies += guice
 libraryDependencies += "com.auth0" % "java-jwt" % "4.4.0"
+libraryDependencies += ws // Play WS for HTTP client (Phase 3: SOA Fix)
 
 // Testing
 libraryDependencies += "org.junit.jupiter" % "junit-jupiter" % "5.10.2" % Test

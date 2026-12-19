@@ -9,6 +9,19 @@ GET     /health                             controllers.HealthController.health(
 GET     /health/detailed                    controllers.HealthController.detailedHealth()
 
 # ============================================================================
+# INTERNAL API - FOR SERVICE-TO-SERVICE COMMUNICATION ONLY
+# DO NOT EXPOSE VIA API GATEWAY
+# ============================================================================
+# Purchase Service Internal API (SOA Fix Phase 1)
+POST    /internal/v1/inventory/receipts                controllers.InternalInventoryController.receiveGoods(request: Request)
+POST    /internal/v1/inventory/supplier-returns        controllers.InternalInventoryController.returnToSupplier(request: Request)
+GET     /internal/v1/inventory/health                  controllers.InternalInventoryController.health()
+
+# Report Service Internal API (SOA Fix Phase 3)
+GET     /internal/v1/reports/stock-by-branch           controllers.InternalReportController.stockByBranch(request: Request)
+GET     /internal/v1/reports/health                    controllers.InternalReportController.health(request: Request)
+
+# ============================================================================
 # INVENTORY SERVICE ENDPOINTS
 # ============================================================================
 GET     /                                   controllers.HomeController.index()

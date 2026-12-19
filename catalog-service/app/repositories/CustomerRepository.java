@@ -118,20 +118,27 @@ public class CustomerRepository extends CatalogRepositorySupport {
         });
     }
 
+    /**
+     * Soft delete customer by setting IsActive = 0.
+     * 
+     * SOA FIX: Removed cross-schema query to sales.Invoices and sales.Prescriptions.
+     * 
+     * Rationale:
+     * 1. Soft delete preserves all data, so sales history remains intact
+     * 2. Checking sales schema would violate SOA (cross-service data access)
+     * 3. Sales Service handles inactive customers by showing historical data via LEFT JOIN
+     * 4. UI filters out inactive customers from new order dropdown (IsActive = 1)
+     * 
+     * Before: Threw ConflictException if customer had sales history
+     * After: Always allows soft delete, Sales handles inactive customers gracefully
+     * 
+     * @param id Customer ID to delete
+     * @return true if deleted, false if customer not found or already inactive
+     */
     public boolean delete(long id) {
         return db.withConnection(connection -> {
-            String referenceSql = "SELECT " +
-                    "(SELECT COUNT(*) FROM sales.Invoices WHERE CustomerId = ?) + " +
-                    "(SELECT COUNT(*) FROM sales.Prescriptions WHERE CustomerId = ?)";
-            try (PreparedStatement statement = connection.prepareStatement(referenceSql)) {
-                statement.setLong(1, id);
-                statement.setLong(2, id);
-                try (ResultSet rows = statement.executeQuery()) {
-                    if (rows.next() && rows.getLong(1) > 0) {
-                        throw new ConflictException("Cannot deactivate a customer with sales history or prescriptions");
-                    }
-                }
-            }
+            // ✅ Just soft delete - no cross-schema check
+            // Sales Service will handle inactive customers gracefully via LEFT JOIN
             try (PreparedStatement statement = connection.prepareStatement(
                     "UPDATE catalog.Customers SET IsActive = 0 WHERE CustomerId = ? AND IsActive = 1")) {
                 statement.setLong(1, id);
