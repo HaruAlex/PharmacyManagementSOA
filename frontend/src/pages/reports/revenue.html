@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Báo cáo doanh thu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, formatDateTime, showToast } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class RevenueReportPage {
+            constructor() {
+                this.chart = null;
+                this.filters = {
+                    startDate: new Date(new Date().setDate(1)).toISOString().split('T')[0], // First day of month
+                    endDate: new Date().toISOString().split('T')[0],
+                    branchId: null,
+                    groupBy: 'day'
+                };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadReport();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6">
+                        <h1 class="text-2xl font-bold text-gray-800">Báo cáo doanh thu</h1>
+                        <p class="text-sm text-gray-600 mt-1">Theo dõi doanh thu bán hàng theo thời gian</p>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Từ ngày</label>
+                                <input type="date" id="startDateFilter" value="${this.filters.startDate}"
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Đến ngày</label>
+                                <input type="date" id="endDateFilter" value="${this.filters.endDate}"
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Chi nhánh</label>
+                                <select id="branchFilter" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="">Tất cả chi nhánh</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Nhóm theo</label>
+                                <select id="groupByFilter" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="day">Ngày</option>
+                                    <option value="week">Tuần</option>
+                                    <option value="month">Tháng</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>Xem báo cáo
+                            </button>
+                            <button id="exportBtn" class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                <i class="fas fa-file-excel mr-2"></i>Xuất Excel
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Summary Cards -->
+                    <div class="grid grid-cols-1 md:grid-cols-4 gap-6 mb-6">
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-sm text-gray-600 mb-1">Tổng doanh thu</p>
+                                    <p id="totalRevenue" class="text-2xl font-bold text-blue-600">0 ₫</p>
+                                </div>
+                                <div class="p-3 bg-blue-100 rounded-lg">
+                                    <i class="fas fa-dollar-sign text-2xl text-blue-600"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-sm text-gray-600 mb-1">Số đơn hàng</p>
+                                    <p id="totalOrders" class="text-2xl font-bold text-green-600">0</p>
+                                </div>
+                                <div class="p-3 bg-green-100 rounded-lg">
+                                    <i class="fas fa-shopping-cart text-2xl text-green-600"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-sm text-gray-600 mb-1">Giá trị TB/đơn</p>
+                                    <p id="avgOrderValue" class="text-2xl font-bold text-purple-600">0 ₫</p>
+                                </div>
+                                <div class="p-3 bg-purple-100 rounded-lg">
+                                    <i class="fas fa-chart-line text-2xl text-purple-600"></i>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="flex items-center justify-between">
+                                <div>
+                                    <p class="text-sm text-gray-600 mb-1">Tăng trưởng</p>
+                                    <p id="growthRate" class="text-2xl font-bold text-orange-600">0%</p>
+                                </div>
+                                <div class="p-3 bg-orange-100 rounded-lg">
+                                    <i class="fas fa-arrow-trend-up text-2xl text-orange-600"></i>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chart -->
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <h2 class="text-lg font-semibold mb-4">Biểu đồ doanh thu</h2>
+                        <canvas id="revenueChart" height="80"></canvas>
+                    </div>
+
+                    <!-- Detail Table -->
+                    <div class="bg-white rounded-lg shadow p-6">
+                        <h2 class="text-lg font-semibold mb-4">Chi tiết doanh thu</h2>
+                        <div class="overflow-x-auto">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50">
+                                    <tr>
+                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Thời gian</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Doanh thu</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Số đơn</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Giá trị TB</th>
+                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">So với kỳ trước</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="revenueTable" class="bg-white divide-y divide-gray-200">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Báo cáo', url: '#' },
+                    { label: 'Doanh thu', url: '/src/pages/reports/revenue.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.applyFilters();
+                });
+
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportReport();
+                });
+
+                this.loadBranches();
+            }
+
+            async loadBranches() {
+                try {
+                    const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const branches = response.data.items;
+                    
+                    const select = document.getElementById('branchFilter');
+                    select.innerHTML = '<option value="">Tất cả chi nhánh</option>' +
+                        branches.map(branch => `
+                            <option value="${branch.branchId}">${branch.branchName}</option>
+                        `).join('');
+                } catch (error) {
+                    console.error('Error loading branches:', error);
+                }
+            }
+
+            applyFilters() {
+                this.filters.startDate = document.getElementById('startDateFilter').value;
+                this.filters.endDate = document.getElementById('endDateFilter').value;
+                this.filters.branchId = document.getElementById('branchFilter').value || null;
+                this.filters.groupBy = document.getElementById('groupByFilter').value;
+                this.loadReport();
+            }
+
+            async loadReport() {
+                try {
+                    const response = await API.Report.getRevenueReport(this.filters);
+                    const data = response.data;
+
+                    // Update summary cards
+                    document.getElementById('totalRevenue').textContent = formatCurrency(data.totalRevenue || 0);
+                    document.getElementById('totalOrders').textContent = (data.totalOrders || 0).toLocaleString();
+                    document.getElementById('avgOrderValue').textContent = formatCurrency(data.avgOrderValue || 0);
+                    document.getElementById('growthRate').textContent = (data.growthRate || 0).toFixed(1) + '%';
+
+                    // Render chart
+                    this.renderChart(data.chartData || []);
+
+                    // Render table
+                    this.renderTable(data.details || []);
+
+                } catch (error) {
+                    console.error('Error loading revenue report:', error);
+                    showToast('Lỗi khi tải báo cáo', 'error');
+                }
+            }
+
+            renderChart(chartData) {
+                const ctx = document.getElementById('revenueChart');
+                
+                if (this.chart) {
+                    this.chart.destroy();
+                }
+
+                this.chart = new Chart(ctx, {
+                    type: 'line',
+                    data: {
+                        labels: chartData.map(item => item.period),
+                        datasets: [{
+                            label: 'Doanh thu',
+                            data: chartData.map(item => item.revenue),
+                            borderColor: 'rgb(59, 130, 246)',
+                            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+                            tension: 0.4,
+                            fill: true
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: true,
+                        plugins: {
+                            legend: {
+                                display: false
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        return 'Doanh thu: ' + formatCurrency(context.parsed.y);
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                ticks: {
+                                    callback: function(value) {
+                                        return formatCurrency(value);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            renderTable(details) {
+                const tbody = document.getElementById('revenueTable');
+                
+                if (details.length === 0) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="5" class="px-6 py-8 text-center text-gray-500">
+                                Không có dữ liệu
+                            </td>
+                        </tr>
+                    `;
+                    return;
+                }
+
+                tbody.innerHTML = details.map(item => `
+                    <tr class="hover:bg-gray-50">
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.period}</td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right font-semibold text-blue-600">
+                            ${formatCurrency(item.revenue)}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-900">
+                            ${item.orderCount.toLocaleString()}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right text-gray-900">
+                            ${formatCurrency(item.avgOrderValue)}
+                        </td>
+                        <td class="px-6 py-4 whitespace-nowrap text-sm text-right">
+                            <span class="${item.growth >= 0 ? 'text-green-600' : 'text-red-600'}">
+                                <i class="fas fa-arrow-${item.growth >= 0 ? 'up' : 'down'} mr-1"></i>
+                                ${Math.abs(item.growth).toFixed(1)}%
+                            </span>
+                        </td>
+                    </tr>
+                `).join('');
+            }
+
+            async exportReport() {
+                try {
+                    showToast('Đang xuất báo cáo...', 'info');
+                    // TODO: Implement export
+                    showToast('Chức năng đang phát triển', 'warning');
+                } catch (error) {
+                    console.error('Error exporting report:', error);
+                    showToast('Lỗi khi xuất báo cáo', 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new RevenueReportPage();
+        page.init();
+    </script>
+</body>
+</html>

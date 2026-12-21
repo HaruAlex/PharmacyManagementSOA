@@ -10,7 +10,7 @@ import java.util.Optional;
  * Hợp đồng lưu trữ cho BE-33: Kiểm kê kho (Stocktakes).
  * Gắn @ImplementedBy để Guice tự resolve sang InMemoryStocktakeRepository mà không cần tạo Module riêng.
  */
-@ImplementedBy(InMemoryStocktakeRepository.class)
+@ImplementedBy(JdbcStocktakeRepository.class)
 public interface StocktakeRepository {
 
     /**

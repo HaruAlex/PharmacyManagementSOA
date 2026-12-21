@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông tin nhà cung cấp</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import FormBuilder from '../../components/FormBuilder.js';
+        import { API } from '../../services/api.js';
+        import { showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class SupplierFormPage {
+            constructor() {
+                this.supplierId = getUrlParam('id');
+                this.isEdit = !!this.supplierId;
+                this.form = null;
+            }
+
+            async init() {
+                this.render();
+                if (this.isEdit) {
+                    await this.loadSupplierData();
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const fields = [
+                    {
+                        name: 'supplierCode',
+                        label: 'Mã nhà cung cấp',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'VD: NCC001',
+                        disabled: this.isEdit
+                    },
+                    {
+                        name: 'supplierName',
+                        label: 'Tên nhà cung cấp',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'Nhập tên nhà cung cấp'
+                    },
+                    {
+                        name: 'phone',
+                        label: 'Số điện thoại',
+                        type: 'text',
+                        required: true,
+                        placeholder: '0123456789'
+                    },
+                    {
+                        name: 'email',
+                        label: 'Email',
+                        type: 'email',
+                        placeholder: 'email@example.com'
+                    },
+                    {
+                        name: 'taxCode',
+                        label: 'Mã số thuế',
+                        type: 'text',
+                        placeholder: 'Nhập mã số thuế'
+                    },
+                    {
+                        name: 'address',
+                        label: 'Địa chỉ',
+                        type: 'textarea',
+                        rows: 2,
+                        placeholder: 'Nhập địa chỉ'
+                    },
+                    {
+                        name: 'contactPerson',
+                        label: 'Người liên hệ',
+                        type: 'text',
+                        placeholder: 'Tên người liên hệ'
+                    },
+                    {
+                        name: 'contactPhone',
+                        label: 'SĐT người liên hệ',
+                        type: 'text',
+                        placeholder: '0123456789'
+                    },
+                    {
+                        name: 'bankAccount',
+                        label: 'Số tài khoản',
+                        type: 'text',
+                        placeholder: 'Số tài khoản ngân hàng'
+                    },
+                    {
+                        name: 'bankName',
+                        label: 'Ngân hàng',
+                        type: 'text',
+                        placeholder: 'Tên ngân hàng'
+                    },
+                    {
+                        name: 'paymentTerms',
+                        label: 'Điều kiện thanh toán',
+                        type: 'select',
+                        options: [
+                            { value: 'CASH', label: 'Tiền mặt' },
+                            { value: 'CREDIT_7', label: 'Công nợ 7 ngày' },
+                            { value: 'CREDIT_15', label: 'Công nợ 15 ngày' },
+                            { value: 'CREDIT_30', label: 'Công nợ 30 ngày' },
+                            { value: 'CREDIT_60', label: 'Công nợ 60 ngày' }
+                        ]
+                    },
+                    {
+                        name: 'notes',
+                        label: 'Ghi chú',
+                        type: 'textarea',
+                        rows: 3,
+                        placeholder: 'Ghi chú về nhà cung cấp'
+                    },
+                    {
+                        name: 'status',
+                        label: 'Trạng thái',
+                        type: 'select',
+                        options: [
+                            { value: 'ACTIVE', label: 'Hoạt động' },
+                            { value: 'INACTIVE', label: 'Ngừng hoạt động' }
+                        ]
+                    }
+                ];
+
+                this.form = new FormBuilder({
+                    fields,
+                    submitLabel: this.isEdit ? 'Cập nhật' : 'Thêm mới',
+                    onSubmit: (data) => this.saveSupplier(data)
+                });
+
+                const content = `
+                    <div class="max-w-4xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật nhà cung cấp' : 'Thêm nhà cung cấp mới'}
+                                </h1>
+                                <p class="text-sm text-gray-600 mt-1">
+                                    ${this.isEdit ? 'Cập nhật thông tin nhà cung cấp' : 'Nhập thông tin nhà cung cấp mới'}
+                                </p>
+                            </div>
+                            <a href="/src/pages/catalog/suppliers-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div id="formContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Danh mục', url: '#' },
+                    { label: 'Nhà cung cấp', url: '/src/pages/catalog/suppliers-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Thêm mới', url: '#' }
+                ]);
+
+                document.getElementById('formContainer').innerHTML = this.form.render();
+            }
+
+            async loadSupplierData() {
+                try {
+                    const response = await API.Catalog.getSupplierById(this.supplierId);
+                    const supplier = response.data;
+                    
+                    this.form.setValues(supplier);
+                } catch (error) {
+                    console.error('Error loading supplier:', error);
+                    showToast('Lỗi khi tải dữ liệu nhà cung cấp', 'error');
+                }
+            }
+
+            async saveSupplier(data) {
+                try {
+                    if (this.isEdit) {
+                        await API.Catalog.updateSupplier(this.supplierId, data);
+                        showToast('Cập nhật nhà cung cấp thành công!', 'success');
+                    } else {
+                        await API.Catalog.createSupplier(data);
+                        showToast('Thêm nhà cung cấp mới thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/catalog/suppliers-list.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error saving supplier:', error);
+                    showToast('Lỗi khi lưu: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new SupplierFormPage();
+        page.init();
+    </script>
+</body>
+</html>

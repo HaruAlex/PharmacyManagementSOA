@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông tin vai trò</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class RoleFormPage {
+            constructor() {
+                this.roleId = getUrlParam('id');
+                this.isEdit = !!this.roleId;
+                this.permissions = [];
+                this.selectedPermissions = [];
+            }
+
+            async init() {
+                await this.loadPermissions();
+                this.render();
+                this.attachEvents();
+                if (this.isEdit) {
+                    await this.loadRoleData();
+                }
+            }
+
+            async loadPermissions() {
+                try {
+                    const response = await API.Auth.getPermissions({ page: 1, pageSize: 1000 });
+                    this.permissions = response.data.items;
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                // Group permissions by module
+                const groupedPermissions = {};
+                this.permissions.forEach(p => {
+                    const module = p.module || 'Other';
+                    if (!groupedPermissions[module]) {
+                        groupedPermissions[module] = [];
+                    }
+                    groupedPermissions[module].push(p);
+                });
+
+                const content = `
+                    <div class="max-w-6xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật vai trò' : 'Thêm vai trò mới'}
+                                </h1>
+                            </div>
+                            <a href="/src/pages/admin/roles-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div class="lg:col-span-1">
+                                <div class="bg-white rounded-lg shadow p-6">
+                                    <h3 class="text-lg font-semibold mb-4">Thông tin vai trò</h3>
+                                    <form id="roleForm">
+                                        <div class="space-y-4">
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                                    Tên vai trò <span class="text-red-500">*</span>
+                                                </label>
+                                                <input type="text" id="roleName" required
+                                                    placeholder="VD: Quản lý kho"
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                            </div>
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">Mô tả</label>
+                                                <textarea id="description" rows="3"
+                                                    placeholder="Mô tả vai trò..."
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                                            </div>
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">Trạng thái</label>
+                                                <select id="status" class="w-full px-4 py-2 border rounded-lg">
+                                                    <option value="ACTIVE">Hoạt động</option>
+                                                    <option value="INACTIVE">Ngừng hoạt động</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div class="bg-white rounded-lg shadow p-6 mt-6">
+                                    <h3 class="text-lg font-semibold mb-4">Tóm tắt</h3>
+                                    <div class="space-y-2 text-sm">
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Quyền đã chọn:</span>
+                                            <span id="selectedCount" class="font-semibold">0</span>
+                                        </div>
+                                        <div class="flex justify-between">
+                                            <span class="text-gray-600">Tổng quyền:</span>
+                                            <span class="font-semibold">${this.permissions.length}</span>
+                                        </div>
+                                    </div>
+                                    <div class="mt-4 pt-4 border-t space-y-2">
+                                        <button id="submitBtn" class="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                                            <i class="fas fa-save mr-2"></i>${this.isEdit ? 'Cập nhật' : 'Thêm mới'}
+                                        </button>
+                                        <button id="cancelBtn" class="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                            Hủy
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="lg:col-span-2">
+                                <div class="bg-white rounded-lg shadow p-6">
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h3 class="text-lg font-semibold">Phân quyền</h3>
+                                        <div class="flex gap-2">
+                                            <button id="selectAllBtn" class="px-3 py-1 bg-blue-100 text-blue-600 rounded hover:bg-blue-200 text-sm">
+                                                Chọn tất cả
+                                            </button>
+                                            <button id="deselectAllBtn" class="px-3 py-1 bg-gray-100 text-gray-600 rounded hover:bg-gray-200 text-sm">
+                                                Bỏ chọn tất cả
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <div class="space-y-4">
+                                        ${Object.keys(groupedPermissions).map(module => `
+                                            <div class="border rounded-lg p-4">
+                                                <div class="flex items-center mb-3">
+                                                    <input type="checkbox" id="module-${module}" class="module-checkbox mr-2" data-module="${module}">
+                                                    <label for="module-${module}" class="font-semibold text-gray-800 cursor-pointer">
+                                                        ${module}
+                                                    </label>
+                                                </div>
+                                                <div class="grid grid-cols-1 md:grid-cols-2 gap-2 ml-6">
+                                                    ${groupedPermissions[module].map(p => `
+                                                        <label class="flex items-center cursor-pointer hover:bg-gray-50 p-2 rounded">
+                                                            <input type="checkbox" value="${p.permissionId}" class="permission-checkbox mr-2" data-module="${module}">
+                                                            <span class="text-sm">${p.permissionName}</span>
+                                                        </label>
+                                                    `).join('')}
+                                                </div>
+                                            </div>
+                                        `).join('')}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Quản trị', url: '#' },
+                    { label: 'Vai trò', url: '/src/pages/admin/roles-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Thêm mới', url: '#' }
+                ]);
+            }
+
+            attachEvents() {
+                // Module checkboxes
+                document.querySelectorAll('.module-checkbox').forEach(cb => {
+                    cb.addEventListener('change', (e) => {
+                        const module = e.target.dataset.module;
+                        const checked = e.target.checked;
+                        document.querySelectorAll(`.permission-checkbox[data-module="${module}"]`).forEach(pcb => {
+                            pcb.checked = checked;
+                        });
+                        this.updateSelectedCount();
+                    });
+                });
+
+                // Permission checkboxes
+                document.querySelectorAll('.permission-checkbox').forEach(cb => {
+                    cb.addEventListener('change', () => {
+                        this.updateSelectedCount();
+                        this.updateModuleCheckboxes();
+                    });
+                });
+
+                // Select/Deselect all
+                document.getElementById('selectAllBtn').addEventListener('click', () => {
+                    document.querySelectorAll('.permission-checkbox').forEach(cb => cb.checked = true);
+                    document.querySelectorAll('.module-checkbox').forEach(cb => cb.checked = true);
+                    this.updateSelectedCount();
+                });
+
+                document.getElementById('deselectAllBtn').addEventListener('click', () => {
+                    document.querySelectorAll('.permission-checkbox').forEach(cb => cb.checked = false);
+                    document.querySelectorAll('.module-checkbox').forEach(cb => cb.checked = false);
+                    this.updateSelectedCount();
+                });
+
+                document.getElementById('submitBtn').addEventListener('click', () => {
+                    this.saveRole();
+                });
+
+                document.getElementById('cancelBtn').addEventListener('click', () => {
+                    window.location.href = '/src/pages/admin/roles-list.html';
+                });
+            }
+
+            updateSelectedCount() {
+                const count = document.querySelectorAll('.permission-checkbox:checked').length;
+                document.getElementById('selectedCount').textContent = count;
+            }
+
+            updateModuleCheckboxes() {
+                document.querySelectorAll('.module-checkbox').forEach(mcb => {
+                    const module = mcb.dataset.module;
+                    const perms = document.querySelectorAll(`.permission-checkbox[data-module="${module}"]`);
+                    const checked = Array.from(perms).every(p => p.checked);
+                    mcb.checked = checked;
+                });
+            }
+
+            async loadRoleData() {
+                try {
+                    const response = await API.Auth.getRoleById(this.roleId);
+                    const role = response.data;
+                    
+                    document.getElementById('roleName').value = role.roleName;
+                    document.getElementById('description').value = role.description || '';
+                    document.getElementById('status').value = role.status || 'ACTIVE';
+
+                    // Check permissions
+                    if (role.permissions) {
+                        role.permissions.forEach(permId => {
+                            const checkbox = document.querySelector(`.permission-checkbox[value="${permId}"]`);
+                            if (checkbox) checkbox.checked = true;
+                        });
+                    }
+
+                    this.updateSelectedCount();
+                    this.updateModuleCheckboxes();
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi tải dữ liệu vai trò', 'error');
+                }
+            }
+
+            async saveRole() {
+                const roleName = document.getElementById('roleName').value.trim();
+                if (!roleName) {
+                    showToast('Vui lòng nhập tên vai trò', 'warning');
+                    return;
+                }
+
+                const selectedPermissions = Array.from(document.querySelectorAll('.permission-checkbox:checked'))
+                    .map(cb => parseInt(cb.value));
+
+                if (selectedPermissions.length === 0) {
+                    showToast('Vui lòng chọn ít nhất một quyền', 'warning');
+                    return;
+                }
+
+                const data = {
+                    roleName,
+                    description: document.getElementById('description').value,
+                    status: document.getElementById('status').value,
+                    permissions: selectedPermissions
+                };
+
+                try {
+                    if (this.isEdit) {
+                        await API.Auth.updateRole(this.roleId, data);
+                        showToast('Cập nhật vai trò thành công!', 'success');
+                    } else {
+                        await API.Auth.createRole(data);
+                        showToast('Thêm vai trò mới thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/admin/roles-list.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi lưu: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        const page = new RoleFormPage();
+        page.init();
+    </script>
+</body>
+</html>

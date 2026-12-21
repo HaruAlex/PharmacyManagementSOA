@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mở ca làm việc</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, showToast, formatDateTime } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class ShiftOpenPage {
+            constructor() {
+                this.currentShift = null;
+            }
+
+            async init() {
+                await this.checkCurrentShift();
+                this.render();
+                this.attachEvents();
+            }
+
+            async checkCurrentShift() {
+                try {
+                    const response = await API.Sales.getCurrentShift();
+                    this.currentShift = response.data;
+                } catch (error) {
+                    console.error('Error checking shift:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = this.currentShift ? this.renderCurrentShift() : this.renderOpenForm();
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Bán hàng', url: '#' },
+                    { label: 'Ca làm việc', url: '#' },
+                    { label: 'Mở ca', url: '/src/pages/sales/shifts-open.html' }
+                ]);
+            }
+
+            renderOpenForm() {
+                return `
+                    <div class="max-w-2xl mx-auto">
+                        <div class="mb-6">
+                            <h1 class="text-2xl font-bold text-gray-800">Mở ca làm việc</h1>
+                            <p class="text-sm text-gray-600 mt-1">Vui lòng mở ca trước khi bắt đầu bán hàng</p>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <form id="openShiftForm">
+                                <div class="space-y-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Tên ca làm việc <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="text" id="shiftName" required
+                                            placeholder="VD: Ca sáng, Ca chiều, Ca tối" 
+                                            class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Chi nhánh <span class="text-red-500">*</span>
+                                        </label>
+                                        <select id="branchId" required
+                                            class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                            <option value="">Chọn chi nhánh</option>
+                                        </select>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Tiền đầu ca <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="number" id="openingBalance" required min="0" step="1000" value="0"
+                                            class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                        <p class="text-xs text-gray-500 mt-1">Số tiền trong két khi bắt đầu ca</p>
+                                    </div>
+
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Ghi chú</label>
+                                        <textarea id="notes" rows="3" 
+                                            class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            placeholder="Ghi chú về ca làm việc..."></textarea>
+                                    </div>
+
+                                    <div class="flex gap-3 pt-4">
+                                        <button type="submit" 
+                                            class="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                                            <i class="fas fa-check mr-2"></i>Mở ca làm việc
+                                        </button>
+                                        <a href="/src/pages/dashboard/index.html" 
+                                            class="px-6 py-3 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300 text-center">
+                                            Hủy
+                                        </a>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderCurrentShift() {
+                return `
+                    <div class="max-w-2xl mx-auto">
+                        <div class="mb-6">
+                            <h1 class="text-2xl font-bold text-gray-800">Ca làm việc hiện tại</h1>
+                            <p class="text-sm text-gray-600 mt-1">Bạn đang trong ca làm việc</p>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="flex items-center justify-between mb-6 pb-4 border-b">
+                                <div>
+                                    <h2 class="text-xl font-bold text-gray-800">${this.currentShift.shiftName}</h2>
+                                    <p class="text-sm text-gray-600">Bắt đầu: ${formatDateTime(this.currentShift.startTime)}</p>
+                                </div>
+                                <span class="px-4 py-2 bg-green-100 text-green-800 rounded-full font-semibold">
+                                    <i class="fas fa-circle text-xs mr-1"></i>Đang hoạt động
+                                </span>
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-6 mb-6">
+                                <div class="bg-blue-50 rounded-lg p-4">
+                                    <p class="text-sm text-gray-600 mb-1">Tiền đầu ca</p>
+                                    <p class="text-2xl font-bold text-blue-600">${formatCurrency(this.currentShift.openingBalance)}</p>
+                                </div>
+                                <div class="bg-green-50 rounded-lg p-4">
+                                    <p class="text-sm text-gray-600 mb-1">Doanh thu hiện tại</p>
+                                    <p class="text-2xl font-bold text-green-600">${formatCurrency(this.currentShift.totalRevenue || 0)}</p>
+                                </div>
+                                <div class="bg-purple-50 rounded-lg p-4">
+                                    <p class="text-sm text-gray-600 mb-1">Số đơn hàng</p>
+                                    <p class="text-2xl font-bold text-purple-600">${this.currentShift.totalOrders || 0}</p>
+                                </div>
+                                <div class="bg-orange-50 rounded-lg p-4">
+                                    <p class="text-sm text-gray-600 mb-1">Tiền mặt dự kiến</p>
+                                    <p class="text-2xl font-bold text-orange-600">
+                                        ${formatCurrency((this.currentShift.openingBalance || 0) + (this.currentShift.totalRevenue || 0))}
+                                    </p>
+                                </div>
+                            </div>
+
+                            ${this.currentShift.notes ? `
+                                <div class="bg-gray-50 rounded-lg p-4 mb-6">
+                                    <p class="text-sm font-medium text-gray-700 mb-1">Ghi chú:</p>
+                                    <p class="text-gray-600">${this.currentShift.notes}</p>
+                                </div>
+                            ` : ''}
+
+                            <div class="flex gap-3">
+                                <a href="/src/pages/sales/pos.html" 
+                                    class="flex-1 px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 text-center font-semibold">
+                                    <i class="fas fa-cash-register mr-2"></i>Bắt đầu bán hàng
+                                </a>
+                                <a href="/src/pages/sales/shifts-close.html" 
+                                    class="px-6 py-3 bg-red-600 text-white rounded-lg hover:bg-red-700 text-center">
+                                    <i class="fas fa-times mr-2"></i>Đóng ca
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            attachEvents() {
+                if (!this.currentShift) {
+                    this.loadBranches();
+                    document.getElementById('openShiftForm').addEventListener('submit', (e) => {
+                        e.preventDefault();
+                        this.openShift();
+                    });
+                }
+            }
+
+            async loadBranches() {
+                try {
+                    const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const branches = response.data.items;
+                    
+                    const select = document.getElementById('branchId');
+                    select.innerHTML = '<option value="">Chọn chi nhánh</option>' +
+                        branches.map(branch => `
+                            <option value="${branch.branchId}">${branch.branchName}</option>
+                        `).join('');
+                } catch (error) {
+                    console.error('Error loading branches:', error);
+                }
+            }
+
+            async openShift() {
+                try {
+                    const data = {
+                        shiftName: document.getElementById('shiftName').value,
+                        branchId: parseInt(document.getElementById('branchId').value),
+                        openingBalance: parseFloat(document.getElementById('openingBalance').value),
+                        notes: document.getElementById('notes').value
+                    };
+
+                    if (!data.branchId) {
+                        showToast('Vui lòng chọn chi nhánh', 'warning');
+                        return;
+                    }
+
+                    await API.Sales.openShift(data);
+                    showToast('Mở ca làm việc thành công!', 'success');
+                    
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/sales/pos.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error opening shift:', error);
+                    showToast('Lỗi khi mở ca: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new ShiftOpenPage();
+        page.init();
+    </script>
+</body>
+</html>

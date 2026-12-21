@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard - Pharmacy Management System</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body>
+    <div id="app"></div>
+
+    <!-- Scripts -->
+    <script src="../../utils/config.js"></script>
+    <script src="../../utils/utils.js"></script>
+    <script src="../../utils/auth.js"></script>
+    <script src="../../services/api.js"></script>
+    <script src="../../layouts/MainLayout.js"></script>
+    <script>
+        // Dashboard Page
+        class Dashboard {
+            constructor() {
+                this.layout = new MainLayout();
+                this.stats = {
+                    todayRevenue: 0,
+                    todayOrders: 0,
+                    lowStockItems: 0,
+                    expiringItems: 0
+                };
+            }
+
+            async init() {
+                // Initialize layout
+                await this.layout.init();
+                
+                // Update breadcrumb
+                this.layout.updateBreadcrumb([
+                    { name: 'Dashboard', url: '/dashboard.html' }
+                ]);
+
+                // Render dashboard content
+                this.render();
+
+                // Load data
+                await this.loadData();
+            }
+
+            render() {
+                const content = document.getElementById('page-content');
+                content.innerHTML = `
+                    <!-- Welcome Section -->
+                    <div class="bg-white rounded-lg shadow-sm p-6 mb-6">
+                        <h1 class="text-2xl font-bold text-gray-900 mb-2">
+                            Xin chào, ${Auth.getCurrentUser()?.username || 'User'}! 👋
+                        </h1>
+                        <p class="text-gray-600">Chào mừng bạn quay trở lại với Pharmacy Management System</p>
+                    </div>
+
+                    <!-- Stats Grid -->
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-6">
+                        ${this.renderStatCard('💰', 'Doanh thu hôm nay', 'todayRevenue', 'currency')}
+                        ${this.renderStatCard('📄', 'Hóa đơn hôm nay', 'todayOrders', 'number')}
+                        ${this.renderStatCard('⚠️', 'Tồn kho thấp', 'lowStockItems', 'number')}
+                        ${this.renderStatCard('📅', 'Sắp hết hạn', 'expiringItems', 'number')}
+                    </div>
+
+                    <!-- Charts Row -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                        <!-- Revenue Chart -->
+                        <div class="bg-white rounded-lg shadow-sm p-6">
+                            <h2 class="text-lg font-semibold mb-4">Doanh thu 7 ngày qua</h2>
+                            <canvas id="revenueChart"></canvas>
+                        </div>
+
+                        <!-- Top Drugs Chart -->
+                        <div class="bg-white rounded-lg shadow-sm p-6">
+                            <h2 class="text-lg font-semibold mb-4">Top 5 thuốc bán chạy</h2>
+                            <canvas id="topDrugsChart"></canvas>
+                        </div>
+                    </div>
+
+                    <!-- Recent Activities -->
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                        <!-- Recent Invoices -->
+                        <div class="bg-white rounded-lg shadow-sm p-6">
+                            <div class="flex justify-between items-center mb-4">
+                                <h2 class="text-lg font-semibold">Hóa đơn gần đây</h2>
+                                <a href="/src/pages/sales/invoices/list.html" class="text-sm text-purple-600 hover:text-purple-700">
+                                    Xem tất cả →
+                                </a>
+                            </div>
+                            <div id="recent-invoices" class="space-y-3">
+                                <div class="text-center text-gray-500 py-8">
+                                    <span class="inline-block animate-spin text-2xl">⏳</span>
+                                    <p class="mt-2">Đang tải...</p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Low Stock Alerts -->
+                        <div class="bg-white rounded-lg shadow-sm p-6">
+                            <div class="flex justify-between items-center mb-4">
+                                <h2 class="text-lg font-semibold">Cảnh báo tồn thấp</h2>
+                                <a href="/src/pages/inventory/alerts/low-stock.html" class="text-sm text-purple-600 hover:text-purple-700">
+                                    Xem tất cả →
+                                </a>
+                            </div>
+                            <div id="low-stock-alerts" class="space-y-3">
+                                <div class="text-center text-gray-500 py-8">
+                                    <span class="inline-block animate-spin text-2xl">⏳</span>
+                                    <p class="mt-2">Đang tải...</p>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Quick Actions -->
+                    <div class="bg-white rounded-lg shadow-sm p-6 mt-6">
+                        <h2 class="text-lg font-semibold mb-4">Thao tác nhanh</h2>
+                        <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
+                            ${this.renderQuickAction('🛒', 'Bán hàng', '/src/pages/sales/pos.html')}
+                            ${this.renderQuickAction('📥', 'Nhập hàng', '/src/pages/purchase/receipts/form.html')}
+                            ${this.renderQuickAction('🚚', 'Chuyển kho', '/src/pages/inventory/transfers/form.html')}
+                            ${this.renderQuickAction('📝', 'Kiểm kê', '/src/pages/inventory/stocktakes/form.html')}
+                            ${this.renderQuickAction('📊', 'Báo cáo', '/src/pages/reports/dashboard.html')}
+                            ${this.renderQuickAction('💊', 'Thuốc', '/src/pages/catalog/drugs/list.html')}
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderStatCard(icon, title, key, format) {
+                return `
+                    <div class="bg-white rounded-lg shadow-sm p-6">
+                        <div class="flex items-center justify-between">
+                            <div>
+                                <p class="text-sm text-gray-600 mb-1">${title}</p>
+                                <p class="text-2xl font-bold text-gray-900" id="stat-${key}">
+                                    --
+                                </p>
+                            </div>
+                            <div class="text-4xl">${icon}</div>
+                        </div>
+                    </div>
+                `;
+            }
+
+            renderQuickAction(icon, title, url) {
+                return `
+                    <a href="${url}" class="flex flex-col items-center justify-center p-4 bg-gray-50 hover:bg-purple-50 rounded-lg transition-colors">
+                        <div class="text-3xl mb-2">${icon}</div>
+                        <div class="text-sm font-medium text-gray-700">${title}</div>
+                    </a>
+                `;
+            }
+
+            async loadData() {
+                const branchId = Auth.getCurrentBranch();
+                const today = Utils.getTodayForAPI();
+
+                try {
+                    // Load stats in parallel
+                    const [revenueRes, alertsRes] = await Promise.all([
+                        SalesAPI.getDailyRevenue(branchId, today),
+                        InventoryAPI.getLowStockAlerts({ branchId, status: 'OPEN' })
+                    ]);
+
+                    // Update stats
+                    if (revenueRes.success) {
+                        this.stats.todayRevenue = revenueRes.data?.totalRevenue || 0;
+                        this.stats.todayOrders = revenueRes.data?.invoiceCount || 0;
+                        document.getElementById('stat-todayRevenue').textContent = Utils.formatCurrency(this.stats.todayRevenue);
+                        document.getElementById('stat-todayOrders').textContent = this.stats.todayOrders;
+                    }
+
+                    if (alertsRes.success) {
+                        this.stats.lowStockItems = alertsRes.data?.length || 0;
+                        document.getElementById('stat-lowStockItems').textContent = this.stats.lowStockItems;
+                        this.renderLowStockAlerts(alertsRes.data || []);
+                    }
+
+                    // Load charts
+                    await this.loadCharts();
+
+                } catch (error) {
+                    console.error('Error loading dashboard data:', error);
+                    Utils.showToast('Có lỗi khi tải dữ liệu dashboard', 'error');
+                }
+            }
+
+            async loadCharts() {
+                // Revenue Chart
+                const ctx1 = document.getElementById('revenueChart');
+                if (ctx1) {
+                    new Chart(ctx1, {
+                        type: 'line',
+                        data: {
+                            labels: ['6 ngày trước', '5 ngày trước', '4 ngày trước', '3 ngày trước', '2 ngày trước', 'Hôm qua', 'Hôm nay'],
+                            datasets: [{
+                                label: 'Doanh thu (VNĐ)',
+                                data: [12000000, 15000000, 13000000, 18000000, 16000000, 20000000, this.stats.todayRevenue],
+                                borderColor: 'rgb(147, 51, 234)',
+                                backgroundColor: 'rgba(147, 51, 234, 0.1)',
+                                tension: 0.4
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                }
+
+                // Top Drugs Chart
+                const ctx2 = document.getElementById('topDrugsChart');
+                if (ctx2) {
+                    new Chart(ctx2, {
+                        type: 'bar',
+                        data: {
+                            labels: ['Paracetamol', 'Amoxicillin', 'Vitamin C', 'Aspirin', 'Ibuprofen'],
+                            datasets: [{
+                                label: 'Số lượng bán',
+                                data: [120, 95, 80, 65, 50],
+                                backgroundColor: [
+                                    'rgba(147, 51, 234, 0.8)',
+                                    'rgba(147, 51, 234, 0.6)',
+                                    'rgba(147, 51, 234, 0.5)',
+                                    'rgba(147, 51, 234, 0.4)',
+                                    'rgba(147, 51, 234, 0.3)'
+                                ]
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            plugins: {
+                                legend: { display: false }
+                            }
+                        }
+                    });
+                }
+            }
+
+            renderLowStockAlerts(alerts) {
+                const container = document.getElementById('low-stock-alerts');
+                if (!container) return;
+
+                if (!alerts || alerts.length === 0) {
+                    container.innerHTML = '<p class="text-center text-gray-500 py-8">Không có cảnh báo</p>';
+                    return;
+                }
+
+                container.innerHTML = alerts.slice(0, 5).map(alert => `
+                    <div class="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
+                        <div class="flex-1">
+                            <p class="font-medium text-gray-900">${alert.drugName || 'Unknown'}</p>
+                            <p class="text-sm text-gray-600">Tồn: ${alert.currentQuantity || 0} - Tối thiểu: ${alert.minThreshold || 0}</p>
+                        </div>
+                        <span class="px-2 py-1 bg-yellow-200 text-yellow-800 text-xs rounded-full">
+                            ⚠️ Thấp
+                        </span>
+                    </div>
+                `).join('');
+            }
+        }
+
+        // Initialize dashboard
+        const dashboard = new Dashboard();
+        dashboard.init();
+    </script>
+</body>
+</html>

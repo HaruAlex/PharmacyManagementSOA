@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Đơn Thuốc - Pharmacy Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script type="module">
+        import { MainLayout } from '../../layouts/MainLayout.js';
+        import { showToast, formatDate, formatCurrency, getUrlParams } from '../../utils/utils.js';
+        import { api } from '../../services/api.js';
+
+        class PrescriptionsFormPage {
+            constructor() {
+                const params = getUrlParams();
+                this.prescriptionId = params.id || null;
+                this.mode = params.mode || (this.prescriptionId ? 'edit' : 'create');
+                this.items = [];
+                this.init();
+            }
+
+            async init() {
+                this.render();
+                await this.loadDrugs();
+                if (this.prescriptionId) {
+                    await this.loadPrescription();
+                }
+                this.attachEventListeners();
+            }
+
+            render() {
+                const layout = new MainLayout();
+                const isView = this.mode === 'view';
+                const content = `
+                    <div class="max-w-6xl mx-auto space-y-6">
+                        <!-- Header -->
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-900">
+                                    ${this.prescriptionId ? (isView ? 'Chi tiết Đơn Thuốc' : 'Chỉnh sửa Đơn Thuốc') : 'Tạo Đơn Thuốc Mới'}
+                                </h1>
+                                <p class="text-gray-600 mt-1">
+                                    ${this.prescriptionId ? 'Xem và quản lý thông tin đơn thuốc' : 'Nhập thông tin đơn thuốc từ bác sĩ'}
+                                </p>
+                            </div>
+                            <button onclick="history.back()" class="text-gray-600 hover:text-gray-900">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </button>
+                        </div>
+
+                        <form id="prescriptionForm" class="space-y-6">
+                            <!-- Patient Information -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-user-injured text-blue-600 mr-2"></i>
+                                    Thông tin Bệnh nhân
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Họ tên bệnh nhân <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="text" id="patientName" required ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Số điện thoại</label>
+                                        <input type="tel" id="patientPhone" ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Ngày sinh
+                                        </label>
+                                        <input type="date" id="patientDob" ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Giới tính</label>
+                                        <select id="patientGender" ${isView ? 'disabled' : ''}
+                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                            <option value="">Chọn giới tính</option>
+                                            <option value="MALE">Nam</option>
+                                            <option value="FEMALE">Nữ</option>
+                                            <option value="OTHER">Khác</option>
+                                        </select>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Địa chỉ</label>
+                                        <input type="text" id="patientAddress" ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Doctor Information -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-user-md text-green-600 mr-2"></i>
+                                    Thông tin Bác sĩ
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Họ tên bác sĩ <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="text" id="doctorName" required ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Chuyên khoa</label>
+                                        <input type="text" id="doctorSpecialty" ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Ngày kê đơn <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="date" id="prescribedDate" required ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Mã số hành nghề</label>
+                                        <input type="text" id="doctorLicense" ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Chẩn đoán</label>
+                                        <textarea id="diagnosis" rows="2" ${isView ? 'disabled' : ''}
+                                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Prescription Items -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex justify-between items-center mb-4">
+                                    <h3 class="text-lg font-semibold text-gray-900">
+                                        <i class="fas fa-pills text-purple-600 mr-2"></i>
+                                        Danh sách Thuốc
+                                    </h3>
+                                    ${!isView ? `
+                                        <button type="button" onclick="window.prescriptionForm.addItem()" 
+                                                class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+                                            <i class="fas fa-plus"></i>
+                                            Thêm thuốc
+                                        </button>
+                                    ` : ''}
+                                </div>
+
+                                <div id="itemsContainer" class="space-y-4">
+                                    <!-- Items will be rendered here -->
+                                </div>
+
+                                ${this.items.length === 0 ? `
+                                    <div class="text-center py-8 text-gray-500">
+                                        <i class="fas fa-pills text-4xl mb-2"></i>
+                                        <p>Chưa có thuốc trong đơn</p>
+                                    </div>
+                                ` : ''}
+                            </div>
+
+                            <!-- Notes -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-sticky-note text-yellow-600 mr-2"></i>
+                                    Ghi chú
+                                </h3>
+                                <textarea id="notes" rows="3" ${isView ? 'disabled' : ''}
+                                          placeholder="Ghi chú thêm về đơn thuốc..."
+                                          class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"></textarea>
+                            </div>
+
+                            <!-- Summary -->
+                            <div class="bg-blue-50 border border-blue-200 rounded-lg p-6">
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng số loại thuốc</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalItems">0</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng số lượng</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalQuantity">0</p>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <p class="text-sm text-gray-600">Tổng giá trị</p>
+                                        <p class="text-3xl font-bold text-blue-600" id="totalAmount">0 ₫</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Actions -->
+                            ${!isView ? `
+                                <div class="flex justify-end gap-4">
+                                    <button type="button" onclick="history.back()" 
+                                            class="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                        Hủy
+                                    </button>
+                                    <button type="submit" 
+                                            class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg flex items-center gap-2">
+                                        <i class="fas fa-save"></i>
+                                        ${this.prescriptionId ? 'Cập nhật' : 'Tạo đơn thuốc'}
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </form>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                
+                // Set default date
+                if (!this.prescriptionId) {
+                    document.getElementById('prescribedDate').valueAsDate = new Date();
+                }
+            }
+
+            async loadDrugs() {
+                try {
+                    const response = await api.catalog.drugs.list('page=1&limit=1000&status=ACTIVE');
+                    this.drugs = response.data || [];
+                } catch (error) {
+                    console.error('Load drugs error:', error);
+                    this.drugs = [];
+                }
+            }
+
+            async loadPrescription() {
+                try {
+                    const prescription = await api.sales.prescriptions.getById(this.prescriptionId);
+                    
+                    // Fill patient info
+                    document.getElementById('patientName').value = prescription.patientName || '';
+                    document.getElementById('patientPhone').value = prescription.patientPhone || '';
+                    document.getElementById('patientDob').value = prescription.patientDob || '';
+                    document.getElementById('patientGender').value = prescription.patientGender || '';
+                    document.getElementById('patientAddress').value = prescription.patientAddress || '';
+                    
+                    // Fill doctor info
+                    document.getElementById('doctorName').value = prescription.doctorName || '';
+                    document.getElementById('doctorSpecialty').value = prescription.doctorSpecialty || '';
+                    document.getElementById('prescribedDate').value = prescription.prescribedDate || '';
+                    document.getElementById('doctorLicense').value = prescription.doctorLicense || '';
+                    document.getElementById('diagnosis').value = prescription.diagnosis || '';
+                    
+                    // Fill notes
+                    document.getElementById('notes').value = prescription.notes || '';
+                    
+                    // Load items
+                    this.items = prescription.items || [];
+                    this.renderItems();
+                } catch (error) {
+                    console.error('Load prescription error:', error);
+                    showToast('Không thể tải thông tin đơn thuốc', 'error');
+                }
+            }
+
+            addItem() {
+                this.items.push({
+                    drugId: '',
+                    drugName: '',
+                    quantity: 1,
+                    dosage: '',
+                    frequency: '',
+                    duration: '',
+                    instructions: '',
+                    unitPrice: 0
+                });
+                this.renderItems();
+            }
+
+            removeItem(index) {
+                this.items.splice(index, 1);
+                this.renderItems();
+            }
+
+            renderItems() {
+                const container = document.getElementById('itemsContainer');
+                const isView = this.mode === 'view';
+                
+                container.innerHTML = this.items.map((item, index) => `
+                    <div class="border border-gray-200 rounded-lg p-4">
+                        <div class="flex justify-between items-start mb-4">
+                            <h4 class="font-medium text-gray-900">Thuốc #${index + 1}</h4>
+                            ${!isView ? `
+                                <button type="button" onclick="window.prescriptionForm.removeItem(${index})" 
+                                        class="text-red-600 hover:text-red-800">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            ` : ''}
+                        </div>
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div class="md:col-span-2">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Tên thuốc <span class="text-red-500">*</span>
+                                </label>
+                                <select onchange="window.prescriptionForm.updateItemDrug(${index}, this.value)" 
+                                        ${isView ? 'disabled' : ''}
+                                        class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    <option value="">Chọn thuốc</option>
+                                    ${this.drugs.map(drug => `
+                                        <option value="${drug.id}" ${item.drugId === drug.id ? 'selected' : ''}>
+                                            ${drug.name} - ${formatCurrency(drug.price)}
+                                        </option>
+                                    `).join('')}
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                    Số lượng <span class="text-red-500">*</span>
+                                </label>
+                                <input type="number" value="${item.quantity}" min="1" 
+                                       onchange="window.prescriptionForm.updateItemQuantity(${index}, this.value)"
+                                       ${isView ? 'disabled' : ''}
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Đơn giá</label>
+                                <input type="text" value="${formatCurrency(item.unitPrice)}" disabled
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg bg-gray-50">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Liều dùng</label>
+                                <input type="text" value="${item.dosage || ''}" 
+                                       onchange="window.prescriptionForm.items[${index}].dosage = this.value"
+                                       placeholder="VD: 1 viên"
+                                       ${isView ? 'disabled' : ''}
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tần suất</label>
+                                <input type="text" value="${item.frequency || ''}" 
+                                       onchange="window.prescriptionForm.items[${index}].frequency = this.value"
+                                       placeholder="VD: 2 lần/ngày"
+                                       ${isView ? 'disabled' : ''}
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Thời gian dùng</label>
+                                <input type="text" value="${item.duration || ''}" 
+                                       onchange="window.prescriptionForm.items[${index}].duration = this.value"
+                                       placeholder="VD: 7 ngày"
+                                       ${isView ? 'disabled' : ''}
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                            </div>
+                            <div class="md:col-span-2">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Hướng dẫn sử dụng</label>
+                                <textarea rows="2" 
+                                          onchange="window.prescriptionForm.items[${index}].instructions = this.value"
+                                          placeholder="VD: Uống sau bữa ăn"
+                                          ${isView ? 'disabled' : ''}
+                                          class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">${item.instructions || ''}</textarea>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+
+                this.updateSummary();
+            }
+
+            updateItemDrug(index, drugId) {
+                const drug = this.drugs.find(d => d.id === drugId);
+                if (drug) {
+                    this.items[index].drugId = drug.id;
+                    this.items[index].drugName = drug.name;
+                    this.items[index].unitPrice = drug.price;
+                    this.renderItems();
+                }
+            }
+
+            updateItemQuantity(index, quantity) {
+                this.items[index].quantity = parseInt(quantity) || 1;
+                this.updateSummary();
+            }
+
+            updateSummary() {
+                const totalItems = this.items.length;
+                const totalQuantity = this.items.reduce((sum, item) => sum + item.quantity, 0);
+                const totalAmount = this.items.reduce((sum, item) => sum + (item.quantity * item.unitPrice), 0);
+
+                document.getElementById('totalItems').textContent = totalItems;
+                document.getElementById('totalQuantity').textContent = totalQuantity;
+                document.getElementById('totalAmount').textContent = formatCurrency(totalAmount);
+            }
+
+            attachEventListeners() {
+                const form = document.getElementById('prescriptionForm');
+                form.addEventListener('submit', (e) => this.handleSubmit(e));
+            }
+
+            async handleSubmit(e) {
+                e.preventDefault();
+
+                if (this.items.length === 0) {
+                    showToast('Vui lòng thêm ít nhất một loại thuốc', 'error');
+                    return;
+                }
+
+                const formData = {
+                    patientName: document.getElementById('patientName').value,
+                    patientPhone: document.getElementById('patientPhone').value,
+                    patientDob: document.getElementById('patientDob').value,
+                    patientGender: document.getElementById('patientGender').value,
+                    patientAddress: document.getElementById('patientAddress').value,
+                    doctorName: document.getElementById('doctorName').value,
+                    doctorSpecialty: document.getElementById('doctorSpecialty').value,
+                    prescribedDate: document.getElementById('prescribedDate').value,
+                    doctorLicense: document.getElementById('doctorLicense').value,
+                    diagnosis: document.getElementById('diagnosis').value,
+                    notes: document.getElementById('notes').value,
+                    items: this.items.map(item => ({
+                        drugId: item.drugId,
+                        quantity: item.quantity,
+                        dosage: item.dosage,
+                        frequency: item.frequency,
+                        duration: item.duration,
+                        instructions: item.instructions
+                    }))
+                };
+
+                try {
+                    if (this.prescriptionId) {
+                        await api.sales.prescriptions.update(this.prescriptionId, formData);
+                        showToast('Cập nhật đơn thuốc thành công', 'success');
+                    } else {
+                        await api.sales.prescriptions.create(formData);
+                        showToast('Tạo đơn thuốc thành công', 'success');
+                    }
+                    setTimeout(() => window.location.href = './prescriptions-list.html', 1500);
+                } catch (error) {
+                    console.error('Save prescription error:', error);
+                    showToast('Không thể lưu đơn thuốc', 'error');
+                }
+            }
+        }
+
+        // Initialize page
+        window.prescriptionForm = new PrescriptionsFormPage();
+    </script>
+</body>
+</html>

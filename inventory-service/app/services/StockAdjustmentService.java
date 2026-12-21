@@ -6,8 +6,11 @@ import models.adjustments.StockAdjustmentCreateRequest;
 import models.adjustments.StockAdjustmentItem;
 import models.adjustments.StockAdjustmentItemRequest;
 import models.adjustments.StockAdjustmentLedgerResponse;
+import models.stocktakes.Stocktake;
+import models.stocktakes.StocktakeItem;
 import repositories.adjustments.InMemoryStockAdjustmentRepository;
 import repositories.adjustments.StockAdjustmentRepository;
+import repositories.stocktakes.StocktakeRepository;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -28,14 +31,18 @@ import java.util.Optional;
 public class StockAdjustmentService {
 
     private final StockAdjustmentRepository repository;
+    private final StocktakeRepository stocktakeRepository;
 
     @Inject
-    public StockAdjustmentService(StockAdjustmentRepository repository) {
+    public StockAdjustmentService(
+            StockAdjustmentRepository repository,
+            StocktakeRepository stocktakeRepository) {
         this.repository = repository;
+        this.stocktakeRepository = stocktakeRepository;
     }
 
     public StockAdjustmentService() {
-        this(new InMemoryStockAdjustmentRepository());
+        this(new InMemoryStockAdjustmentRepository(), null);
     }
 
     public StockAdjustment createAdjustment(
@@ -163,6 +170,71 @@ public class StockAdjustmentService {
             adjustment.setNote(req.getReason());
         }
         return repository.save(adjustment);
+    }
+
+    /**
+     * [BE-70] Tạo phiếu điều chỉnh tồn từ phiếu kiểm kê đã hoàn tất.
+     * Chỉ những dòng có discrepancy khác 0 mới được tạo thành adjustment item.
+     */
+    public StockAdjustment generateFromStocktake(Long stocktakeId) {
+        if (stocktakeId == null) {
+            throw new IllegalArgumentException("stocktakeId không được để trống");
+        }
+
+        if (stocktakeRepository == null) {
+            throw new IllegalStateException("StocktakeRepository not injected - cannot generate from stocktake");
+        }
+
+        // Fetch completed stocktake
+        Stocktake stocktake = stocktakeRepository.findById(stocktakeId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu kiểm kê ID: " + stocktakeId));
+
+        // Verify stocktake is completed
+        if (!Stocktake.STATUS_COMPLETED.equals(stocktake.getStatus())) {
+            throw new IllegalStateException(
+                "Chỉ có thể tạo phiếu điều chỉnh từ kiểm kê đã hoàn tất. " +
+                "Phiếu #" + stocktakeId + " đang ở trạng thái: " + stocktake.getStatus());
+        }
+
+        // Build adjustment items from stocktake discrepancies
+        List<StockAdjustmentItemRequest> adjustmentItems = new ArrayList<>();
+        
+        if (stocktake.getItems() != null) {
+            for (StocktakeItem item : stocktake.getItems()) {
+                // Only create adjustment for items with discrepancy
+                if (item.getDiscrepancy() != 0) {
+                    StockAdjustmentItemRequest adjReq = new StockAdjustmentItemRequest();
+                    adjReq.setDrugId(item.getDrugId());
+                    adjReq.setLotId(item.getLotId());
+                    adjReq.setLotNumber(item.getLotNumber());
+                    adjReq.setAdjustmentQuantity(item.getDiscrepancy());
+                    
+                    String reason = "Điều chỉnh từ kiểm kê " + stocktake.getStocktakeCode();
+                    if (item.getReason() != null && !item.getReason().isBlank()) {
+                        reason += " - " + item.getReason();
+                    }
+                    adjReq.setReason(reason);
+                    
+                    adjustmentItems.add(adjReq);
+                }
+            }
+        }
+
+        // If no discrepancies, return null or empty adjustment
+        if (adjustmentItems.isEmpty()) {
+            return null; // No adjustment needed
+        }
+
+        // Create adjustment request
+        StockAdjustmentCreateRequest req = new StockAdjustmentCreateRequest();
+        req.setBranchId(stocktake.getBranchId());
+        req.setReason("Điều chỉnh từ kiểm kê " + stocktake.getStocktakeCode());
+        req.setNote("Tự động tạo từ phiếu kiểm kê #" + stocktakeId);
+        req.setItems(adjustmentItems);
+        req.setCreatedBy(stocktake.getCompletedBy() != null ? stocktake.getCompletedBy() : stocktake.getCreatedBy());
+
+        // Create adjustment using existing logic
+        return createAdjustment(req, stocktake.getBranchId(), req.getCreatedBy());
     }
 
     /**

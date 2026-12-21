@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bán hàng - POS</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, showToast, showConfirm, formatDateTime } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class POSPage {
+            constructor() {
+                this.cart = [];
+                this.customer = null;
+                this.prescription = null;
+                this.currentShift = null;
+                this.selectedDrug = null;
+            }
+
+            async init() {
+                await this.checkShift();
+                this.render();
+                this.attachEvents();
+            }
+
+            async checkShift() {
+                try {
+                    const response = await API.Sales.getCurrentShift();
+                    this.currentShift = response.data;
+                    if (!this.currentShift) {
+                        showToast('Chưa mở ca làm việc. Vui lòng mở ca trước khi bán hàng.', 'warning');
+                        setTimeout(() => {
+                            window.location.href = '/src/pages/sales/shifts-open.html';
+                        }, 2000);
+                    }
+                } catch (error) {
+                    console.error('Error checking shift:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6">
+                        <h1 class="text-2xl font-bold text-gray-800">Bán hàng (POS)</h1>
+                        ${this.currentShift ? `
+                            <p class="text-sm text-gray-600 mt-1">
+                                Ca làm việc: <span class="font-semibold">${this.currentShift.shiftName}</span> | 
+                                Thu ngân: <span class="font-semibold">${user.fullName}</span>
+                            </p>
+                        ` : ''}
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                        <!-- Left: Drug Search & Cart -->
+                        <div class="lg:col-span-2 space-y-6">
+                            <!-- Drug Search -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h2 class="text-lg font-semibold mb-4">Tìm thuốc</h2>
+                                <div class="flex gap-2 mb-4">
+                                    <input type="text" id="drugSearch" placeholder="Tìm theo tên, mã thuốc, hoặc quét barcode..." 
+                                        class="flex-1 px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <button id="scanBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                        <i class="fas fa-barcode mr-2"></i>Quét
+                                    </button>
+                                </div>
+                                <div id="searchResults" class="space-y-2 max-h-96 overflow-y-auto"></div>
+                            </div>
+
+                            <!-- Cart -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h2 class="text-lg font-semibold mb-4">Giỏ hàng</h2>
+                                <div class="overflow-x-auto">
+                                    <table class="min-w-full divide-y divide-gray-200">
+                                        <thead class="bg-gray-50">
+                                            <tr>
+                                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Thuốc</th>
+                                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Đơn giá</th>
+                                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">SL</th>
+                                                <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Thành tiền</th>
+                                                <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Thao tác</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="cartItems" class="bg-white divide-y divide-gray-200">
+                                            <tr>
+                                                <td colspan="5" class="px-4 py-8 text-center text-gray-500">
+                                                    Giỏ hàng trống
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right: Payment -->
+                        <div class="space-y-6">
+                            <!-- Customer Info -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h2 class="text-lg font-semibold mb-4">Khách hàng</h2>
+                                <div id="customerInfo">
+                                    <button id="selectCustomerBtn" class="w-full px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-blue-500 hover:text-blue-500">
+                                        <i class="fas fa-user-plus mr-2"></i>Chọn khách hàng
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Prescription -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h2 class="text-lg font-semibold mb-4">Đơn thuốc</h2>
+                                <div id="prescriptionInfo">
+                                    <button id="selectPrescriptionBtn" class="w-full px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-blue-500 hover:text-blue-500">
+                                        <i class="fas fa-file-prescription mr-2"></i>Chọn đơn thuốc
+                                    </button>
+                                </div>
+                            </div>
+
+                            <!-- Payment Summary -->
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <h2 class="text-lg font-semibold mb-4">Thanh toán</h2>
+                                <div class="space-y-3">
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-600">Tạm tính:</span>
+                                        <span id="subtotal" class="font-medium">0 ₫</span>
+                                    </div>
+                                    <div class="flex justify-between items-center text-sm">
+                                        <span class="text-gray-600">Giảm giá:</span>
+                                        <div class="flex items-center gap-2">
+                                            <input type="number" id="discountPercent" value="0" min="0" max="100" 
+                                                class="w-16 px-2 py-1 border rounded text-right text-sm">
+                                            <span>%</span>
+                                            <span id="discountAmount" class="font-medium">0 ₫</span>
+                                        </div>
+                                    </div>
+                                    <div class="flex justify-between text-sm">
+                                        <span class="text-gray-600">VAT (10%):</span>
+                                        <span id="vatAmount" class="font-medium">0 ₫</span>
+                                    </div>
+                                    <div class="border-t pt-3 flex justify-between text-lg font-bold">
+                                        <span>Tổng cộng:</span>
+                                        <span id="totalAmount" class="text-blue-600">0 ₫</span>
+                                    </div>
+                                    <div class="border-t pt-3">
+                                        <label class="block text-sm text-gray-600 mb-2">Tiền khách đưa:</label>
+                                        <input type="number" id="cashReceived" 
+                                            class="w-full px-4 py-2 border rounded-lg text-right text-lg font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                            placeholder="0">
+                                    </div>
+                                    <div class="flex justify-between text-lg font-bold">
+                                        <span>Tiền thừa:</span>
+                                        <span id="changeAmount" class="text-green-600">0 ₫</span>
+                                    </div>
+                                    <div class="pt-3 space-y-2">
+                                        <button id="payBtn" class="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold disabled:bg-gray-300 disabled:cursor-not-allowed">
+                                            <i class="fas fa-check-circle mr-2"></i>Thanh toán
+                                        </button>
+                                        <button id="clearCartBtn" class="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                            <i class="fas fa-times mr-2"></i>Hủy đơn
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Customer Modal -->
+                    <div id="customerModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
+                        <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl mx-4 max-h-[90vh] overflow-y-auto">
+                            <div class="p-6 border-b">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-xl font-semibold">Chọn khách hàng</h3>
+                                    <button id="closeCustomerModal" class="text-gray-500 hover:text-gray-700">
+                                        <i class="fas fa-times text-xl"></i>
+                                    </button>
+                                </div>
+                                <input type="text" id="customerSearchModal" placeholder="Tìm theo tên hoặc số điện thoại..." 
+                                    class="w-full mt-4 px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div id="customerList" class="p-6"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Bán hàng', url: '#' },
+                    { label: 'POS', url: '/src/pages/sales/pos.html' }
+                ]);
+            }
+
+            attachEvents() {
+                // Drug search
+                const drugSearch = document.getElementById('drugSearch');
+                let searchTimeout;
+                drugSearch.addEventListener('input', (e) => {
+                    clearTimeout(searchTimeout);
+                    searchTimeout = setTimeout(() => {
+                        this.searchDrugs(e.target.value);
+                    }, 300);
+                });
+
+                // Discount calculation
+                document.getElementById('discountPercent').addEventListener('input', () => {
+                    this.calculateTotal();
+                });
+
+                // Cash received calculation
+                document.getElementById('cashReceived').addEventListener('input', () => {
+                    this.calculateChange();
+                });
+
+                // Customer modal
+                document.getElementById('selectCustomerBtn').addEventListener('click', () => {
+                    this.openCustomerModal();
+                });
+                document.getElementById('closeCustomerModal').addEventListener('click', () => {
+                    document.getElementById('customerModal').classList.add('hidden');
+                });
+
+                // Customer search in modal
+                document.getElementById('customerSearchModal').addEventListener('input', (e) => {
+                    this.searchCustomers(e.target.value);
+                });
+
+                // Payment
+                document.getElementById('payBtn').addEventListener('click', () => {
+                    this.processPayment();
+                });
+
+                // Clear cart
+                document.getElementById('clearCartBtn').addEventListener('click', () => {
+                    this.clearCart();
+                });
+            }
+
+            async searchDrugs(keyword) {
+                if (!keyword || keyword.length < 2) {
+                    document.getElementById('searchResults').innerHTML = '';
+                    return;
+                }
+
+                try {
+                    const response = await API.Sales.searchDrugs({ keyword });
+                    const drugs = response.data;
+
+                    const resultsHtml = drugs.map(drug => `
+                        <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer drug-item" data-drug='${JSON.stringify(drug)}'>
+                            <div class="flex justify-between items-start">
+                                <div class="flex-1">
+                                    <h4 class="font-semibold text-gray-800">${drug.drugName}</h4>
+                                    <p class="text-sm text-gray-600">${drug.activeIngredient || ''}</p>
+                                    <p class="text-sm text-gray-500">Tồn kho: ${drug.availableQuantity || 0} ${drug.unitName || ''}</p>
+                                </div>
+                                <div class="text-right">
+                                    <p class="font-bold text-blue-600">${formatCurrency(drug.sellingPrice)}</p>
+                                    <button class="mt-2 px-3 py-1 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 add-to-cart-btn">
+                                        <i class="fas fa-plus mr-1"></i>Thêm
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    `).join('');
+
+                    document.getElementById('searchResults').innerHTML = resultsHtml || '<p class="text-gray-500 text-center py-4">Không tìm thấy thuốc</p>';
+
+                    // Attach add to cart events
+                    document.querySelectorAll('.add-to-cart-btn').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            const drugItem = e.target.closest('.drug-item');
+                            const drug = JSON.parse(drugItem.dataset.drug);
+                            this.addToCart(drug);
+                        });
+                    });
+
+                } catch (error) {
+                    console.error('Error searching drugs:', error);
+                    showToast('Lỗi khi tìm kiếm thuốc', 'error');
+                }
+            }
+
+            addToCart(drug) {
+                const existingItem = this.cart.find(item => item.drugId === drug.drugId);
+                
+                if (existingItem) {
+                    existingItem.quantity += 1;
+                } else {
+                    this.cart.push({
+                        drugId: drug.drugId,
+                        drugName: drug.drugName,
+                        unitName: drug.unitName,
+                        sellingPrice: drug.sellingPrice,
+                        quantity: 1,
+                        availableQuantity: drug.availableQuantity
+                    });
+                }
+
+                this.renderCart();
+                this.calculateTotal();
+                showToast('Đã thêm vào giỏ hàng', 'success');
+            }
+
+            renderCart() {
+                const tbody = document.getElementById('cartItems');
+                
+                if (this.cart.length === 0) {
+                    tbody.innerHTML = `
+                        <tr>
+                            <td colspan="5" class="px-4 py-8 text-center text-gray-500">
+                                Giỏ hàng trống
+                            </td>
+                        </tr>
+                    `;
+                    return;
+                }
+
+                tbody.innerHTML = this.cart.map((item, index) => `
+                    <tr>
+                        <td class="px-4 py-3">
+                            <div class="font-medium text-gray-800">${item.drugName}</div>
+                            <div class="text-sm text-gray-500">${item.unitName}</div>
+                        </td>
+                        <td class="px-4 py-3">${formatCurrency(item.sellingPrice)}</td>
+                        <td class="px-4 py-3">
+                            <div class="flex items-center gap-2">
+                                <button class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 decrease-qty" data-index="${index}">
+                                    <i class="fas fa-minus text-xs"></i>
+                                </button>
+                                <input type="number" value="${item.quantity}" min="1" max="${item.availableQuantity}"
+                                    class="w-16 px-2 py-1 border rounded text-center cart-qty" data-index="${index}">
+                                <button class="px-2 py-1 bg-gray-200 rounded hover:bg-gray-300 increase-qty" data-index="${index}">
+                                    <i class="fas fa-plus text-xs"></i>
+                                </button>
+                            </div>
+                        </td>
+                        <td class="px-4 py-3 font-medium">${formatCurrency(item.sellingPrice * item.quantity)}</td>
+                        <td class="px-4 py-3 text-right">
+                            <button class="text-red-600 hover:text-red-800 remove-item" data-index="${index}">
+                                <i class="fas fa-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `).join('');
+
+                // Attach cart events
+                document.querySelectorAll('.decrease-qty').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const index = parseInt(e.target.closest('button').dataset.index);
+                        if (this.cart[index].quantity > 1) {
+                            this.cart[index].quantity--;
+                            this.renderCart();
+                            this.calculateTotal();
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.increase-qty').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const index = parseInt(e.target.closest('button').dataset.index);
+                        if (this.cart[index].quantity < this.cart[index].availableQuantity) {
+                            this.cart[index].quantity++;
+                            this.renderCart();
+                            this.calculateTotal();
+                        } else {
+                            showToast('Vượt quá số lượng tồn kho', 'warning');
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.cart-qty').forEach(input => {
+                    input.addEventListener('change', (e) => {
+                        const index = parseInt(e.target.dataset.index);
+                        const newQty = parseInt(e.target.value);
+                        if (newQty > 0 && newQty <= this.cart[index].availableQuantity) {
+                            this.cart[index].quantity = newQty;
+                            this.calculateTotal();
+                        } else {
+                            e.target.value = this.cart[index].quantity;
+                            showToast('Số lượng không hợp lệ', 'warning');
+                        }
+                    });
+                });
+
+                document.querySelectorAll('.remove-item').forEach(btn => {
+                    btn.addEventListener('click', (e) => {
+                        const index = parseInt(e.target.closest('button').dataset.index);
+                        this.cart.splice(index, 1);
+                        this.renderCart();
+                        this.calculateTotal();
+                        showToast('Đã xóa khỏi giỏ hàng', 'info');
+                    });
+                });
+            }
+
+            calculateTotal() {
+                const subtotal = this.cart.reduce((sum, item) => sum + (item.sellingPrice * item.quantity), 0);
+                const discountPercent = parseFloat(document.getElementById('discountPercent').value) || 0;
+                const discountAmount = subtotal * discountPercent / 100;
+                const afterDiscount = subtotal - discountAmount;
+                const vatAmount = afterDiscount * 0.1;
+                const total = afterDiscount + vatAmount;
+
+                document.getElementById('subtotal').textContent = formatCurrency(subtotal);
+                document.getElementById('discountAmount').textContent = formatCurrency(discountAmount);
+                document.getElementById('vatAmount').textContent = formatCurrency(vatAmount);
+                document.getElementById('totalAmount').textContent = formatCurrency(total);
+
+                this.calculateChange();
+            }
+
+            calculateChange() {
+                const total = this.getTotal();
+                const cashReceived = parseFloat(document.getElementById('cashReceived').value) || 0;
+                const change = cashReceived - total;
+                
+                document.getElementById('changeAmount').textContent = formatCurrency(Math.max(0, change));
+                
+                const payBtn = document.getElementById('payBtn');
+                payBtn.disabled = this.cart.length === 0 || cashReceived < total;
+            }
+
+            getTotal() {
+                const subtotal = this.cart.reduce((sum, item) => sum + (item.sellingPrice * item.quantity), 0);
+                const discountPercent = parseFloat(document.getElementById('discountPercent').value) || 0;
+                const discountAmount = subtotal * discountPercent / 100;
+                const afterDiscount = subtotal - discountAmount;
+                const vatAmount = afterDiscount * 0.1;
+                return afterDiscount + vatAmount;
+            }
+
+            async openCustomerModal() {
+                document.getElementById('customerModal').classList.remove('hidden');
+                await this.searchCustomers('');
+            }
+
+            async searchCustomers(keyword) {
+                try {
+                    const response = await API.Catalog.getCustomers({ keyword, page: 1, pageSize: 20 });
+                    const customers = response.data.items;
+
+                    const listHtml = `
+                        <div class="space-y-2">
+                            <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer customer-item" data-customer='null'>
+                                <p class="font-medium">Khách lẻ</p>
+                            </div>
+                            ${customers.map(customer => `
+                                <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer customer-item" data-customer='${JSON.stringify(customer)}'>
+                                    <p class="font-medium">${customer.customerName}</p>
+                                    <p class="text-sm text-gray-600">${customer.phone || ''}</p>
+                                </div>
+                            `).join('')}
+                        </div>
+                    `;
+
+                    document.getElementById('customerList').innerHTML = listHtml;
+
+                    document.querySelectorAll('.customer-item').forEach(item => {
+                        item.addEventListener('click', () => {
+                            const customerData = item.dataset.customer;
+                            this.customer = customerData === 'null' ? null : JSON.parse(customerData);
+                            this.updateCustomerInfo();
+                            document.getElementById('customerModal').classList.add('hidden');
+                        });
+                    });
+                } catch (error) {
+                    console.error('Error searching customers:', error);
+                }
+            }
+
+            updateCustomerInfo() {
+                const container = document.getElementById('customerInfo');
+                if (!this.customer) {
+                    container.innerHTML = `
+                        <button id="selectCustomerBtn" class="w-full px-4 py-2 border-2 border-dashed border-gray-300 rounded-lg text-gray-500 hover:border-blue-500 hover:text-blue-500">
+                            <i class="fas fa-user-plus mr-2"></i>Khách lẻ (Chọn khách hàng)
+                        </button>
+                    `;
+                } else {
+                    container.innerHTML = `
+                        <div class="border rounded-lg p-3 bg-blue-50">
+                            <div class="flex justify-between items-start">
+                                <div>
+                                    <p class="font-medium text-gray-800">${this.customer.customerName}</p>
+                                    <p class="text-sm text-gray-600">${this.customer.phone || ''}</p>
+                                </div>
+                                <button id="clearCustomerBtn" class="text-red-600 hover:text-red-800">
+                                    <i class="fas fa-times"></i>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                    document.getElementById('clearCustomerBtn').addEventListener('click', () => {
+                        this.customer = null;
+                        this.updateCustomerInfo();
+                    });
+                }
+                
+                // Reattach select customer button event
+                const selectBtn = document.getElementById('selectCustomerBtn');
+                if (selectBtn) {
+                    selectBtn.addEventListener('click', () => {
+                        this.openCustomerModal();
+                    });
+                }
+            }
+
+            async processPayment() {
+                if (this.cart.length === 0) {
+                    showToast('Giỏ hàng trống', 'warning');
+                    return;
+                }
+
+                const total = this.getTotal();
+                const cashReceived = parseFloat(document.getElementById('cashReceived').value) || 0;
+
+                if (cashReceived < total) {
+                    showToast('Tiền khách đưa không đủ', 'warning');
+                    return;
+                }
+
+                const confirmed = await showConfirm('Xác nhận thanh toán?');
+                if (!confirmed) return;
+
+                try {
+                    const subtotal = this.cart.reduce((sum, item) => sum + (item.sellingPrice * item.quantity), 0);
+                    const discountPercent = parseFloat(document.getElementById('discountPercent').value) || 0;
+                    const discountAmount = subtotal * discountPercent / 100;
+
+                    const invoiceData = {
+                        customerId: this.customer?.customerId || null,
+                        prescriptionId: this.prescription?.prescriptionId || null,
+                        totalAmount: total,
+                        discountPercent: discountPercent,
+                        discountAmount: discountAmount,
+                        cashReceived: cashReceived,
+                        changeAmount: cashReceived - total,
+                        items: this.cart.map(item => ({
+                            drugId: item.drugId,
+                            quantity: item.quantity,
+                            unitPrice: item.sellingPrice,
+                            totalPrice: item.sellingPrice * item.quantity
+                        }))
+                    };
+
+                    const response = await API.Sales.createInvoice(invoiceData);
+                    showToast('Thanh toán thành công!', 'success');
+                    
+                    // Print invoice (optional)
+                    const print = await showConfirm('In hóa đơn?');
+                    if (print) {
+                        window.open(`/src/pages/sales/invoice-print.html?id=${response.data.invoiceId}`, '_blank');
+                    }
+
+                    // Clear cart and reset
+                    this.clearCart();
+                    document.getElementById('drugSearch').value = '';
+                    document.getElementById('searchResults').innerHTML = '';
+
+                } catch (error) {
+                    console.error('Error processing payment:', error);
+                    showToast('Lỗi khi thanh toán: ' + (error.message || 'Vui lòng thử lại'), 'error');
+                }
+            }
+
+            async clearCart() {
+                if (this.cart.length === 0) return;
+                
+                const confirmed = await showConfirm('Xóa tất cả sản phẩm trong giỏ hàng?');
+                if (!confirmed) return;
+
+                this.cart = [];
+                this.customer = null;
+                this.prescription = null;
+                document.getElementById('discountPercent').value = 0;
+                document.getElementById('cashReceived').value = '';
+                this.renderCart();
+                this.calculateTotal();
+                this.updateCustomerInfo();
+            }
+        }
+
+        // Initialize
+        const page = new POSPage();
+        page.init();
+    </script>
+</body>
+</html>

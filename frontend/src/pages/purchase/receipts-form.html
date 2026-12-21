@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phiếu nhập hàng</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class ReceiptFormPage {
+            constructor() {
+                this.receiptId = getUrlParam('id');
+                this.orderId = getUrlParam('orderId');
+                this.isEdit = !!this.receiptId;
+                this.items = [];
+                this.suppliers = [];
+            }
+
+            async init() {
+                await this.loadSuppliers();
+                this.render();
+                this.attachEvents();
+                
+                if (this.orderId) {
+                    await this.loadOrderData();
+                } else if (this.isEdit) {
+                    await this.loadReceiptData();
+                }
+            }
+
+            async loadSuppliers() {
+                try {
+                    const response = await API.Catalog.getSuppliers({ page: 1, pageSize: 100 });
+                    this.suppliers = response.data.items;
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="max-w-6xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật phiếu nhập' : 'Tạo phiếu nhập hàng'}
+                                </h1>
+                            </div>
+                            <a href="/src/pages/purchase/receipts-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div class="lg:col-span-2 space-y-6">
+                                <div class="bg-white rounded-lg shadow p-6">
+                                    <h3 class="text-lg font-semibold mb-4">Thông tin phiếu nhập</h3>
+                                    <form id="receiptForm">
+                                        <div class="space-y-4">
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                                    Nhà cung cấp <span class="text-red-500">*</span>
+                                                </label>
+                                                <select id="supplierId" required
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                                    <option value="">Chọn nhà cung cấp</option>
+                                                    ${this.suppliers.map(s => `
+                                                        <option value="${s.supplierId}">${s.supplierName}</option>
+                                                    `).join('')}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                                    Ngày nhập <span class="text-red-500">*</span>
+                                                </label>
+                                                <input type="date" id="receiptDate" required
+                                                    value="${new Date().toISOString().split('T')[0]}"
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                            </div>
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">
+                                                    Số hóa đơn NCC
+                                                </label>
+                                                <input type="text" id="invoiceNumber"
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                    placeholder="Số hóa đơn từ nhà cung cấp">
+                                            </div>
+                                            <div>
+                                                <label class="block text-sm font-medium text-gray-700 mb-2">Ghi chú</label>
+                                                <textarea id="notes" rows="3"
+                                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                                                    placeholder="Ghi chú về phiếu nhập..."></textarea>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+
+                                <div class="bg-white rounded-lg shadow p-6">
+                                    <div class="flex justify-between items-center mb-4">
+                                        <h3 class="text-lg font-semibold">Chi tiết nhập hàng</h3>
+                                        <button id="addItemBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                            <i class="fas fa-plus mr-2"></i>Thêm thuốc
+                                        </button>
+                                    </div>
+                                    <div class="overflow-x-auto">
+                                        <table class="min-w-full divide-y divide-gray-200">
+                                            <thead class="bg-gray-50">
+                                                <tr>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Thuốc</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">Lô</th>
+                                                    <th class="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase">HSD</th>
+                                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Đơn giá</th>
+                                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">SL</th>
+                                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Thành tiền</th>
+                                                    <th class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase">Thao tác</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody id="itemsTable" class="bg-white divide-y divide-gray-200"></tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="lg:col-span-1">
+                                <div class="bg-white rounded-lg shadow p-6 sticky top-4">
+                                    <h3 class="text-lg font-semibold mb-4">Tổng kết</h3>
+                                    <div class="space-y-3">
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-600">Tổng tiền hàng:</span>
+                                            <span id="totalAmount" class="font-medium">0 ₫</span>
+                                        </div>
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-600">Giảm giá:</span>
+                                            <input type="number" id="discountAmount" value="0" min="0"
+                                                class="w-32 px-2 py-1 border rounded text-right text-sm">
+                                        </div>
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-600">VAT (10%):</span>
+                                            <span id="vatAmount" class="font-medium">0 ₫</span>
+                                        </div>
+                                        <div class="border-t pt-3 flex justify-between text-lg font-bold">
+                                            <span>Tổng cộng:</span>
+                                            <span id="finalAmount" class="text-blue-600">0 ₫</span>
+                                        </div>
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-600">Đã thanh toán:</span>
+                                            <input type="number" id="paidAmount" value="0" min="0"
+                                                class="w-32 px-2 py-1 border rounded text-right text-sm">
+                                        </div>
+                                        <div class="flex justify-between text-sm">
+                                            <span class="text-gray-600">Còn nợ:</span>
+                                            <span id="debtAmount" class="font-medium text-red-600">0 ₫</span>
+                                        </div>
+                                        <div class="pt-3 space-y-2">
+                                            <button id="submitBtn" class="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
+                                                <i class="fas fa-save mr-2"></i>${this.isEdit ? 'Cập nhật' : 'Tạo phiếu nhập'}
+                                            </button>
+                                            <button id="cancelBtn" class="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                                Hủy
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Add Item Modal -->
+                    <div id="addItemModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center">
+                        <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl mx-4 max-h-[90vh] overflow-y-auto">
+                            <div class="p-6 border-b">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-xl font-semibold">Thêm thuốc vào phiếu nhập</h3>
+                                    <button id="closeModal" class="text-gray-500 hover:text-gray-700">
+                                        <i class="fas fa-times text-xl"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="p-6">
+                                <input type="text" id="drugSearchModal" placeholder="Tìm thuốc..." 
+                                    class="w-full px-4 py-2 border rounded-lg mb-4">
+                                <div id="drugSearchResults"></div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Nhập hàng', url: '#' },
+                    { label: 'Phiếu nhập', url: '/src/pages/purchase/receipts-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Tạo mới', url: '#' }
+                ]);
+
+                this.renderItems();
+            }
+
+            attachEvents() {
+                document.getElementById('addItemBtn').addEventListener('click', () => {
+                    document.getElementById('addItemModal').classList.remove('hidden');
+                });
+
+                document.getElementById('closeModal')?.addEventListener('click', () => {
+                    document.getElementById('addItemModal').classList.add('hidden');
+                });
+
+                document.getElementById('submitBtn').addEventListener('click', () => {
+                    this.saveReceipt();
+                });
+
+                document.getElementById('cancelBtn').addEventListener('click', () => {
+                    window.location.href = '/src/pages/purchase/receipts-list.html';
+                });
+
+                ['discountAmount', 'paidAmount'].forEach(id => {
+                    document.getElementById(id)?.addEventListener('input', () => {
+                        this.calculateTotal();
+                    });
+                });
+
+                let searchTimeout;
+                document.getElementById('drugSearchModal')?.addEventListener('input', (e) => {
+                    clearTimeout(searchTimeout);
+                    searchTimeout = setTimeout(() => {
+                        this.searchDrugs(e.target.value);
+                    }, 300);
+                });
+            }
+
+            async searchDrugs(keyword) {
+                if (!keyword || keyword.length < 2) return;
+
+                try {
+                    const response = await API.Catalog.getDrugs({ keyword, page: 1, pageSize: 20 });
+                    const drugs = response.data.items;
+
+                    const html = drugs.map(drug => `
+                        <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer mb-2" 
+                             onclick="window.addDrugToReceipt('${drug.drugId}', '${drug.drugName}', ${drug.importPrice || 0})">
+                            <div class="flex justify-between">
+                                <div>
+                                    <p class="font-medium">${drug.drugName}</p>
+                                    <p class="text-sm text-gray-600">${drug.unitName}</p>
+                                </div>
+                                <p class="font-bold text-blue-600">${formatCurrency(drug.importPrice || 0)}</p>
+                            </div>
+                        </div>
+                    `).join('');
+
+                    document.getElementById('drugSearchResults').innerHTML = html || '<p class="text-center text-gray-500">Không tìm thấy</p>';
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            addItem(drugId, drugName, unitPrice) {
+                this.items.push({
+                    drugId,
+                    drugName,
+                    unitPrice,
+                    quantity: 1,
+                    lotNumber: '',
+                    expiryDate: ''
+                });
+                this.renderItems();
+                document.getElementById('addItemModal').classList.add('hidden');
+            }
+
+            renderItems() {
+                const tbody = document.getElementById('itemsTable');
+                if (this.items.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-gray-500">Chưa có thuốc nào</td></tr>';
+                } else {
+                    tbody.innerHTML = this.items.map((item, idx) => `
+                        <tr>
+                            <td class="px-4 py-3">${item.drugName}</td>
+                            <td class="px-4 py-3">
+                                <input type="text" value="${item.lotNumber}" placeholder="Số lô"
+                                    class="w-24 px-2 py-1 border rounded item-lot" data-idx="${idx}">
+                            </td>
+                            <td class="px-4 py-3">
+                                <input type="date" value="${item.expiryDate}"
+                                    class="w-32 px-2 py-1 border rounded text-sm item-expiry" data-idx="${idx}">
+                            </td>
+                            <td class="px-4 py-3 text-right">${formatCurrency(item.unitPrice)}</td>
+                            <td class="px-4 py-3 text-right">
+                                <input type="number" value="${item.quantity}" min="1"
+                                    class="w-20 px-2 py-1 border rounded text-right item-qty" data-idx="${idx}">
+                            </td>
+                            <td class="px-4 py-3 text-right font-semibold">${formatCurrency(item.unitPrice * item.quantity)}</td>
+                            <td class="px-4 py-3 text-right">
+                                <button class="text-red-600 hover:text-red-800 remove-item" data-idx="${idx}">
+                                    <i class="fas fa-trash"></i>
+                                </button>
+                            </td>
+                        </tr>
+                    `).join('');
+
+                    // Attach events
+                    document.querySelectorAll('.item-lot').forEach(input => {
+                        input.addEventListener('change', (e) => {
+                            this.items[e.target.dataset.idx].lotNumber = e.target.value;
+                        });
+                    });
+
+                    document.querySelectorAll('.item-expiry').forEach(input => {
+                        input.addEventListener('change', (e) => {
+                            this.items[e.target.dataset.idx].expiryDate = e.target.value;
+                        });
+                    });
+
+                    document.querySelectorAll('.item-qty').forEach(input => {
+                        input.addEventListener('change', (e) => {
+                            this.items[e.target.dataset.idx].quantity = parseInt(e.target.value) || 1;
+                            this.renderItems();
+                        });
+                    });
+
+                    document.querySelectorAll('.remove-item').forEach(btn => {
+                        btn.addEventListener('click', (e) => {
+                            this.items.splice(e.target.closest('button').dataset.idx, 1);
+                            this.renderItems();
+                        });
+                    });
+                }
+
+                this.calculateTotal();
+            }
+
+            calculateTotal() {
+                const subtotal = this.items.reduce((sum, i) => sum + (i.unitPrice * i.quantity), 0);
+                const discount = parseFloat(document.getElementById('discountAmount')?.value) || 0;
+                const afterDiscount = subtotal - discount;
+                const vat = afterDiscount * 0.1;
+                const total = afterDiscount + vat;
+                const paid = parseFloat(document.getElementById('paidAmount')?.value) || 0;
+                const debt = total - paid;
+
+                document.getElementById('totalAmount').textContent = formatCurrency(subtotal);
+                document.getElementById('vatAmount').textContent = formatCurrency(vat);
+                document.getElementById('finalAmount').textContent = formatCurrency(total);
+                document.getElementById('debtAmount').textContent = formatCurrency(Math.max(0, debt));
+            }
+
+            async saveReceipt() {
+                if (this.items.length === 0) {
+                    showToast('Vui lòng thêm ít nhất một thuốc', 'warning');
+                    return;
+                }
+
+                const subtotal = this.items.reduce((sum, i) => sum + (i.unitPrice * i.quantity), 0);
+                const discount = parseFloat(document.getElementById('discountAmount').value) || 0;
+                const vat = (subtotal - discount) * 0.1;
+                const total = subtotal - discount + vat;
+
+                const data = {
+                    supplierId: parseInt(document.getElementById('supplierId').value),
+                    receiptDate: document.getElementById('receiptDate').value,
+                    invoiceNumber: document.getElementById('invoiceNumber').value,
+                    totalAmount: total,
+                    discountAmount: discount,
+                    vatAmount: vat,
+                    paidAmount: parseFloat(document.getElementById('paidAmount').value) || 0,
+                    notes: document.getElementById('notes').value,
+                    items: this.items
+                };
+
+                if (!data.supplierId) {
+                    showToast('Vui lòng chọn nhà cung cấp', 'warning');
+                    return;
+                }
+
+                try {
+                    if (this.isEdit) {
+                        await API.Purchase.updateReceipt(this.receiptId, data);
+                        showToast('Cập nhật phiếu nhập thành công!', 'success');
+                    } else {
+                        await API.Purchase.createReceipt(data);
+                        showToast('Tạo phiếu nhập thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/purchase/receipts-list.html';
+                    }, 1000);
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi: ' + (error.message || ''), 'error');
+                }
+            }
+
+            async loadOrderData() {
+                try {
+                    const response = await API.Purchase.getOrderById(this.orderId);
+                    const order = response.data;
+                    
+                    document.getElementById('supplierId').value = order.supplierId;
+                    this.items = (order.items || []).map(item => ({
+                        drugId: item.drugId,
+                        drugName: item.drugName,
+                        unitPrice: item.unitPrice,
+                        quantity: item.quantity,
+                        lotNumber: '',
+                        expiryDate: ''
+                    }));
+                    this.renderItems();
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            async loadReceiptData() {
+                try {
+                    const response = await API.Purchase.getReceiptById(this.receiptId);
+                    const receipt = response.data;
+                    
+                    document.getElementById('supplierId').value = receipt.supplierId;
+                    document.getElementById('receiptDate').value = receipt.receiptDate?.split('T')[0];
+                    document.getElementById('invoiceNumber').value = receipt.invoiceNumber || '';
+                    document.getElementById('discountAmount').value = receipt.discountAmount || 0;
+                    document.getElementById('paidAmount').value = receipt.paidAmount || 0;
+                    document.getElementById('notes').value = receipt.notes || '';
+                    
+                    this.items = receipt.items || [];
+                    this.renderItems();
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+        }
+
+        window.addDrugToReceipt = (drugId, drugName, unitPrice) => {
+            window.pageInstance.addItem(drugId, drugName, unitPrice);
+        };
+
+        const page = new ReceiptFormPage();
+        window.pageInstance = page;
+        page.init();
+    </script>
+</body>
+</html>

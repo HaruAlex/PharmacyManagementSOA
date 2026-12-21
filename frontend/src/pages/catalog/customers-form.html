@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông tin khách hàng</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import FormBuilder from '../../components/FormBuilder.js';
+        import { API } from '../../services/api.js';
+        import { showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class CustomerFormPage {
+            constructor() {
+                this.customerId = getUrlParam('id');
+                this.isEdit = !!this.customerId;
+                this.form = null;
+            }
+
+            async init() {
+                this.render();
+                if (this.isEdit) {
+                    await this.loadCustomerData();
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const fields = [
+                    {
+                        name: 'customerCode',
+                        label: 'Mã khách hàng',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'VD: KH001',
+                        disabled: this.isEdit
+                    },
+                    {
+                        name: 'customerName',
+                        label: 'Tên khách hàng',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'Nhập tên khách hàng'
+                    },
+                    {
+                        name: 'phone',
+                        label: 'Số điện thoại',
+                        type: 'text',
+                        required: true,
+                        placeholder: '0123456789'
+                    },
+                    {
+                        name: 'email',
+                        label: 'Email',
+                        type: 'email',
+                        placeholder: 'email@example.com'
+                    },
+                    {
+                        name: 'dateOfBirth',
+                        label: 'Ngày sinh',
+                        type: 'date'
+                    },
+                    {
+                        name: 'gender',
+                        label: 'Giới tính',
+                        type: 'select',
+                        options: [
+                            { value: '', label: 'Chọn giới tính' },
+                            { value: 'MALE', label: 'Nam' },
+                            { value: 'FEMALE', label: 'Nữ' },
+                            { value: 'OTHER', label: 'Khác' }
+                        ]
+                    },
+                    {
+                        name: 'address',
+                        label: 'Địa chỉ',
+                        type: 'textarea',
+                        rows: 2,
+                        placeholder: 'Nhập địa chỉ'
+                    },
+                    {
+                        name: 'idNumber',
+                        label: 'CMND/CCCD',
+                        type: 'text',
+                        placeholder: 'Số CMND/CCCD'
+                    },
+                    {
+                        name: 'insuranceNumber',
+                        label: 'Số BHYT',
+                        type: 'text',
+                        placeholder: 'Số thẻ bảo hiểm y tế'
+                    },
+                    {
+                        name: 'customerType',
+                        label: 'Loại khách hàng',
+                        type: 'select',
+                        options: [
+                            { value: 'REGULAR', label: 'Khách lẻ' },
+                            { value: 'VIP', label: 'Khách VIP' },
+                            { value: 'WHOLESALE', label: 'Khách sỉ' }
+                        ]
+                    },
+                    {
+                        name: 'discountPercent',
+                        label: 'Chiết khấu (%)',
+                        type: 'number',
+                        placeholder: '0',
+                        min: 0,
+                        max: 100
+                    },
+                    {
+                        name: 'notes',
+                        label: 'Ghi chú',
+                        type: 'textarea',
+                        rows: 3,
+                        placeholder: 'Ghi chú về khách hàng'
+                    },
+                    {
+                        name: 'status',
+                        label: 'Trạng thái',
+                        type: 'select',
+                        options: [
+                            { value: 'ACTIVE', label: 'Hoạt động' },
+                            { value: 'INACTIVE', label: 'Ngừng hoạt động' }
+                        ]
+                    }
+                ];
+
+                this.form = new FormBuilder({
+                    fields,
+                    submitLabel: this.isEdit ? 'Cập nhật' : 'Thêm mới',
+                    onSubmit: (data) => this.saveCustomer(data)
+                });
+
+                const content = `
+                    <div class="max-w-4xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật khách hàng' : 'Thêm khách hàng mới'}
+                                </h1>
+                                <p class="text-sm text-gray-600 mt-1">
+                                    ${this.isEdit ? 'Cập nhật thông tin khách hàng' : 'Nhập thông tin khách hàng mới'}
+                                </p>
+                            </div>
+                            <a href="/src/pages/catalog/customers-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div id="formContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Danh mục', url: '#' },
+                    { label: 'Khách hàng', url: '/src/pages/catalog/customers-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Thêm mới', url: '#' }
+                ]);
+
+                document.getElementById('formContainer').innerHTML = this.form.render();
+            }
+
+            async loadCustomerData() {
+                try {
+                    const response = await API.Catalog.getCustomerById(this.customerId);
+                    const customer = response.data;
+                    this.form.setValues(customer);
+                } catch (error) {
+                    console.error('Error loading customer:', error);
+                    showToast('Lỗi khi tải dữ liệu khách hàng', 'error');
+                }
+            }
+
+            async saveCustomer(data) {
+                try {
+                    if (this.isEdit) {
+                        await API.Catalog.updateCustomer(this.customerId, data);
+                        showToast('Cập nhật khách hàng thành công!', 'success');
+                    } else {
+                        await API.Catalog.createCustomer(data);
+                        showToast('Thêm khách hàng mới thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/catalog/customers-list.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error saving customer:', error);
+                    showToast('Lỗi khi lưu: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        const page = new CustomerFormPage();
+        page.init();
+    </script>
+</body>
+</html>

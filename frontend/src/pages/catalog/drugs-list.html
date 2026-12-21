@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Danh sÃ¡ch thuá»‘c</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import DataTable from '../../components/DataTable.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, formatDateTime, showToast, showConfirm } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class DrugsListPage {
+            constructor() {
+                this.table = null;
+                this.filters = { keyword: '' };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadData();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6 flex justify-between items-center">
+                        <div>
+                            <h1 class="text-2xl font-bold text-gray-800">Danh sÃ¡ch thuá»‘c</h1>
+                            <p class="text-sm text-gray-600 mt-1">Quáº£n lÃ½ thÃ´ng tin thuá»‘c trong há»‡ thá»‘ng</p>
+                        </div>
+                        <a href="/src/pages/catalog/drugs-form.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                            <i class="fas fa-plus mr-2"></i>ThÃªm má»›i
+                        </a>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">TÃ¬m kiáº¿m</label>
+                                <input type="text" id="keywordFilter" placeholder="TÃ¬m theo tÃªn, mÃ£ thuá»‘c, hoáº¡t cháº¥t..." 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>TÃ¬m kiáº¿m
+                            </button>
+                            <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-redo mr-2"></i>Äáº·t láº¡i
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="bg-white rounded-lg shadow">
+                        <div id="tableContainer"></div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Danh sÃ¡ch thuá»‘c', url: '/src/pages/catalog/drugs-list.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.applyFilters();
+                });
+
+                document.getElementById('resetBtn').addEventListener('click', () => {
+                    this.resetFilters();
+                });
+
+                document.getElementById('keywordFilter')?.addEventListener('keypress', (e) => {
+                    if (e.key === 'Enter') this.applyFilters();
+                });
+            }
+
+            applyFilters() {
+                this.filters.keyword = document.getElementById('keywordFilter').value;
+                this.loadData();
+            }
+
+            resetFilters() {
+                document.getElementById('keywordFilter').value = '';
+                this.filters = { keyword: '' };
+                this.loadData();
+            }
+
+            async loadData(page = 1, pageSize = 10) {
+                try {
+                    const params = { page, pageSize, ...this.filters };
+                    const response = await API.Catalog.getDrugs(params);
+                    
+                    const columns = [
+                        { key: 'drugCode', label: 'MÃ£ thuá»‘c' },
+                        { key: 'drugName', label: 'TÃªn thuá»‘c' },
+                        { key: 'activeIngredient', label: 'Hoáº¡t cháº¥t' },
+                        { key: 'groupName', label: 'NhÃ³m thuá»‘c' },
+                        { key: 'sellingPrice', label: 'GiÃ¡ bÃ¡n', render: (value) => formatCurrency(value) },
+                        { key: 'availableQuantity', label: 'Tá»“n kho' },
+                        { key: 'status', label: 'Tráº¡ng thÃ¡i',
+                            render: (value) => {
+                                const statusConfig = {
+                                    'ACTIVE': { label: 'Hoáº¡t Ä‘á»™ng', class: 'bg-green-100 text-green-800' },
+                                    'INACTIVE': { label: 'Ngá»«ng hoáº¡t Ä‘á»™ng', class: 'bg-gray-100 text-gray-800' },
+                                    'PENDING': { label: 'Chá» xá»­ lÃ½', class: 'bg-yellow-100 text-yellow-800' },
+                                    'COMPLETED': { label: 'HoÃ n thÃ nh', class: 'bg-blue-100 text-blue-800' },
+                                    'CANCELLED': { label: 'ÄÃ£ há»§y', class: 'bg-red-100 text-red-800' }
+                                };
+                                const config = statusConfig[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
+                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold Moved dashboard to src/pages/dashboard/{config.class}">Moved dashboard to src/pages/dashboard/{config.label}</span>`;
+                            } },
+                    ];
+                    const actions = [
+                        {
+                            label: 'Xem',
+                            icon: 'fa-eye',
+                            class: 'text-blue-600 hover:text-blue-800',
+                            onClick: (row) => {
+                                window.location.href = '/src/pages/catalog/drugs-detail.html?id=' + row.drugId;
+                            }
+                        },
+                        {
+                            label: 'Sá»­a',
+                            icon: 'fa-edit',
+                            class: 'text-green-600 hover:text-green-800',
+                            onClick: (row) => {
+                                window.location.href = '/src/pages/catalog/drugs-form.html?id=' + row.drugId;
+                            }
+                        },
+                        {
+                            label: 'XÃ³a',
+                            icon: 'fa-trash',
+                            class: 'text-red-600 hover:text-red-800',
+                            onClick: async (row) => {
+                                await this.deleteItem(row.drugId);
+                            }
+                        }
+                    ];
+
+                    this.table = new DataTable({
+                        columns,
+                        data: response.data.items,
+                        total: response.data.total,
+                        page: response.data.page,
+                        pageSize: response.data.pageSize,
+                        actions,
+                        onPageChange: (newPage) => this.loadData(newPage, pageSize),
+                        onPageSizeChange: (newPageSize) => this.loadData(1, newPageSize)
+                    });
+
+                    document.getElementById('tableContainer').innerHTML = this.table.render();
+
+                } catch (error) {
+                    console.error('Error loading data:', error);
+                    showToast('Lá»—i khi táº£i dá»¯ liá»‡u', 'error');
+                }
+            }
+
+            async deleteItem(id) {
+                const confirmed = await showConfirm('Báº¡n cÃ³ cháº¯c muá»‘n xÃ³a?');
+                if (!confirmed) return;
+
+                try {
+                    await API.Catalog.deleteDrug(id);
+                    showToast('XÃ³a thÃ nh cÃ´ng', 'success');
+                    this.loadData();
+                } catch (error) {
+                    console.error('Error deleting:', error);
+                    showToast('Lá»—i khi xÃ³a: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new DrugsListPage();
+        page.init();
+    </script>
+</body>
+</html>

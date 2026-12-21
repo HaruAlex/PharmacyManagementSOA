@@ -343,17 +343,13 @@ public class InvoiceService {
     }
 
     private boolean isOutOfStock(InventoryClientException error) {
-        try {
-            JsonNode response = play.libs.Json.parse(error.getResponseBody());
-            return "OUT_OF_STOCK".equals(response.path("code").asText());
-        } catch (Exception ignored) {
-            return false;
-        }
+        models.InventoryErrorType errorType = models.InventoryErrorType.fromException(error);
+        return errorType == models.InventoryErrorType.OUT_OF_STOCK;
     }
 
     private boolean isDeterministicInventoryRejection(InventoryClientException error) {
-        int status = error.getStatusCode();
-        return status == 400 || status == 401 || status == 403 || status == 422;
+        models.InventoryErrorType errorType = models.InventoryErrorType.fromException(error);
+        return !errorType.isRetriable();
     }
 
     public InvoiceRepository.PaymentConfirmation confirmPayment(
@@ -556,6 +552,32 @@ public class InvoiceService {
      * @return Invoice vừa tạo
      */
     public Invoice createInvoice(Long branchId, Long userId, Long shiftId, Long customerId, Long prescriptionId) {
+        return createInvoice(branchId, userId, shiftId, customerId, prescriptionId, null);
+    }
+    
+    /**
+     * BE-86: Tạo hóa đơn mới với hỗ trợ idempotency key
+     * 
+     * @param branchId Chi nhánh
+     * @param userId Nhân viên tạo
+     * @param shiftId Ca làm việc (nullable)
+     * @param customerId Khách hàng (nullable)
+     * @param prescriptionId Đơn thuốc (nullable)
+     * @param idempotencyKey Key để tránh tạo trùng (nullable)
+     * @return Invoice vừa tạo hoặc invoice đã tồn tại
+     */
+    public Invoice createInvoice(Long branchId, Long userId, Long shiftId, 
+                                 Long customerId, Long prescriptionId, String idempotencyKey) {
+        // BE-86: Check idempotency key first
+        if (idempotencyKey != null && !idempotencyKey.isBlank()) {
+            Optional<Invoice> existing = invoiceRepository.findByIdempotencyKey(idempotencyKey.trim());
+            if (existing.isPresent()) {
+                play.Logger.info("[BE-86] Idempotent request detected, returning existing invoice: " + 
+                               existing.get().getInvoiceId());
+                return existing.get();
+            }
+        }
+        
         // Validate
         if (branchId == null || userId == null) {
             throw new IllegalArgumentException("BranchId và UserId không được null");
@@ -575,6 +597,7 @@ public class InvoiceService {
         invoice.setSubtotal(BigDecimal.ZERO);
         invoice.setDiscountAmount(BigDecimal.ZERO);
         invoice.setTotalAmount(BigDecimal.ZERO);
+        invoice.setIdempotencyKey(idempotencyKey); // BE-86: Set idempotency key
         
         // Insert vào database
         Long invoiceId = invoiceRepository.create(invoice);

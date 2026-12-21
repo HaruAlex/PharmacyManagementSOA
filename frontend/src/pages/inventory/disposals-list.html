@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hủy Thuốc - Pharmacy Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script type="module">
+        import { MainLayout } from '../../layouts/MainLayout.js';
+        import { DataTable } from '../../components/DataTable.js';
+        import { showToast, formatDate, formatCurrency, showConfirm } from '../../utils/utils.js';
+        import { api } from '../../services/api.js';
+
+        class DisposalsListPage {
+            constructor() {
+                this.filters = {
+                    search: '',
+                    reason: '',
+                    status: '',
+                    branchId: '',
+                    dateFrom: '',
+                    dateTo: '',
+                    page: 1,
+                    limit: 20
+                };
+                this.init();
+            }
+
+            async init() {
+                this.render();
+                await Promise.all([
+                    this.loadBranches(),
+                    this.loadDisposals()
+                ]);
+            }
+
+            render() {
+                const layout = new MainLayout();
+                const content = `
+                    <div class="space-y-6">
+                        <!-- Header -->
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-900">Hủy Thuốc</h1>
+                                <p class="text-gray-600 mt-1">Quản lý các phiếu hủy thuốc hết hạn, hư hỏng</p>
+                            </div>
+                            <button onclick="window.location.href='./disposals-form.html'" class="bg-red-600 hover:bg-red-700 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+                                <i class="fas fa-trash-alt"></i>
+                                Tạo phiếu hủy
+                            </button>
+                        </div>
+
+                        <!-- Stats Cards -->
+                        <div class="grid grid-cols-1 md:grid-cols-5 gap-6" id="statsCards">
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng phiếu</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalDisposals">0</p>
+                                    </div>
+                                    <div class="bg-blue-100 p-3 rounded-lg">
+                                        <i class="fas fa-trash-alt text-blue-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Chờ duyệt</p>
+                                        <p class="text-2xl font-bold text-yellow-600" id="pendingCount">0</p>
+                                    </div>
+                                    <div class="bg-yellow-100 p-3 rounded-lg">
+                                        <i class="fas fa-clock text-yellow-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Đã hủy</p>
+                                        <p class="text-2xl font-bold text-red-600" id="completedCount">0</p>
+                                    </div>
+                                    <div class="bg-red-100 p-3 rounded-lg">
+                                        <i class="fas fa-check-circle text-red-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng số lượng hủy</p>
+                                        <p class="text-2xl font-bold text-orange-600" id="totalQuantity">0</p>
+                                    </div>
+                                    <div class="bg-orange-100 p-3 rounded-lg">
+                                        <i class="fas fa-box text-orange-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Giá trị thiệt hại</p>
+                                        <p class="text-xl font-bold text-red-600" id="totalValue">0 ₫</p>
+                                    </div>
+                                    <div class="bg-red-100 p-3 rounded-lg">
+                                        <i class="fas fa-dollar-sign text-red-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Filters -->
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                    <input type="text" id="searchInput" placeholder="Mã phiếu, thuốc..." 
+                                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Lý do</label>
+                                    <select id="reasonFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        <option value="">Tất cả</option>
+                                        <option value="EXPIRED">Hết hạn</option>
+                                        <option value="DAMAGED">Hư hỏng</option>
+                                        <option value="CONTAMINATED">Nhiễm bẩn</option>
+                                        <option value="RECALLED">Thu hồi</option>
+                                        <option value="OTHER">Khác</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Trạng thái</label>
+                                    <select id="statusFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        <option value="">Tất cả</option>
+                                        <option value="PENDING">Chờ duyệt</option>
+                                        <option value="APPROVED">Đã duyệt</option>
+                                        <option value="DISPOSED">Đã hủy</option>
+                                        <option value="REJECTED">Từ chối</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Chi nhánh</label>
+                                    <select id="branchFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        <option value="">Tất cả</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-end gap-2">
+                                    <button onclick="window.disposalsPage.applyFilters()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                                        <i class="fas fa-filter mr-2"></i>Lọc
+                                    </button>
+                                    <button onclick="window.disposalsPage.resetFilters()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                        <i class="fas fa-redo"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Data Table -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div id="tableContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+            }
+
+            async loadBranches() {
+                try {
+                    const response = await api.catalog.branches.list('page=1&limit=1000&status=ACTIVE');
+                    const branches = response.data || [];
+                    const select = document.getElementById('branchFilter');
+                    branches.forEach(branch => {
+                        const option = document.createElement('option');
+                        option.value = branch.id;
+                        option.textContent = branch.name;
+                        select.appendChild(option);
+                    });
+                } catch (error) {
+                    console.error('Load branches error:', error);
+                }
+            }
+
+            async loadDisposals() {
+                try {
+                    const params = new URLSearchParams();
+                    if (this.filters.search) params.append('search', this.filters.search);
+                    if (this.filters.reason) params.append('reason', this.filters.reason);
+                    if (this.filters.status) params.append('status', this.filters.status);
+                    if (this.filters.branchId) params.append('branchId', this.filters.branchId);
+                    if (this.filters.dateFrom) params.append('dateFrom', this.filters.dateFrom);
+                    if (this.filters.dateTo) params.append('dateTo', this.filters.dateTo);
+                    params.append('page', this.filters.page);
+                    params.append('limit', this.filters.limit);
+
+                    const response = await api.inventory.disposals.list(params.toString());
+                    
+                    this.updateStats(response.stats || {});
+                    this.renderTable(response.data || [], response.pagination || {});
+                } catch (error) {
+                    console.error('Load disposals error:', error);
+                    showToast('Không thể tải danh sách hủy thuốc', 'error');
+                }
+            }
+
+            updateStats(stats) {
+                document.getElementById('totalDisposals').textContent = stats.total || 0;
+                document.getElementById('pendingCount').textContent = stats.pending || 0;
+                document.getElementById('completedCount').textContent = stats.disposed || 0;
+                document.getElementById('totalQuantity').textContent = stats.totalQuantity || 0;
+                document.getElementById('totalValue').textContent = formatCurrency(stats.totalValue || 0);
+            }
+
+            renderTable(data, pagination) {
+                const columns = [
+                    { 
+                        key: 'disposalCode', 
+                        label: 'Mã phiếu',
+                        render: (value, row) => `
+                            <a href="./disposals-form.html?id=${row.id}" class="text-blue-600 hover:text-blue-800 font-medium">
+                                ${value}
+                            </a>
+                        `
+                    },
+                    { 
+                        key: 'branchName', 
+                        label: 'Chi nhánh',
+                        render: (value) => `<span class="font-medium text-gray-900">${value}</span>`
+                    },
+                    { 
+                        key: 'disposalDate', 
+                        label: 'Ngày hủy',
+                        render: (value) => formatDate(value)
+                    },
+                    { 
+                        key: 'reason', 
+                        label: 'Lý do',
+                        render: (value) => {
+                            const reasonConfig = {
+                                'EXPIRED': { text: 'Hết hạn', color: 'orange' },
+                                'DAMAGED': { text: 'Hư hỏng', color: 'red' },
+                                'CONTAMINATED': { text: 'Nhiễm bẩn', color: 'purple' },
+                                'RECALLED': { text: 'Thu hồi', color: 'yellow' },
+                                'OTHER': { text: 'Khác', color: 'gray' }
+                            };
+                            const config = reasonConfig[value] || reasonConfig['OTHER'];
+                            return `
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-${config.color}-100 text-${config.color}-800">
+                                    ${config.text}
+                                </span>
+                            `;
+                        }
+                    },
+                    { 
+                        key: 'itemCount', 
+                        label: 'Số món',
+                        render: (value) => `<span class="font-medium">${value}</span>`
+                    },
+                    { 
+                        key: 'totalQuantity', 
+                        label: 'Tổng SL',
+                        render: (value) => `<span class="font-medium text-orange-600">${value}</span>`
+                    },
+                    { 
+                        key: 'totalValue', 
+                        label: 'Giá trị',
+                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value)}</span>`
+                    },
+                    { 
+                        key: 'createdByName', 
+                        label: 'Người tạo',
+                        render: (value) => `<span class="text-sm text-gray-700">${value}</span>`
+                    },
+                    { 
+                        key: 'status', 
+                        label: 'Trạng thái',
+                        render: (value) => {
+                            const statusConfig = {
+                                'PENDING': { class: 'bg-yellow-100 text-yellow-800', icon: 'clock', text: 'Chờ duyệt' },
+                                'APPROVED': { class: 'bg-blue-100 text-blue-800', icon: 'check', text: 'Đã duyệt' },
+                                'DISPOSED': { class: 'bg-red-100 text-red-800', icon: 'trash-alt', text: 'Đã hủy' },
+                                'REJECTED': { class: 'bg-gray-100 text-gray-800', icon: 'times-circle', text: 'Từ chối' }
+                            };
+                            const config = statusConfig[value] || statusConfig['PENDING'];
+                            return `
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${config.class}">
+                                    <i class="fas fa-${config.icon} mr-1"></i>
+                                    ${config.text}
+                                </span>
+                            `;
+                        }
+                    },
+                    {
+                        key: 'actions',
+                        label: 'Thao tác',
+                        render: (value, row) => `
+                            <div class="flex items-center gap-2">
+                                <button onclick="window.disposalsPage.viewDisposal('${row.id}')" 
+                                        class="text-blue-600 hover:text-blue-800" title="Xem chi tiết">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                                ${row.status === 'PENDING' ? `
+                                    <button onclick="window.disposalsPage.approveDisposal('${row.id}')" 
+                                            class="text-green-600 hover:text-green-800" title="Duyệt">
+                                        <i class="fas fa-check"></i>
+                                    </button>
+                                    <button onclick="window.disposalsPage.rejectDisposal('${row.id}')" 
+                                            class="text-red-600 hover:text-red-800" title="Từ chối">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                ` : ''}
+                                ${row.status === 'APPROVED' ? `
+                                    <button onclick="window.disposalsPage.markDisposed('${row.id}')" 
+                                            class="text-red-600 hover:text-red-800" title="Đánh dấu đã hủy">
+                                        <i class="fas fa-trash-alt"></i>
+                                    </button>
+                                ` : ''}
+                                <button onclick="window.disposalsPage.printDisposal('${row.id}')" 
+                                        class="text-gray-600 hover:text-gray-800" title="In phiếu">
+                                    <i class="fas fa-print"></i>
+                                </button>
+                            </div>
+                        `
+                    }
+                ];
+
+                const table = new DataTable({
+                    columns,
+                    data,
+                    pagination,
+                    onPageChange: (page) => {
+                        this.filters.page = page;
+                        this.loadDisposals();
+                    }
+                });
+
+                document.getElementById('tableContainer').innerHTML = table.render();
+            }
+
+            applyFilters() {
+                this.filters.search = document.getElementById('searchInput').value;
+                this.filters.reason = document.getElementById('reasonFilter').value;
+                this.filters.status = document.getElementById('statusFilter').value;
+                this.filters.branchId = document.getElementById('branchFilter').value;
+                this.filters.page = 1;
+                this.loadDisposals();
+            }
+
+            resetFilters() {
+                this.filters = {
+                    search: '',
+                    reason: '',
+                    status: '',
+                    branchId: '',
+                    dateFrom: '',
+                    dateTo: '',
+                    page: 1,
+                    limit: 20
+                };
+                document.getElementById('searchInput').value = '';
+                document.getElementById('reasonFilter').value = '';
+                document.getElementById('statusFilter').value = '';
+                document.getElementById('branchFilter').value = '';
+                this.loadDisposals();
+            }
+
+            viewDisposal(id) {
+                window.location.href = `./disposals-form.html?id=${id}&mode=view`;
+            }
+
+            async approveDisposal(id) {
+                const confirmed = await showConfirm('Xác nhận duyệt phiếu hủy thuốc này?', 'Phiếu sẽ được chuyển sang trạng thái chờ hủy');
+                if (!confirmed) return;
+
+                try {
+                    await api.inventory.disposals.approve(id);
+                    showToast('Đã duyệt phiếu hủy thuốc', 'success');
+                    this.loadDisposals();
+                } catch (error) {
+                    console.error('Approve disposal error:', error);
+                    showToast('Không thể duyệt phiếu hủy', 'error');
+                }
+            }
+
+            async rejectDisposal(id) {
+                const confirmed = await showConfirm('Xác nhận từ chối phiếu hủy thuốc này?');
+                if (!confirmed) return;
+
+                try {
+                    await api.inventory.disposals.reject(id);
+                    showToast('Đã từ chối phiếu hủy thuốc', 'success');
+                    this.loadDisposals();
+                } catch (error) {
+                    console.error('Reject disposal error:', error);
+                    showToast('Không thể từ chối phiếu hủy', 'error');
+                }
+            }
+
+            async markDisposed(id) {
+                const confirmed = await showConfirm('Xác nhận đã thực hiện hủy thuốc?', 'Tồn kho sẽ được cập nhật');
+                if (!confirmed) return;
+
+                try {
+                    await api.inventory.disposals.markDisposed(id);
+                    showToast('Đã đánh dấu hoàn thành hủy thuốc', 'success');
+                    this.loadDisposals();
+                } catch (error) {
+                    console.error('Mark disposed error:', error);
+                    showToast('Không thể cập nhật trạng thái', 'error');
+                }
+            }
+
+            async printDisposal(id) {
+                try {
+                    const response = await api.inventory.disposals.print(id);
+                    showToast('Đang chuẩn bị in phiếu hủy thuốc...', 'info');
+                } catch (error) {
+                    console.error('Print disposal error:', error);
+                    showToast('Không thể in phiếu hủy', 'error');
+                }
+            }
+        }
+
+        // Initialize page
+        window.disposalsPage = new DisposalsListPage();
+    </script>
+</body>
+</html>

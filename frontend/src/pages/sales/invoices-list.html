@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Danh sách hóa đơn</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import DataTable from '../../components/DataTable.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, formatDateTime, showToast, showConfirm } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class InvoicesListPage {
+            constructor() {
+                this.table = null;
+                this.filters = {
+                    keyword: '',
+                    startDate: '',
+                    endDate: '',
+                    status: ''
+                };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadInvoices();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6 flex justify-between items-center">
+                        <div>
+                            <h1 class="text-2xl font-bold text-gray-800">Danh sách hóa đơn</h1>
+                            <p class="text-sm text-gray-600 mt-1">Quản lý các hóa đơn bán hàng</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="exportBtn" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                <i class="fas fa-file-excel mr-2"></i>Xuất Excel
+                            </button>
+                            <a href="/src/pages/sales/pos.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-plus mr-2"></i>Tạo hóa đơn
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                <input type="text" id="keywordFilter" placeholder="Mã hóa đơn, khách hàng..." 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Từ ngày</label>
+                                <input type="date" id="startDateFilter" 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Đến ngày</label>
+                                <input type="date" id="endDateFilter" 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Trạng thái</label>
+                                <select id="statusFilter" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="">Tất cả</option>
+                                    <option value="PAID">Đã thanh toán</option>
+                                    <option value="CANCELLED">Đã hủy</option>
+                                    <option value="RETURNED">Đã trả hàng</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
+                            </button>
+                            <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-redo mr-2"></i>Đặt lại
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="bg-white rounded-lg shadow">
+                        <div id="tableContainer"></div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Bán hàng', url: '#' },
+                    { label: 'Hóa đơn', url: '/src/pages/sales/invoices-list.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.applyFilters();
+                });
+
+                document.getElementById('resetBtn').addEventListener('click', () => {
+                    this.resetFilters();
+                });
+
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportToExcel();
+                });
+
+                // Enter key to search
+                ['keywordFilter', 'startDateFilter', 'endDateFilter'].forEach(id => {
+                    document.getElementById(id)?.addEventListener('keypress', (e) => {
+                        if (e.key === 'Enter') this.applyFilters();
+                    });
+                });
+            }
+
+            applyFilters() {
+                this.filters.keyword = document.getElementById('keywordFilter').value;
+                this.filters.startDate = document.getElementById('startDateFilter').value;
+                this.filters.endDate = document.getElementById('endDateFilter').value;
+                this.filters.status = document.getElementById('statusFilter').value;
+                this.loadInvoices();
+            }
+
+            resetFilters() {
+                document.getElementById('keywordFilter').value = '';
+                document.getElementById('startDateFilter').value = '';
+                document.getElementById('endDateFilter').value = '';
+                document.getElementById('statusFilter').value = '';
+                this.filters = { keyword: '', startDate: '', endDate: '', status: '' };
+                this.loadInvoices();
+            }
+
+            async loadInvoices(page = 1, pageSize = 10) {
+                try {
+                    const params = {
+                        page,
+                        pageSize,
+                        ...this.filters
+                    };
+
+                    const response = await API.Sales.getInvoices(params);
+                    
+                    const columns = [
+                        { 
+                            key: 'invoiceCode', 
+                            label: 'Mã hóa đơn',
+                            render: (value, row) => `
+                                <a href="/src/pages/sales/invoice-detail.html?id=${row.invoiceId}" 
+                                   class="text-blue-600 hover:underline font-medium">
+                                    ${value}
+                                </a>
+                            `
+                        },
+                        { 
+                            key: 'customerName', 
+                            label: 'Khách hàng',
+                            render: (value) => value || 'Khách lẻ'
+                        },
+                        { 
+                            key: 'invoiceDate', 
+                            label: 'Ngày bán',
+                            render: (value) => formatDateTime(value)
+                        },
+                        { 
+                            key: 'totalAmount', 
+                            label: 'Tổng tiền',
+                            render: (value) => `<span class="font-semibold text-blue-600">${formatCurrency(value)}</span>`
+                        },
+                        { 
+                            key: 'status', 
+                            label: 'Trạng thái',
+                            render: (value) => {
+                                const statusConfig = {
+                                    'PAID': { label: 'Đã thanh toán', class: 'bg-green-100 text-green-800' },
+                                    'CANCELLED': { label: 'Đã hủy', class: 'bg-red-100 text-red-800' },
+                                    'RETURNED': { label: 'Đã trả hàng', class: 'bg-yellow-100 text-yellow-800' }
+                                };
+                                const config = statusConfig[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
+                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${config.class}">${config.label}</span>`;
+                            }
+                        },
+                        { 
+                            key: 'createdBy', 
+                            label: 'Nhân viên',
+                            render: (value) => value || '-'
+                        }
+                    ];
+
+                    const actions = [
+                        {
+                            label: 'Xem',
+                            icon: 'fa-eye',
+                            class: 'text-blue-600 hover:text-blue-800',
+                            onClick: (row) => {
+                                window.location.href = `/src/pages/sales/invoice-detail.html?id=${row.invoiceId}`;
+                            }
+                        },
+                        {
+                            label: 'In',
+                            icon: 'fa-print',
+                            class: 'text-green-600 hover:text-green-800',
+                            onClick: (row) => {
+                                window.open(`/src/pages/sales/invoice-print.html?id=${row.invoiceId}`, '_blank');
+                            }
+                        },
+                        {
+                            label: 'Trả hàng',
+                            icon: 'fa-undo',
+                            class: 'text-orange-600 hover:text-orange-800',
+                            onClick: (row) => {
+                                if (row.status !== 'PAID') {
+                                    showToast('Chỉ có thể trả hàng cho hóa đơn đã thanh toán', 'warning');
+                                    return;
+                                }
+                                window.location.href = `/src/pages/sales/returns-create.html?invoiceId=${row.invoiceId}`;
+                            },
+                            condition: (row) => row.status === 'PAID'
+                        },
+                        {
+                            label: 'Hủy',
+                            icon: 'fa-times',
+                            class: 'text-red-600 hover:text-red-800',
+                            onClick: async (row) => {
+                                if (row.status !== 'PAID') {
+                                    showToast('Không thể hủy hóa đơn này', 'warning');
+                                    return;
+                                }
+                                const confirmed = await showConfirm('Bạn có chắc muốn hủy hóa đơn này?');
+                                if (confirmed) {
+                                    await this.cancelInvoice(row.invoiceId);
+                                }
+                            },
+                            condition: (row) => row.status === 'PAID'
+                        }
+                    ];
+
+                    this.table = new DataTable({
+                        columns,
+                        data: response.data.items,
+                        total: response.data.total,
+                        page: response.data.page,
+                        pageSize: response.data.pageSize,
+                        actions,
+                        onPageChange: (newPage) => this.loadInvoices(newPage, pageSize),
+                        onPageSizeChange: (newPageSize) => this.loadInvoices(1, newPageSize)
+                    });
+
+                    document.getElementById('tableContainer').innerHTML = this.table.render();
+
+                } catch (error) {
+                    console.error('Error loading invoices:', error);
+                    showToast('Lỗi khi tải danh sách hóa đơn', 'error');
+                }
+            }
+
+            async cancelInvoice(invoiceId) {
+                try {
+                    await API.Sales.cancelInvoice(invoiceId);
+                    showToast('Hủy hóa đơn thành công', 'success');
+                    this.loadInvoices();
+                } catch (error) {
+                    console.error('Error cancelling invoice:', error);
+                    showToast('Lỗi khi hủy hóa đơn: ' + (error.message || ''), 'error');
+                }
+            }
+
+            async exportToExcel() {
+                try {
+                    showToast('Đang xuất dữ liệu...', 'info');
+                    // TODO: Implement Excel export
+                    showToast('Chức năng đang phát triển', 'warning');
+                } catch (error) {
+                    console.error('Error exporting:', error);
+                    showToast('Lỗi khi xuất Excel', 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new InvoicesListPage();
+        page.init();
+    </script>
+</body>
+</html>

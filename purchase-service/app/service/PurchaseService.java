@@ -201,7 +201,7 @@ public class PurchaseService {
         if (details == null || !details.isArray() || details.isEmpty()) {
             throw badRequest("Purchase receipt details must not be empty");
         }
-        List<PurchaseRepository.ReceiptDetail> parsed = parseReceiptDetails(details);
+        List<PurchaseRepository.ReceiptDetail> parsed = parseReceiptDetails(details, branchId);
         Timestamp date = body.has("receiptDate") ? parseTimestamp(body.get("receiptDate").asText(), "receiptDate") : new Timestamp(System.currentTimeMillis());
         try {
             return repository.createReceipt(uniqueCode(body, "receiptCode", "PN"), purchaseOrderId,
@@ -291,7 +291,7 @@ public class PurchaseService {
         PurchaseRepository.ReceiptRow receipt = getReceipt(receiptId, branchScope);
         if (!"DRAFT".equals(receipt.status)) throw conflict("Receipt details can only be added while DRAFT");
         requireBody(body);
-        PurchaseRepository.ReceiptDetail d = parseReceiptDetail(body);
+        PurchaseRepository.ReceiptDetail d = parseReceiptDetail(body, receipt.branchId);
         try {
             return repository.addReceiptDetail(receiptId, d);
         } catch (SQLException e) {
@@ -308,7 +308,7 @@ public class PurchaseService {
         } catch (SQLException e) {
             throw sqlError(e);
         }
-        PurchaseRepository.ReceiptDetail d = parseReceiptDetail(body);
+        PurchaseRepository.ReceiptDetail d = parseReceiptDetail(body, receipt.branchId);
         try {
             repository.updateReceiptDetail(detailId, d);
         } catch (SQLException e) {
@@ -335,6 +335,18 @@ public class PurchaseService {
             throw badRequest("Invalid receipt status");
         }
         verifyBodyActor(body, "approvedBy", actorId);
+        
+        // BE-67: Permission check for approval
+        if ("APPROVED".equals(status)) {
+            try {
+                if (!repository.userHasPermission(actorId, "APPROVE_PURCHASE")) {
+                    throw new PurchaseException(403, "User does not have permission to approve purchase receipts");
+                }
+            } catch (SQLException e) {
+                throw sqlError(e);
+            }
+        }
+        
         Integer approvedBy = "APPROVED".equals(status) ? actorId : null;
         if (approvedBy != null) requireUser(approvedBy);
         try {
@@ -342,6 +354,17 @@ public class PurchaseService {
                 validateDetailsBeforeSubmit(receiptId);
             }
             if (!repository.transitionReceipt(receiptId, status, approvedBy)) throw notFound("Purchase receipt not found");
+            
+            // BE-67: Audit log for status transitions
+            if ("APPROVED".equals(status) || "CANCELLED".equals(status)) {
+                repository.logAudit(
+                        actorId,
+                        "PURCHASE_RECEIPT_" + status,
+                        "purchase.PurchaseReceipts",
+                        receiptId,
+                        String.format("Changed status from %s to %s", receipt.status, status)
+                );
+            }
         } catch (IllegalArgumentException e) {
             throw conflict(e.getMessage());
         } catch (SQLException e) {
@@ -534,13 +557,13 @@ public class PurchaseService {
         }
     }
 
-    private List<PurchaseRepository.ReceiptDetail> parseReceiptDetails(JsonNode details) {
+    private List<PurchaseRepository.ReceiptDetail> parseReceiptDetails(JsonNode details, int branchId) {
         List<PurchaseRepository.ReceiptDetail> list = new ArrayList<>();
-        for (JsonNode detail : details) list.add(parseReceiptDetail(detail));
+        for (JsonNode detail : details) list.add(parseReceiptDetail(detail, branchId));
         return list;
     }
 
-    private PurchaseRepository.ReceiptDetail parseReceiptDetail(JsonNode detail) {
+    private PurchaseRepository.ReceiptDetail parseReceiptDetail(JsonNode detail, int branchId) {
         requireBody(detail);
         PurchaseRepository.ReceiptDetail d = new PurchaseRepository.ReceiptDetail();
         d.drugId = requiredInt(detail, "drugId");
@@ -558,6 +581,29 @@ public class PurchaseService {
         if (d.manufactureDate != null && !d.expiryDate.isAfter(d.manufactureDate)) {
             throw badRequest("Expiry date must be after manufacture date");
         }
+        
+        // BE-66: Check price variance against historical average
+        try {
+            BigDecimal avgCost = repository.getAveragePurchaseCost(d.drugId, branchId, 6);
+            if (avgCost != null && avgCost.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal variance = d.unitCost.subtract(avgCost)
+                        .divide(avgCost, 4, java.math.RoundingMode.HALF_UP)
+                        .multiply(BigDecimal.valueOf(100));
+                
+                if (variance.abs().compareTo(BigDecimal.valueOf(20)) > 0) {
+                    // Log warning for review - variance exceeds ±20%
+                    System.out.println(String.format(
+                            "[BE-66 WARNING] Price variance detected: Drug ID %d, Unit Cost %.2f vs Avg %.2f (%.1f%% variance)",
+                            d.drugId, d.unitCost, avgCost, variance));
+                    // Note: This is a soft validation - logs but doesn't block
+                    // Business decision: Allow manual review of flagged items
+                }
+            }
+        } catch (SQLException e) {
+            // Don't fail the entire operation if price check fails
+            System.err.println("[BE-66] Failed to check price variance: " + e.getMessage());
+        }
+        
         return d;
     }
 

@@ -239,6 +239,39 @@ public class StocktakeService {
     }
 
     /**
+     * Hủy phiếu kiểm kê đang ở trạng thái DANG_KIEM_KE.
+     */
+    public void cancelStocktake(Long stocktakeId) {
+        Stocktake stocktake = stocktakeRepository.findById(stocktakeId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu kiểm kê ID: " + stocktakeId));
+
+        ensureInProgress(stocktake);
+
+        stocktake.setStatus(Stocktake.STATUS_CANCELLED);
+        stocktakeRepository.save(stocktake);
+    }
+
+    /**
+     * [TEST CONVENIENCE METHOD] Wrapper for creating stocktake from test.
+     * Production code should use createStocktake(StocktakeCreateRequest, Long, Long).
+     */
+    public Long createStocktake(Stocktake stocktake) {
+        if (stocktake == null) {
+            throw new IllegalArgumentException("Stocktake cannot be null");
+        }
+        
+        // Create minimal request from stocktake
+        StocktakeCreateRequest req = new StocktakeCreateRequest();
+        req.setNote(stocktake.getNote());
+        
+        Long branchId = stocktake.getBranchId();
+        Long userId = stocktake.getCreatedBy() != null ? stocktake.getCreatedBy() : 1L;
+        
+        Stocktake created = createStocktake(req, branchId, userId);
+        return created.getId();
+    }
+
+    /**
      * [BE-72] Hoàn thiện phiếu kiểm kê và trả về bảng so sánh systemQuantity / actualQuantity.
      * Khi chưa có dữ liệu đếm thực tế (countedQuantity == null), mặc định lấy bằng systemQuantity.
      */

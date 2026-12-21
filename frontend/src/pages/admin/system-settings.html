@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cài đặt Hệ thống - Pharmacy Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script type="module">
+        import { MainLayout } from '../../layouts/MainLayout.js';
+        import { showToast } from '../../utils/utils.js';
+        import { api } from '../../services/api.js';
+
+        class SystemSettingsPage {
+            constructor() {
+                this.settings = {};
+                this.init();
+            }
+
+            async init() {
+                this.render();
+                await this.loadSettings();
+            }
+
+            render() {
+                const layout = new MainLayout();
+                const content = `
+                    <div class="max-w-4xl mx-auto space-y-6">
+                        <div>
+                            <h1 class="text-2xl font-bold text-gray-900">Cài đặt Hệ thống</h1>
+                            <p class="text-gray-600 mt-1">Cấu hình các thông số hệ thống</p>
+                        </div>
+
+                        <!-- General Settings -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div class="p-6 border-b border-gray-200">
+                                <h3 class="text-lg font-semibold text-gray-900">
+                                    <i class="fas fa-cog text-blue-600 mr-2"></i>
+                                    Cài đặt Chung
+                                </h3>
+                            </div>
+                            <div class="p-6 space-y-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Tên hệ thống</label>
+                                    <input type="text" id="systemName" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Email liên hệ</label>
+                                    <input type="email" id="contactEmail" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Hotline</label>
+                                    <input type="tel" id="hotline" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Địa chỉ</label>
+                                    <textarea id="address" rows="2" class="w-full px-4 py-2 border border-gray-300 rounded-lg"></textarea>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Business Settings -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div class="p-6 border-b border-gray-200">
+                                <h3 class="text-lg font-semibold text-gray-900">
+                                    <i class="fas fa-store text-green-600 mr-2"></i>
+                                    Cài đặt Kinh doanh
+                                </h3>
+                            </div>
+                            <div class="p-6 space-y-4">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">VAT (%)</label>
+                                        <input type="number" id="vatRate" min="0" max="100" step="0.1" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Lợi nhuận mặc định (%)</label>
+                                        <input type="number" id="defaultProfitMargin" min="0" max="100" step="0.1" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Thời hạn thanh toán NCC (ngày)</label>
+                                        <input type="number" id="paymentTermDays" min="0" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Thời hạn trả hàng (ngày)</label>
+                                        <input type="number" id="returnPolicyDays" min="0" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Inventory Settings -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div class="p-6 border-b border-gray-200">
+                                <h3 class="text-lg font-semibold text-gray-900">
+                                    <i class="fas fa-box text-orange-600 mr-2"></i>
+                                    Cài đặt Tồn kho
+                                </h3>
+                            </div>
+                            <div class="p-6 space-y-4">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Cảnh báo tồn thấp (%)</label>
+                                        <input type="number" id="lowStockThreshold" min="0" max="100" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Cảnh báo hết hạn (ngày)</label>
+                                        <input type="number" id="expiryAlertDays" min="0" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="autoReorder" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Tự động tạo đơn hàng khi tồn thấp</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="trackLots" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Quản lý theo lô/hạn sử dụng</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Security Settings -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div class="p-6 border-b border-gray-200">
+                                <h3 class="text-lg font-semibold text-gray-900">
+                                    <i class="fas fa-shield-alt text-red-600 mr-2"></i>
+                                    Cài đặt Bảo mật
+                                </h3>
+                            </div>
+                            <div class="p-6 space-y-4">
+                                <div class="grid grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Thời gian hết phiên (phút)</label>
+                                        <input type="number" id="sessionTimeout" min="5" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Độ dài mật khẩu tối thiểu</label>
+                                        <input type="number" id="minPasswordLength" min="6" class="w-full px-4 py-2 border border-gray-300 rounded-lg">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="requireStrongPassword" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Yêu cầu mật khẩu mạnh (chữ hoa, số, ký tự đặc biệt)</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="enable2FA" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Bật xác thực hai yếu tố (2FA)</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Notification Settings -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div class="p-6 border-b border-gray-200">
+                                <h3 class="text-lg font-semibold text-gray-900">
+                                    <i class="fas fa-bell text-purple-600 mr-2"></i>
+                                    Cài đặt Thông báo
+                                </h3>
+                            </div>
+                            <div class="p-6 space-y-4">
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="emailNotifications" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Gửi thông báo qua Email</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="smsNotifications" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Gửi thông báo qua SMS</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="lowStockAlerts" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Cảnh báo tồn kho thấp</span>
+                                    </label>
+                                </div>
+                                <div>
+                                    <label class="flex items-center gap-2 cursor-pointer">
+                                        <input type="checkbox" id="expiryAlerts" class="rounded border-gray-300 text-blue-600 focus:ring-blue-500">
+                                        <span class="text-sm text-gray-700">Cảnh báo thuốc sắp hết hạn</span>
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Actions -->
+                        <div class="flex justify-end gap-4">
+                            <button onclick="window.location.reload()" class="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                Hủy
+                            </button>
+                            <button onclick="window.systemSettings.saveSettings()" class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg flex items-center gap-2">
+                                <i class="fas fa-save"></i>
+                                Lưu cài đặt
+                            </button>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+            }
+
+            async loadSettings() {
+                try {
+                    const response = await api.admin.settings.getAll();
+                    this.settings = response.data || {};
+                    this.populateForm();
+                } catch (error) {
+                    console.error('Load settings error:', error);
+                    showToast('Không thể tải cài đặt hệ thống', 'error');
+                }
+            }
+
+            populateForm() {
+                // General
+                this.setFieldValue('systemName', this.settings.systemName || 'Pharmacy Management System');
+                this.setFieldValue('contactEmail', this.settings.contactEmail || 'contact@pharmacy.com');
+                this.setFieldValue('hotline', this.settings.hotline || '1900-xxxx');
+                this.setFieldValue('address', this.settings.address || '');
+
+                // Business
+                this.setFieldValue('vatRate', this.settings.vatRate || 10);
+                this.setFieldValue('defaultProfitMargin', this.settings.defaultProfitMargin || 20);
+                this.setFieldValue('paymentTermDays', this.settings.paymentTermDays || 30);
+                this.setFieldValue('returnPolicyDays', this.settings.returnPolicyDays || 7);
+
+                // Inventory
+                this.setFieldValue('lowStockThreshold', this.settings.lowStockThreshold || 20);
+                this.setFieldValue('expiryAlertDays', this.settings.expiryAlertDays || 90);
+                this.setCheckboxValue('autoReorder', this.settings.autoReorder || false);
+                this.setCheckboxValue('trackLots', this.settings.trackLots !== false);
+
+                // Security
+                this.setFieldValue('sessionTimeout', this.settings.sessionTimeout || 30);
+                this.setFieldValue('minPasswordLength', this.settings.minPasswordLength || 8);
+                this.setCheckboxValue('requireStrongPassword', this.settings.requireStrongPassword !== false);
+                this.setCheckboxValue('enable2FA', this.settings.enable2FA || false);
+
+                // Notifications
+                this.setCheckboxValue('emailNotifications', this.settings.emailNotifications !== false);
+                this.setCheckboxValue('smsNotifications', this.settings.smsNotifications || false);
+                this.setCheckboxValue('lowStockAlerts', this.settings.lowStockAlerts !== false);
+                this.setCheckboxValue('expiryAlerts', this.settings.expiryAlerts !== false);
+            }
+
+            setFieldValue(id, value) {
+                const field = document.getElementById(id);
+                if (field) field.value = value;
+            }
+
+            setCheckboxValue(id, value) {
+                const checkbox = document.getElementById(id);
+                if (checkbox) checkbox.checked = value;
+            }
+
+            async saveSettings() {
+                const formData = {
+                    // General
+                    systemName: document.getElementById('systemName').value,
+                    contactEmail: document.getElementById('contactEmail').value,
+                    hotline: document.getElementById('hotline').value,
+                    address: document.getElementById('address').value,
+
+                    // Business
+                    vatRate: parseFloat(document.getElementById('vatRate').value),
+                    defaultProfitMargin: parseFloat(document.getElementById('defaultProfitMargin').value),
+                    paymentTermDays: parseInt(document.getElementById('paymentTermDays').value),
+                    returnPolicyDays: parseInt(document.getElementById('returnPolicyDays').value),
+
+                    // Inventory
+                    lowStockThreshold: parseInt(document.getElementById('lowStockThreshold').value),
+                    expiryAlertDays: parseInt(document.getElementById('expiryAlertDays').value),
+                    autoReorder: document.getElementById('autoReorder').checked,
+                    trackLots: document.getElementById('trackLots').checked,
+
+                    // Security
+                    sessionTimeout: parseInt(document.getElementById('sessionTimeout').value),
+                    minPasswordLength: parseInt(document.getElementById('minPasswordLength').value),
+                    requireStrongPassword: document.getElementById('requireStrongPassword').checked,
+                    enable2FA: document.getElementById('enable2FA').checked,
+
+                    // Notifications
+                    emailNotifications: document.getElementById('emailNotifications').checked,
+                    smsNotifications: document.getElementById('smsNotifications').checked,
+                    lowStockAlerts: document.getElementById('lowStockAlerts').checked,
+                    expiryAlerts: document.getElementById('expiryAlerts').checked
+                };
+
+                try {
+                    await api.admin.settings.update(formData);
+                    showToast('Đã lưu cài đặt hệ thống', 'success');
+                    this.settings = formData;
+                } catch (error) {
+                    console.error('Save settings error:', error);
+                    showToast('Không thể lưu cài đặt', 'error');
+                }
+            }
+        }
+
+        // Initialize page
+        window.systemSettings = new SystemSettingsPage();
+    </script>
+</body>
+</html>

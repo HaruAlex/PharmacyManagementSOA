@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông tin thuốc</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import FormBuilder from '../../components/FormBuilder.js';
+        import { API } from '../../services/api.js';
+        import { showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class DrugFormPage {
+            constructor() {
+                this.drugId = getUrlParam('id');
+                this.isEdit = !!this.drugId;
+                this.form = null;
+                this.groups = [];
+                this.manufacturers = [];
+                this.units = [];
+            }
+
+            async init() {
+                await this.loadReferenceData();
+                this.render();
+                await this.loadDrugData();
+            }
+
+            async loadReferenceData() {
+                try {
+                    const [groupsRes, manufRes, unitsRes] = await Promise.all([
+                        API.Catalog.getDrugGroups({ page: 1, pageSize: 100 }),
+                        API.Catalog.getManufacturers({ page: 1, pageSize: 100 }),
+                        API.Catalog.getUnits({ page: 1, pageSize: 100 })
+                    ]);
+                    
+                    this.groups = groupsRes.data.items;
+                    this.manufacturers = manufRes.data.items;
+                    this.units = unitsRes.data.items;
+                } catch (error) {
+                    console.error('Error loading reference data:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const fields = [
+                    {
+                        name: 'drugCode',
+                        label: 'Mã thuốc',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'VD: THU001',
+                        disabled: this.isEdit
+                    },
+                    {
+                        name: 'drugName',
+                        label: 'Tên thuốc',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'Nhập tên thuốc'
+                    },
+                    {
+                        name: 'activeIngredient',
+                        label: 'Hoạt chất',
+                        type: 'text',
+                        placeholder: 'Nhập hoạt chất chính'
+                    },
+                    {
+                        name: 'groupId',
+                        label: 'Nhóm thuốc',
+                        type: 'select',
+                        required: true,
+                        options: [
+                            { value: '', label: 'Chọn nhóm thuốc' },
+                            ...this.groups.map(g => ({ value: g.groupId, label: g.groupName }))
+                        ]
+                    },
+                    {
+                        name: 'manufacturerId',
+                        label: 'Nhà sản xuất',
+                        type: 'select',
+                        required: true,
+                        options: [
+                            { value: '', label: 'Chọn nhà sản xuất' },
+                            ...this.manufacturers.map(m => ({ value: m.manufacturerId, label: m.manufacturerName }))
+                        ]
+                    },
+                    {
+                        name: 'unitId',
+                        label: 'Đơn vị tính',
+                        type: 'select',
+                        required: true,
+                        options: [
+                            { value: '', label: 'Chọn đơn vị' },
+                            ...this.units.map(u => ({ value: u.unitId, label: u.unitName }))
+                        ]
+                    },
+                    {
+                        name: 'dosageForm',
+                        label: 'Dạng bào chế',
+                        type: 'select',
+                        options: [
+                            { value: '', label: 'Chọn dạng bào chế' },
+                            { value: 'Viên nén', label: 'Viên nén' },
+                            { value: 'Viên nang', label: 'Viên nang' },
+                            { value: 'Siro', label: 'Siro' },
+                            { value: 'Tiêm', label: 'Tiêm' },
+                            { value: 'Kem/Gel', label: 'Kem/Gel' },
+                            { value: 'Thuốc nhỏ', label: 'Thuốc nhỏ' }
+                        ]
+                    },
+                    {
+                        name: 'specification',
+                        label: 'Quy cách đóng gói',
+                        type: 'text',
+                        placeholder: 'VD: Hộp 10 vỉ x 10 viên'
+                    },
+                    {
+                        name: 'importPrice',
+                        label: 'Giá nhập',
+                        type: 'number',
+                        required: true,
+                        placeholder: '0'
+                    },
+                    {
+                        name: 'sellingPrice',
+                        label: 'Giá bán',
+                        type: 'number',
+                        required: true,
+                        placeholder: '0'
+                    },
+                    {
+                        name: 'minStockLevel',
+                        label: 'Tồn kho tối thiểu',
+                        type: 'number',
+                        placeholder: '0'
+                    },
+                    {
+                        name: 'maxStockLevel',
+                        label: 'Tồn kho tối đa',
+                        type: 'number',
+                        placeholder: '0'
+                    },
+                    {
+                        name: 'isPrescriptionRequired',
+                        label: 'Yêu cầu đơn thuốc',
+                        type: 'checkbox'
+                    },
+                    {
+                        name: 'description',
+                        label: 'Mô tả',
+                        type: 'textarea',
+                        rows: 3,
+                        placeholder: 'Mô tả về thuốc'
+                    },
+                    {
+                        name: 'usageInstructions',
+                        label: 'Hướng dẫn sử dụng',
+                        type: 'textarea',
+                        rows: 3,
+                        placeholder: 'Cách sử dụng thuốc'
+                    },
+                    {
+                        name: 'sideEffects',
+                        label: 'Tác dụng phụ',
+                        type: 'textarea',
+                        rows: 3,
+                        placeholder: 'Các tác dụng phụ có thể xảy ra'
+                    },
+                    {
+                        name: 'contraindications',
+                        label: 'Chống chỉ định',
+                        type: 'textarea',
+                        rows: 2,
+                        placeholder: 'Các trường hợp không nên dùng'
+                    },
+                    {
+                        name: 'status',
+                        label: 'Trạng thái',
+                        type: 'select',
+                        options: [
+                            { value: 'ACTIVE', label: 'Hoạt động' },
+                            { value: 'INACTIVE', label: 'Ngừng hoạt động' }
+                        ]
+                    }
+                ];
+
+                this.form = new FormBuilder({
+                    fields,
+                    submitLabel: this.isEdit ? 'Cập nhật' : 'Thêm mới',
+                    onSubmit: (data) => this.saveDrug(data)
+                });
+
+                const content = `
+                    <div class="max-w-4xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật thông tin thuốc' : 'Thêm thuốc mới'}
+                                </h1>
+                                <p class="text-sm text-gray-600 mt-1">
+                                    ${this.isEdit ? 'Cập nhật thông tin chi tiết của thuốc' : 'Nhập thông tin thuốc mới vào hệ thống'}
+                                </p>
+                            </div>
+                            <a href="/src/pages/catalog/drugs-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div id="formContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Danh mục', url: '#' },
+                    { label: 'Thuốc', url: '/src/pages/catalog/drugs-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Thêm mới', url: '#' }
+                ]);
+
+                document.getElementById('formContainer').innerHTML = this.form.render();
+            }
+
+            async loadDrugData() {
+                if (!this.isEdit) return;
+
+                try {
+                    const response = await API.Catalog.getDrugById(this.drugId);
+                    const drug = response.data;
+                    
+                    this.form.setValues(drug);
+                } catch (error) {
+                    console.error('Error loading drug:', error);
+                    showToast('Lỗi khi tải dữ liệu thuốc', 'error');
+                }
+            }
+
+            async saveDrug(data) {
+                try {
+                    if (this.isEdit) {
+                        await API.Catalog.updateDrug(this.drugId, data);
+                        showToast('Cập nhật thuốc thành công!', 'success');
+                    } else {
+                        await API.Catalog.createDrug(data);
+                        showToast('Thêm thuốc mới thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/catalog/drugs-list.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error saving drug:', error);
+                    showToast('Lỗi khi lưu: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        // Initialize
+        const page = new DrugFormPage();
+        page.init();
+    </script>
+</body>
+</html>

@@ -36,6 +36,41 @@ public class LowStockAlertService {
     }
 
     /**
+     * [TEST CONVENIENCE METHOD] Create alert - wrapper for test usage.
+     * Production code should use scanLowStock() for automatic generation.
+     */
+    public Long createAlert(LowStockAlert alert) {
+        if (alert == null) {
+            throw new IllegalArgumentException("Alert cannot be null");
+        }
+        
+        LowStockAlert saved = repository.save(alert);
+        return saved.getId();
+    }
+
+    /**
+     * [TEST CONVENIENCE METHOD] Ignore alert - simplified signature.
+     */
+    public void ignoreAlert(Long alertId) {
+        ignoreAlert(alertId, null, null, null);
+    }
+
+    /**
+     * [BE-69] Check stock levels and generate alerts for a branch.
+     * This is an alias for scanLowStock() to match test naming.
+     */
+    public List<LowStockAlert> checkAndGenerateAlerts(Long branchId) {
+        return scanLowStock(branchId);
+    }
+
+    /**
+     * [TEST CONVENIENCE METHOD] Resolve alert - simplified signature.
+     */
+    public void resolveAlert(Long alertId, Long userId) {
+        resolveAlert(alertId, null, null, userId);
+    }
+
+    /**
      * Quét tồn kho theo chi nhánh (branchId == null sẽ quét toàn bộ chi nhánh)
      * và trả về danh sách cảnh báo đang mở (DANG_CANH_BAO).
      */

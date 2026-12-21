@@ -10,7 +10,7 @@ import java.util.Optional;
  * Giao diện lưu trữ cho cảnh báo tồn tối thiểu (BE-35) và tồn kho/ngưỡng theo lô-chi nhánh.
  * Dùng @ImplementedBy để Guice tự động bind tới InMemoryLowStockAlertRepository.
  */
-@ImplementedBy(InMemoryLowStockAlertRepository.class)
+@ImplementedBy(JdbcLowStockAlertRepository.class)
 public interface LowStockAlertRepository {
 
     /**

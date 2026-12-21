@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tạo Đơn Trả Hàng - Pharmacy Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script type="module">
+        import { MainLayout } from '../../layouts/MainLayout.js';
+        import { showToast, formatDate, formatCurrency, getUrlParams } from '../../utils/utils.js';
+        import { api } from '../../services/api.js';
+
+        class ReturnsCreatePage {
+            constructor() {
+                const params = getUrlParams();
+                this.returnId = params.id || null;
+                this.mode = params.mode || (this.returnId ? 'edit' : 'create');
+                this.selectedInvoice = null;
+                this.items = [];
+                this.init();
+            }
+
+            async init() {
+                this.render();
+                if (this.returnId) {
+                    await this.loadReturn();
+                }
+                this.attachEventListeners();
+            }
+
+            render() {
+                const layout = new MainLayout();
+                const isView = this.mode === 'view';
+                const content = `
+                    <div class="max-w-6xl mx-auto space-y-6">
+                        <!-- Header -->
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-900">
+                                    ${this.returnId ? (isView ? 'Chi tiết Đơn Trả Hàng' : 'Chỉnh sửa Đơn Trả Hàng') : 'Tạo Đơn Trả Hàng'}
+                                </h1>
+                                <p class="text-gray-600 mt-1">
+                                    ${this.returnId ? 'Xem và quản lý thông tin đơn trả hàng' : 'Nhập thông tin đơn trả hàng từ khách'}
+                                </p>
+                            </div>
+                            <button onclick="history.back()" class="text-gray-600 hover:text-gray-900">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </button>
+                        </div>
+
+                        <form id="returnForm" class="space-y-6">
+                            <!-- Invoice Search -->
+                            ${!this.returnId ? `
+                                <div class="bg-white rounded-lg shadow p-6">
+                                    <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                        <i class="fas fa-search text-blue-600 mr-2"></i>
+                                        Tìm Hóa Đơn
+                                    </h3>
+                                    <div class="flex gap-4">
+                                        <div class="flex-1">
+                                            <input type="text" id="invoiceSearch" placeholder="Nhập mã hóa đơn hoặc số điện thoại khách hàng..." 
+                                                   class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        </div>
+                                        <button type="button" onclick="window.returnForm.searchInvoice()" 
+                                                class="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg">
+                                            <i class="fas fa-search mr-2"></i>Tìm kiếm
+                                        </button>
+                                    </div>
+                                    <div id="invoiceResult" class="mt-4"></div>
+                                </div>
+                            ` : ''}
+
+                            <!-- Invoice Information -->
+                            <div id="invoiceInfo" class="bg-white rounded-lg shadow p-6 ${!this.selectedInvoice && !this.returnId ? 'hidden' : ''}">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-receipt text-green-600 mr-2"></i>
+                                    Thông tin Hóa Đơn Gốc
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                    <div>
+                                        <label class="text-sm text-gray-600">Mã hóa đơn</label>
+                                        <p class="font-medium text-gray-900" id="invoiceCode">-</p>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm text-gray-600">Khách hàng</label>
+                                        <p class="font-medium text-gray-900" id="customerName">-</p>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm text-gray-600">Ngày mua</label>
+                                        <p class="font-medium text-gray-900" id="invoiceDate">-</p>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm text-gray-600">Tổng tiền gốc</label>
+                                        <p class="font-semibold text-blue-600" id="invoiceTotal">0 ₫</p>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm text-gray-600">Người bán</label>
+                                        <p class="font-medium text-gray-900" id="cashierName">-</p>
+                                    </div>
+                                    <div>
+                                        <label class="text-sm text-gray-600">Chi nhánh</label>
+                                        <p class="font-medium text-gray-900" id="branchName">-</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Return Information -->
+                            <div id="returnInfo" class="bg-white rounded-lg shadow p-6 ${!this.selectedInvoice && !this.returnId ? 'hidden' : ''}">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-info-circle text-purple-600 mr-2"></i>
+                                    Thông tin Trả Hàng
+                                </h3>
+                                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Lý do trả hàng <span class="text-red-500">*</span>
+                                        </label>
+                                        <select id="returnReason" required ${isView ? 'disabled' : ''}
+                                                class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                            <option value="">Chọn lý do</option>
+                                            <option value="EXPIRED">Thuốc hết hạn</option>
+                                            <option value="DAMAGED">Thuốc hư hỏng</option>
+                                            <option value="WRONG_ITEM">Nhầm thuốc</option>
+                                            <option value="CUSTOMER_CHANGE_MIND">Khách đổi ý</option>
+                                            <option value="OTHER">Lý do khác</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">
+                                            Ngày trả hàng <span class="text-red-500">*</span>
+                                        </label>
+                                        <input type="date" id="returnDate" required ${isView ? 'disabled' : ''}
+                                               class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Mô tả chi tiết</label>
+                                        <textarea id="returnDescription" rows="3" ${isView ? 'disabled' : ''}
+                                                  placeholder="Mô tả chi tiết lý do trả hàng..."
+                                                  class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"></textarea>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Return Items -->
+                            <div id="itemsSection" class="bg-white rounded-lg shadow p-6 ${!this.selectedInvoice && !this.returnId ? 'hidden' : ''}">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">
+                                    <i class="fas fa-pills text-orange-600 mr-2"></i>
+                                    Danh sách Sản Phẩm Trả
+                                </h3>
+                                <div id="itemsContainer" class="space-y-4">
+                                    <!-- Items will be rendered here -->
+                                </div>
+                            </div>
+
+                            <!-- Refund Summary -->
+                            <div id="refundSummary" class="bg-red-50 border border-red-200 rounded-lg p-6 ${!this.selectedInvoice && !this.returnId ? 'hidden' : ''}">
+                                <h3 class="text-lg font-semibold text-gray-900 mb-4">Tổng Hoàn Tiền</h3>
+                                <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng sản phẩm trả</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalItems">0</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng số lượng</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalQuantity">0</p>
+                                    </div>
+                                    <div class="md:col-span-2">
+                                        <p class="text-sm text-gray-600">Tổng tiền hoàn</p>
+                                        <p class="text-3xl font-bold text-red-600" id="refundAmount">0 ₫</p>
+                                    </div>
+                                </div>
+                                <div class="mt-4 p-4 bg-white rounded border border-red-300">
+                                    <div class="flex items-start gap-2">
+                                        <i class="fas fa-info-circle text-red-600 mt-1"></i>
+                                        <div class="text-sm text-gray-700">
+                                            <p class="font-medium mb-1">Lưu ý:</p>
+                                            <ul class="list-disc list-inside space-y-1">
+                                                <li>Chỉ hoàn tiền cho sản phẩm còn nguyên vẹn, chưa sử dụng</li>
+                                                <li>Trả hàng trong vòng 7 ngày kể từ ngày mua</li>
+                                                <li>Cần giữ lại hóa đơn gốc</li>
+                                            </ul>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Actions -->
+                            ${!isView ? `
+                                <div class="flex justify-end gap-4">
+                                    <button type="button" onclick="history.back()" 
+                                            class="px-6 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                        Hủy
+                                    </button>
+                                    <button type="submit" 
+                                            class="bg-red-600 hover:bg-red-700 text-white px-6 py-2 rounded-lg flex items-center gap-2">
+                                        <i class="fas fa-undo"></i>
+                                        ${this.returnId ? 'Cập nhật đơn trả' : 'Tạo đơn trả hàng'}
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </form>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                
+                // Set default date
+                if (!this.returnId) {
+                    const dateField = document.getElementById('returnDate');
+                    if (dateField) dateField.valueAsDate = new Date();
+                }
+            }
+
+            async searchInvoice() {
+                const searchTerm = document.getElementById('invoiceSearch').value.trim();
+                if (!searchTerm) {
+                    showToast('Vui lòng nhập mã hóa đơn hoặc số điện thoại', 'warning');
+                    return;
+                }
+
+                try {
+                    const response = await api.sales.invoices.search(searchTerm);
+                    this.displayInvoiceResults(response.data || []);
+                } catch (error) {
+                    console.error('Search invoice error:', error);
+                    showToast('Không tìm thấy hóa đơn', 'error');
+                }
+            }
+
+            displayInvoiceResults(invoices) {
+                const container = document.getElementById('invoiceResult');
+                if (invoices.length === 0) {
+                    container.innerHTML = `
+                        <div class="text-center py-4 text-gray-500">
+                            <i class="fas fa-exclamation-circle text-2xl mb-2"></i>
+                            <p>Không tìm thấy hóa đơn</p>
+                        </div>
+                    `;
+                    return;
+                }
+
+                container.innerHTML = `
+                    <div class="space-y-2">
+                        <p class="text-sm font-medium text-gray-700">Tìm thấy ${invoices.length} hóa đơn:</p>
+                        ${invoices.map(invoice => `
+                            <div class="border border-gray-200 rounded-lg p-4 hover:bg-gray-50 cursor-pointer"
+                                 onclick="window.returnForm.selectInvoice('${invoice.id}')">
+                                <div class="flex justify-between items-start">
+                                    <div>
+                                        <p class="font-medium text-gray-900">${invoice.invoiceCode}</p>
+                                        <p class="text-sm text-gray-600">${invoice.customerName || 'Khách lẻ'} - ${formatDate(invoice.saleDate)}</p>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="font-semibold text-blue-600">${formatCurrency(invoice.totalAmount)}</p>
+                                        <p class="text-sm text-gray-500">${invoice.itemCount} sản phẩm</p>
+                                    </div>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            async selectInvoice(invoiceId) {
+                try {
+                    const invoice = await api.sales.invoices.getById(invoiceId);
+                    this.selectedInvoice = invoice;
+                    this.items = invoice.items.map(item => ({
+                        ...item,
+                        returnQuantity: 0,
+                        maxQuantity: item.quantity
+                    }));
+                    
+                    this.updateInvoiceInfo();
+                    this.renderItems();
+                    
+                    // Show sections
+                    document.getElementById('invoiceInfo').classList.remove('hidden');
+                    document.getElementById('returnInfo').classList.remove('hidden');
+                    document.getElementById('itemsSection').classList.remove('hidden');
+                    document.getElementById('refundSummary').classList.remove('hidden');
+                } catch (error) {
+                    console.error('Select invoice error:', error);
+                    showToast('Không thể tải thông tin hóa đơn', 'error');
+                }
+            }
+
+            updateInvoiceInfo() {
+                if (!this.selectedInvoice) return;
+                
+                document.getElementById('invoiceCode').textContent = this.selectedInvoice.invoiceCode;
+                document.getElementById('customerName').textContent = this.selectedInvoice.customerName || 'Khách lẻ';
+                document.getElementById('invoiceDate').textContent = formatDate(this.selectedInvoice.saleDate);
+                document.getElementById('invoiceTotal').textContent = formatCurrency(this.selectedInvoice.totalAmount);
+                document.getElementById('cashierName').textContent = this.selectedInvoice.cashierName;
+                document.getElementById('branchName').textContent = this.selectedInvoice.branchName;
+            }
+
+            renderItems() {
+                const container = document.getElementById('itemsContainer');
+                const isView = this.mode === 'view';
+                
+                container.innerHTML = this.items.map((item, index) => `
+                    <div class="border border-gray-200 rounded-lg p-4">
+                        <div class="flex items-start justify-between gap-4">
+                            <div class="flex-1">
+                                <h4 class="font-medium text-gray-900">${item.drugName}</h4>
+                                <p class="text-sm text-gray-600">Đơn giá: ${formatCurrency(item.unitPrice)}</p>
+                                <p class="text-sm text-gray-600">Đã mua: ${item.maxQuantity || item.quantity} ${item.unit || 'viên'}</p>
+                            </div>
+                            <div class="w-48">
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Số lượng trả</label>
+                                <input type="number" value="${item.returnQuantity}" min="0" max="${item.maxQuantity || item.quantity}"
+                                       onchange="window.returnForm.updateItemQuantity(${index}, this.value)"
+                                       ${isView ? 'disabled' : ''}
+                                       class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                <p class="text-xs text-gray-500 mt-1">Tối đa: ${item.maxQuantity || item.quantity}</p>
+                            </div>
+                            <div class="w-32 text-right">
+                                <p class="text-sm text-gray-600">Tiền hoàn</p>
+                                <p class="text-lg font-semibold text-red-600">${formatCurrency(item.returnQuantity * item.unitPrice)}</p>
+                            </div>
+                        </div>
+                    </div>
+                `).join('');
+
+                this.updateSummary();
+            }
+
+            updateItemQuantity(index, quantity) {
+                const qty = parseInt(quantity) || 0;
+                const maxQty = this.items[index].maxQuantity || this.items[index].quantity;
+                this.items[index].returnQuantity = Math.min(qty, maxQty);
+                this.renderItems();
+            }
+
+            updateSummary() {
+                const totalItems = this.items.filter(item => item.returnQuantity > 0).length;
+                const totalQuantity = this.items.reduce((sum, item) => sum + item.returnQuantity, 0);
+                const refundAmount = this.items.reduce((sum, item) => sum + (item.returnQuantity * item.unitPrice), 0);
+
+                document.getElementById('totalItems').textContent = totalItems;
+                document.getElementById('totalQuantity').textContent = totalQuantity;
+                document.getElementById('refundAmount').textContent = formatCurrency(refundAmount);
+            }
+
+            async loadReturn() {
+                try {
+                    const returnData = await api.sales.returns.getById(this.returnId);
+                    
+                    this.selectedInvoice = returnData.invoice;
+                    this.items = returnData.items;
+                    
+                    this.updateInvoiceInfo();
+                    
+                    document.getElementById('returnReason').value = returnData.reason;
+                    document.getElementById('returnDate').value = returnData.returnDate;
+                    document.getElementById('returnDescription').value = returnData.description || '';
+                    
+                    this.renderItems();
+                    
+                    // Show sections
+                    document.getElementById('invoiceInfo').classList.remove('hidden');
+                    document.getElementById('returnInfo').classList.remove('hidden');
+                    document.getElementById('itemsSection').classList.remove('hidden');
+                    document.getElementById('refundSummary').classList.remove('hidden');
+                } catch (error) {
+                    console.error('Load return error:', error);
+                    showToast('Không thể tải thông tin đơn trả hàng', 'error');
+                }
+            }
+
+            attachEventListeners() {
+                const form = document.getElementById('returnForm');
+                form.addEventListener('submit', (e) => this.handleSubmit(e));
+            }
+
+            async handleSubmit(e) {
+                e.preventDefault();
+
+                if (!this.selectedInvoice && !this.returnId) {
+                    showToast('Vui lòng chọn hóa đơn', 'error');
+                    return;
+                }
+
+                const returnItems = this.items.filter(item => item.returnQuantity > 0);
+                if (returnItems.length === 0) {
+                    showToast('Vui lòng chọn ít nhất một sản phẩm trả', 'error');
+                    return;
+                }
+
+                const formData = {
+                    invoiceId: this.selectedInvoice.id,
+                    reason: document.getElementById('returnReason').value,
+                    returnDate: document.getElementById('returnDate').value,
+                    description: document.getElementById('returnDescription').value,
+                    items: returnItems.map(item => ({
+                        invoiceItemId: item.id,
+                        drugId: item.drugId,
+                        quantity: item.returnQuantity,
+                        unitPrice: item.unitPrice
+                    }))
+                };
+
+                try {
+                    if (this.returnId) {
+                        await api.sales.returns.update(this.returnId, formData);
+                        showToast('Cập nhật đơn trả hàng thành công', 'success');
+                    } else {
+                        await api.sales.returns.create(formData);
+                        showToast('Tạo đơn trả hàng thành công', 'success');
+                    }
+                    setTimeout(() => window.location.href = './returns-list.html', 1500);
+                } catch (error) {
+                    console.error('Save return error:', error);
+                    showToast('Không thể lưu đơn trả hàng', 'error');
+                }
+            }
+        }
+
+        // Initialize page
+        window.returnForm = new ReturnsCreatePage();
+    </script>
+</body>
+</html>

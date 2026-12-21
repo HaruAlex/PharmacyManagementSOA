@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lịch sử ca làm việc</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import DataTable from '../../components/DataTable.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, formatDateTime, showToast } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class ShiftsHistoryPage {
+            constructor() {
+                this.table = null;
+                this.filters = {
+                    keyword: '',
+                    startDate: '',
+                    endDate: '',
+                    status: ''
+                };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadShifts();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6 flex justify-between items-center">
+                        <div>
+                            <h1 class="text-2xl font-bold text-gray-800">Lịch sử ca làm việc</h1>
+                            <p class="text-sm text-gray-600 mt-1">Xem lại các ca làm việc đã qua</p>
+                        </div>
+                        <div class="flex gap-2">
+                            <button id="exportBtn" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                <i class="fas fa-file-excel mr-2"></i>Xuất Excel
+                            </button>
+                            <a href="/src/pages/sales/shifts-open.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-plus mr-2"></i>Mở ca mới
+                            </a>
+                        </div>
+                    </div>
+
+                    <!-- Filters -->
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                <input type="text" id="keywordFilter" placeholder="Tên ca, nhân viên..." 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Từ ngày</label>
+                                <input type="date" id="startDateFilter" 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Đến ngày</label>
+                                <input type="date" id="endDateFilter" 
+                                    class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Trạng thái</label>
+                                <select id="statusFilter" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="">Tất cả</option>
+                                    <option value="OPEN">Đang mở</option>
+                                    <option value="CLOSED">Đã đóng</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
+                            </button>
+                            <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-redo mr-2"></i>Đặt lại
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="bg-white rounded-lg shadow">
+                        <div id="tableContainer"></div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Bán hàng', url: '#' },
+                    { label: 'Ca làm việc', url: '#' },
+                    { label: 'Lịch sử', url: '/src/pages/sales/shifts-history.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.applyFilters();
+                });
+
+                document.getElementById('resetBtn').addEventListener('click', () => {
+                    this.resetFilters();
+                });
+
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportToExcel();
+                });
+
+                ['keywordFilter', 'startDateFilter', 'endDateFilter'].forEach(id => {
+                    document.getElementById(id)?.addEventListener('keypress', (e) => {
+                        if (e.key === 'Enter') this.applyFilters();
+                    });
+                });
+            }
+
+            applyFilters() {
+                this.filters.keyword = document.getElementById('keywordFilter').value;
+                this.filters.startDate = document.getElementById('startDateFilter').value;
+                this.filters.endDate = document.getElementById('endDateFilter').value;
+                this.filters.status = document.getElementById('statusFilter').value;
+                this.loadShifts();
+            }
+
+            resetFilters() {
+                document.getElementById('keywordFilter').value = '';
+                document.getElementById('startDateFilter').value = '';
+                document.getElementById('endDateFilter').value = '';
+                document.getElementById('statusFilter').value = '';
+                this.filters = { keyword: '', startDate: '', endDate: '', status: '' };
+                this.loadShifts();
+            }
+
+            async loadShifts(page = 1, pageSize = 10) {
+                try {
+                    const params = { page, pageSize, ...this.filters };
+                    const response = await API.Sales.getShifts(params);
+                    
+                    const columns = [
+                        { 
+                            key: 'shiftCode', 
+                            label: 'Mã ca',
+                            render: (value) => `<span class="font-medium text-blue-600">${value}</span>`
+                        },
+                        { key: 'shiftName', label: 'Tên ca' },
+                        { 
+                            key: 'startTime', 
+                            label: 'Thời gian bắt đầu',
+                            render: (value) => formatDateTime(value)
+                        },
+                        { 
+                            key: 'endTime', 
+                            label: 'Thời gian kết thúc',
+                            render: (value) => value ? formatDateTime(value) : '-'
+                        },
+                        { 
+                            key: 'openingBalance', 
+                            label: 'Tiền đầu ca',
+                            render: (value) => formatCurrency(value || 0)
+                        },
+                        { 
+                            key: 'totalRevenue', 
+                            label: 'Doanh thu',
+                            render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value || 0)}</span>`
+                        },
+                        { 
+                            key: 'totalOrders', 
+                            label: 'Số đơn',
+                            render: (value) => value || 0
+                        },
+                        { 
+                            key: 'status', 
+                            label: 'Trạng thái',
+                            render: (value) => {
+                                const statusConfig = {
+                                    'OPEN': { label: 'Đang mở', class: 'bg-green-100 text-green-800' },
+                                    'CLOSED': { label: 'Đã đóng', class: 'bg-gray-100 text-gray-800' }
+                                };
+                                const config = statusConfig[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
+                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${config.class}">${config.label}</span>`;
+                            }
+                        },
+                        { key: 'createdBy', label: 'Thu ngân' }
+                    ];
+
+                    const actions = [
+                        {
+                            label: 'Xem chi tiết',
+                            icon: 'fa-eye',
+                            class: 'text-blue-600 hover:text-blue-800',
+                            onClick: (row) => {
+                                this.viewShiftDetail(row);
+                            }
+                        },
+                        {
+                            label: 'In báo cáo',
+                            icon: 'fa-print',
+                            class: 'text-green-600 hover:text-green-800',
+                            onClick: (row) => {
+                                window.open(`/src/pages/sales/shift-report-print.html?id=${row.shiftId}`, '_blank');
+                            }
+                        }
+                    ];
+
+                    this.table = new DataTable({
+                        columns,
+                        data: response.data.items,
+                        total: response.data.total,
+                        page: response.data.page,
+                        pageSize: response.data.pageSize,
+                        actions,
+                        onPageChange: (newPage) => this.loadShifts(newPage, pageSize),
+                        onPageSizeChange: (newPageSize) => this.loadShifts(1, newPageSize)
+                    });
+
+                    document.getElementById('tableContainer').innerHTML = this.table.render();
+
+                } catch (error) {
+                    console.error('Error loading shifts:', error);
+                    showToast('Lỗi khi tải danh sách ca làm việc', 'error');
+                }
+            }
+
+            viewShiftDetail(shift) {
+                // Show modal with shift details
+                const modalHtml = `
+                    <div class="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center" id="shiftDetailModal">
+                        <div class="bg-white rounded-lg shadow-xl w-full max-w-3xl mx-4 max-h-[90vh] overflow-y-auto">
+                            <div class="p-6 border-b">
+                                <div class="flex justify-between items-center">
+                                    <h3 class="text-xl font-semibold">Chi tiết ca làm việc</h3>
+                                    <button id="closeModal" class="text-gray-500 hover:text-gray-700">
+                                        <i class="fas fa-times text-xl"></i>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="p-6">
+                                <div class="grid grid-cols-2 gap-4 mb-6">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Mã ca</p>
+                                        <p class="font-semibold">${shift.shiftCode}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tên ca</p>
+                                        <p class="font-semibold">${shift.shiftName}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Bắt đầu</p>
+                                        <p class="font-semibold">${formatDateTime(shift.startTime)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Kết thúc</p>
+                                        <p class="font-semibold">${shift.endTime ? formatDateTime(shift.endTime) : 'Chưa đóng'}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tiền đầu ca</p>
+                                        <p class="font-semibold text-blue-600">${formatCurrency(shift.openingBalance || 0)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Doanh thu</p>
+                                        <p class="font-semibold text-green-600">${formatCurrency(shift.totalRevenue || 0)}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Số đơn hàng</p>
+                                        <p class="font-semibold">${shift.totalOrders || 0}</p>
+                                    </div>
+                                    <div>
+                                        <p class="text-sm text-gray-600">Thu ngân</p>
+                                        <p class="font-semibold">${shift.createdBy || '-'}</p>
+                                    </div>
+                                </div>
+                                ${shift.closingNotes ? `
+                                    <div class="bg-gray-50 rounded-lg p-4">
+                                        <p class="text-sm font-medium text-gray-700 mb-1">Ghi chú đóng ca:</p>
+                                        <p class="text-gray-600">${shift.closingNotes}</p>
+                                    </div>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                document.body.insertAdjacentHTML('beforeend', modalHtml);
+                
+                document.getElementById('closeModal').addEventListener('click', () => {
+                    document.getElementById('shiftDetailModal').remove();
+                });
+                
+                document.getElementById('shiftDetailModal').addEventListener('click', (e) => {
+                    if (e.target.id === 'shiftDetailModal') {
+                        document.getElementById('shiftDetailModal').remove();
+                    }
+                });
+            }
+
+            async exportToExcel() {
+                try {
+                    showToast('Đang xuất dữ liệu...', 'info');
+                    // TODO: Implement Excel export
+                    showToast('Chức năng đang phát triển', 'warning');
+                } catch (error) {
+                    console.error('Error exporting:', error);
+                    showToast('Lỗi khi xuất Excel', 'error');
+                }
+            }
+        }
+
+        const page = new ShiftsHistoryPage();
+        page.init();
+    </script>
+</body>
+</html>

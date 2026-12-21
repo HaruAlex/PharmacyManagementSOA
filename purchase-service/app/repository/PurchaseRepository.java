@@ -1118,4 +1118,92 @@ public class PurchaseRepository {
             return r;
         }
     }
+
+    // ==================== BE-66: Price Variance Check ====================
+
+    /**
+     * BE-66: Get average purchase cost for a drug in the last N months.
+     * Used to detect abnormal price variance when creating receipts.
+     *
+     * @param drugId   Drug ID to check
+     * @param branchId Branch ID to scope the history
+     * @param months   Number of months to look back (e.g., 6)
+     * @return Average unit cost, or null if no history exists
+     */
+    public BigDecimal getAveragePurchaseCost(int drugId, int branchId, int months) throws SQLException {
+        String sql = "SELECT AVG(d.UnitCostBase) AS AvgCost " +
+                "FROM purchase.PurchaseReceiptDetails d " +
+                "JOIN purchase.PurchaseReceipts r ON r.PurchaseReceiptId = d.PurchaseReceiptId " +
+                "WHERE d.DrugId = ? AND r.BranchId = ? AND r.Status = 'APPROVED' " +
+                "AND r.ReceiptDate >= DATEADD(MONTH, ?, GETDATE())";
+        
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, drugId);
+            ps.setInt(2, branchId);
+            ps.setInt(3, -months); // -6 for last 6 months
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    BigDecimal avgCost = rs.getBigDecimal("AvgCost");
+                    return rs.wasNull() ? null : avgCost;
+                }
+                return null;
+            }
+        }
+    }
+
+    // ==================== BE-67: Approval Authorization ====================
+
+    /**
+     * BE-67: Check if a user has a specific permission.
+     * Used to enforce approval authorization for purchase receipts.
+     *
+     * @param userId     User ID to check
+     * @param permission Permission code (e.g., "APPROVE_PURCHASE")
+     * @return true if user has the permission, false otherwise
+     */
+    public boolean userHasPermission(int userId, String permission) throws SQLException {
+        String sql = "SELECT COUNT(*) FROM auth.UserRoles ur " +
+                "JOIN auth.RolePermissions rp ON rp.RoleId = ur.RoleId " +
+                "JOIN auth.Permissions p ON p.PermissionId = rp.PermissionId " +
+                "WHERE ur.UserId = ? AND p.PermissionCode = ?";
+        
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setString(2, permission);
+            
+            try (ResultSet rs = ps.executeQuery()) {
+                return rs.next() && rs.getInt(1) > 0;
+            }
+        }
+    }
+
+    /**
+     * BE-67: Log audit trail for sensitive operations.
+     * Records approval, cancellation, and other important actions.
+     *
+     * @param userId    User performing the action
+     * @param action    Action code (e.g., "PURCHASE_RECEIPT_APPROVED")
+     * @param tableName Table being modified
+     * @param recordId  ID of the record
+     * @param details   Additional details about the action
+     */
+    public void logAudit(int userId, String action, String tableName, 
+                         long recordId, String details) throws SQLException {
+        String sql = "INSERT INTO auth.AuditLogs " +
+                "(UserId, Action, TableName, RecordId, Details, CreatedAt) " +
+                "VALUES (?, ?, ?, ?, ?, SYSDATETIME())";
+        
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setInt(1, userId);
+            ps.setString(2, action);
+            ps.setString(3, tableName);
+            ps.setLong(4, recordId);
+            ps.setString(5, details);
+            ps.executeUpdate();
+        }
+    }
 }

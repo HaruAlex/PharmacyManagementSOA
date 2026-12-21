@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cảnh báo tồn kho thấp</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import DataTable from '../../components/DataTable.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, showToast, showConfirm } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class LowStockAlertsPage {
+            constructor() {
+                this.table = null;
+                this.filters = { branchId: null };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadAlerts();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6 flex justify-between items-center">
+                        <div>
+                            <h1 class="text-2xl font-bold text-gray-800">Cảnh báo tồn kho thấp</h1>
+                            <p class="text-sm text-gray-600 mt-1">Danh sách thuốc sắp hết hàng</p>
+                        </div>
+                        <button id="checkAlertsBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                            <i class="fas fa-sync mr-2"></i>Kiểm tra cảnh báo
+                        </button>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Chi nhánh</label>
+                                <select id="branchFilter" class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                                    <option value="">Tất cả chi nhánh</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow">
+                        <div id="tableContainer"></div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Tồn kho', url: '#' },
+                    { label: 'Cảnh báo tồn thấp', url: '/src/pages/inventory/alerts-low-stock.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.filters.branchId = document.getElementById('branchFilter').value || null;
+                    this.loadAlerts();
+                });
+
+                document.getElementById('checkAlertsBtn').addEventListener('click', () => {
+                    this.checkAlerts();
+                });
+
+                this.loadBranches();
+            }
+
+            async loadBranches() {
+                try {
+                    const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const branches = response.data.items;
+                    
+                    const select = document.getElementById('branchFilter');
+                    select.innerHTML = '<option value="">Tất cả chi nhánh</option>' +
+                        branches.map(b => `<option value="${b.branchId}">${b.branchName}</option>`).join('');
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            async loadAlerts(page = 1, pageSize = 10) {
+                try {
+                    const params = { page, pageSize, ...this.filters };
+                    const response = await API.Inventory.getLowStockAlerts(params);
+                    
+                    const columns = [
+                        { key: 'drugCode', label: 'Mã thuốc' },
+                        { key: 'drugName', label: 'Tên thuốc' },
+                        { key: 'branchName', label: 'Chi nhánh' },
+                        { 
+                            key: 'currentQuantity', 
+                            label: 'Tồn hiện tại',
+                            render: (value, row) => `<span class="font-semibold text-orange-600">${value}</span>`
+                        },
+                        { key: 'minStockLevel', label: 'Tồn tối thiểu' },
+                        { 
+                            key: 'difference', 
+                            label: 'Chênh lệch',
+                            render: (value) => `<span class="text-red-600">${value}</span>`
+                        },
+                        { 
+                            key: 'status', 
+                            label: 'Trạng thái',
+                            render: (value) => {
+                                const config = {
+                                    'WARNING': { label: 'Cảnh báo', class: 'bg-yellow-100 text-yellow-800' },
+                                    'CRITICAL': { label: 'Nghiêm trọng', class: 'bg-red-100 text-red-800' },
+                                    'RESOLVED': { label: 'Đã xử lý', class: 'bg-green-100 text-green-800' }
+                                };
+                                const cfg = config[value] || config['WARNING'];
+                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${cfg.class}">${cfg.label}</span>`;
+                            }
+                        }
+                    ];
+
+                    const actions = [
+                        {
+                            label: 'Tạo đơn đặt hàng',
+                            icon: 'fa-shopping-cart',
+                            class: 'text-blue-600 hover:text-blue-800',
+                            onClick: (row) => {
+                                window.location.href = `/src/pages/purchase/orders-form.html?drugId=${row.drugId}`;
+                            },
+                            condition: (row) => row.status !== 'RESOLVED'
+                        },
+                        {
+                            label: 'Chuyển kho',
+                            icon: 'fa-truck',
+                            class: 'text-green-600 hover:text-green-800',
+                            onClick: (row) => {
+                                window.location.href = `/src/pages/inventory/transfers-form.html?drugId=${row.drugId}`;
+                            },
+                            condition: (row) => row.status !== 'RESOLVED'
+                        },
+                        {
+                            label: 'Bỏ qua',
+                            icon: 'fa-eye-slash',
+                            class: 'text-gray-600 hover:text-gray-800',
+                            onClick: async (row) => {
+                                const confirmed = await showConfirm('Bạn có chắc muốn bỏ qua cảnh báo này?');
+                                if (confirmed) {
+                                    await this.ignoreAlert(row.alertId);
+                                }
+                            },
+                            condition: (row) => row.status !== 'RESOLVED'
+                        }
+                    ];
+
+                    this.table = new DataTable({
+                        columns,
+                        data: response.data.items,
+                        total: response.data.total,
+                        page: response.data.page,
+                        pageSize: response.data.pageSize,
+                        actions,
+                        onPageChange: (newPage) => this.loadAlerts(newPage, pageSize),
+                        onPageSizeChange: (newPageSize) => this.loadAlerts(1, newPageSize)
+                    });
+
+                    document.getElementById('tableContainer').innerHTML = this.table.render();
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi tải cảnh báo', 'error');
+                }
+            }
+
+            async checkAlerts() {
+                try {
+                    const branchId = document.getElementById('branchFilter').value;
+                    await API.Inventory.checkLowStockAlerts(branchId ? { branchId } : null);
+                    showToast('Đã kiểm tra và cập nhật cảnh báo', 'success');
+                    this.loadAlerts();
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi kiểm tra cảnh báo', 'error');
+                }
+            }
+
+            async ignoreAlert(alertId) {
+                try {
+                    await API.Inventory.ignoreAlert(alertId);
+                    showToast('Đã bỏ qua cảnh báo', 'success');
+                    this.loadAlerts();
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi bỏ qua cảnh báo', 'error');
+                }
+            }
+        }
+
+        const page = new LowStockAlertsPage();
+        page.init();
+    </script>
+</body>
+</html>

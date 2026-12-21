@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quản lý Trả hàng - Pharmacy Management</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-50">
+    <div id="app"></div>
+
+    <script type="module">
+        import { MainLayout } from '../../layouts/MainLayout.js';
+        import { DataTable } from '../../components/DataTable.js';
+        import { showToast, formatDate, formatCurrency, showConfirm } from '../../utils/utils.js';
+        import { api } from '../../services/api.js';
+
+        class ReturnsListPage {
+            constructor() {
+                this.filters = {
+                    search: '',
+                    status: '',
+                    dateFrom: '',
+                    dateTo: '',
+                    reason: '',
+                    page: 1,
+                    limit: 20
+                };
+                this.init();
+            }
+
+            async init() {
+                this.render();
+                await this.loadReturns();
+            }
+
+            render() {
+                const layout = new MainLayout();
+                const content = `
+                    <div class="space-y-6">
+                        <!-- Header -->
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-900">Quản lý Trả hàng</h1>
+                                <p class="text-gray-600 mt-1">Quản lý các đơn trả hàng từ khách hàng</p>
+                            </div>
+                            <button onclick="window.location.href='./returns-create.html'" class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg flex items-center gap-2">
+                                <i class="fas fa-plus"></i>
+                                Tạo đơn trả hàng
+                            </button>
+                        </div>
+
+                        <!-- Stats Cards -->
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-6" id="statsCards">
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng đơn trả</p>
+                                        <p class="text-2xl font-bold text-gray-900" id="totalReturns">0</p>
+                                    </div>
+                                    <div class="bg-blue-100 p-3 rounded-lg">
+                                        <i class="fas fa-undo text-blue-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Chờ duyệt</p>
+                                        <p class="text-2xl font-bold text-yellow-600" id="pendingCount">0</p>
+                                    </div>
+                                    <div class="bg-yellow-100 p-3 rounded-lg">
+                                        <i class="fas fa-clock text-yellow-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Đã hoàn tiền</p>
+                                        <p class="text-2xl font-bold text-green-600" id="completedCount">0</p>
+                                    </div>
+                                    <div class="bg-green-100 p-3 rounded-lg">
+                                        <i class="fas fa-check-circle text-green-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="bg-white rounded-lg shadow p-6">
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <p class="text-sm text-gray-600">Tổng hoàn tiền</p>
+                                        <p class="text-xl font-bold text-red-600" id="totalRefunded">0 ₫</p>
+                                    </div>
+                                    <div class="bg-red-100 p-3 rounded-lg">
+                                        <i class="fas fa-money-bill-wave text-red-600 text-xl"></i>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Filters -->
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                    <input type="text" id="searchInput" placeholder="Mã đơn, hóa đơn, khách hàng..." 
+                                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Trạng thái</label>
+                                    <select id="statusFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        <option value="">Tất cả</option>
+                                        <option value="PENDING">Chờ duyệt</option>
+                                        <option value="APPROVED">Đã duyệt</option>
+                                        <option value="REJECTED">Từ chối</option>
+                                        <option value="COMPLETED">Đã hoàn tiền</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Lý do</label>
+                                    <select id="reasonFilter" class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                        <option value="">Tất cả</option>
+                                        <option value="EXPIRED">Thuốc hết hạn</option>
+                                        <option value="DAMAGED">Thuốc hư hỏng</option>
+                                        <option value="WRONG_ITEM">Nhầm thuốc</option>
+                                        <option value="CUSTOMER_CHANGE_MIND">Khách đổi ý</option>
+                                        <option value="OTHER">Khác</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label class="block text-sm font-medium text-gray-700 mb-2">Từ ngày</label>
+                                    <input type="date" id="dateFromFilter" 
+                                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                                </div>
+                                <div class="flex items-end gap-2">
+                                    <button onclick="window.returnsPage.applyFilters()" class="flex-1 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg">
+                                        <i class="fas fa-filter mr-2"></i>Lọc
+                                    </button>
+                                    <button onclick="window.returnsPage.resetFilters()" class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50">
+                                        <i class="fas fa-redo"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Data Table -->
+                        <div class="bg-white rounded-lg shadow">
+                            <div id="tableContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+            }
+
+            async loadReturns() {
+                try {
+                    const params = new URLSearchParams();
+                    if (this.filters.search) params.append('search', this.filters.search);
+                    if (this.filters.status) params.append('status', this.filters.status);
+                    if (this.filters.reason) params.append('reason', this.filters.reason);
+                    if (this.filters.dateFrom) params.append('dateFrom', this.filters.dateFrom);
+                    if (this.filters.dateTo) params.append('dateTo', this.filters.dateTo);
+                    params.append('page', this.filters.page);
+                    params.append('limit', this.filters.limit);
+
+                    const response = await api.sales.returns.list(params.toString());
+                    
+                    this.updateStats(response.stats || {});
+                    this.renderTable(response.data || [], response.pagination || {});
+                } catch (error) {
+                    console.error('Load returns error:', error);
+                    showToast('Không thể tải danh sách trả hàng', 'error');
+                }
+            }
+
+            updateStats(stats) {
+                document.getElementById('totalReturns').textContent = stats.total || 0;
+                document.getElementById('pendingCount').textContent = stats.pending || 0;
+                document.getElementById('completedCount').textContent = stats.completed || 0;
+                document.getElementById('totalRefunded').textContent = formatCurrency(stats.totalRefunded || 0);
+            }
+
+            renderTable(data, pagination) {
+                const columns = [
+                    { 
+                        key: 'returnCode', 
+                        label: 'Mã trả hàng',
+                        render: (value, row) => `
+                            <a href="./returns-create.html?id=${row.id}" class="text-blue-600 hover:text-blue-800 font-medium">
+                                ${value}
+                            </a>
+                        `
+                    },
+                    { 
+                        key: 'invoiceCode', 
+                        label: 'Hóa đơn gốc',
+                        render: (value, row) => `
+                            <a href="./invoice-detail.html?id=${row.invoiceId}" class="text-purple-600 hover:text-purple-800">
+                                ${value}
+                            </a>
+                        `
+                    },
+                    { 
+                        key: 'customerName', 
+                        label: 'Khách hàng',
+                        render: (value, row) => `
+                            <div>
+                                <div class="font-medium text-gray-900">${value || 'Khách lẻ'}</div>
+                                <div class="text-sm text-gray-500">${row.customerPhone || 'N/A'}</div>
+                            </div>
+                        `
+                    },
+                    { 
+                        key: 'returnDate', 
+                        label: 'Ngày trả',
+                        render: (value) => formatDate(value)
+                    },
+                    { 
+                        key: 'reason', 
+                        label: 'Lý do',
+                        render: (value) => {
+                            const reasonConfig = {
+                                'EXPIRED': { text: 'Hết hạn', color: 'orange' },
+                                'DAMAGED': { text: 'Hư hỏng', color: 'red' },
+                                'WRONG_ITEM': { text: 'Nhầm thuốc', color: 'yellow' },
+                                'CUSTOMER_CHANGE_MIND': { text: 'Đổi ý', color: 'gray' },
+                                'OTHER': { text: 'Khác', color: 'blue' }
+                            };
+                            const config = reasonConfig[value] || reasonConfig['OTHER'];
+                            return `<span class="text-${config.color}-600">${config.text}</span>`;
+                        }
+                    },
+                    { 
+                        key: 'itemCount', 
+                        label: 'Số lượng',
+                        render: (value) => `<span class="font-medium">${value} món</span>`
+                    },
+                    { 
+                        key: 'refundAmount', 
+                        label: 'Số tiền hoàn',
+                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value)}</span>`
+                    },
+                    { 
+                        key: 'status', 
+                        label: 'Trạng thái',
+                        render: (value) => {
+                            const statusConfig = {
+                                'PENDING': { class: 'bg-yellow-100 text-yellow-800', icon: 'clock', text: 'Chờ duyệt' },
+                                'APPROVED': { class: 'bg-blue-100 text-blue-800', icon: 'check', text: 'Đã duyệt' },
+                                'REJECTED': { class: 'bg-red-100 text-red-800', icon: 'times', text: 'Từ chối' },
+                                'COMPLETED': { class: 'bg-green-100 text-green-800', icon: 'check-circle', text: 'Hoàn tiền' }
+                            };
+                            const config = statusConfig[value] || statusConfig['PENDING'];
+                            return `
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${config.class}">
+                                    <i class="fas fa-${config.icon} mr-1"></i>
+                                    ${config.text}
+                                </span>
+                            `;
+                        }
+                    },
+                    {
+                        key: 'actions',
+                        label: 'Thao tác',
+                        render: (value, row) => `
+                            <div class="flex items-center gap-2">
+                                <button onclick="window.returnsPage.viewReturn('${row.id}')" 
+                                        class="text-blue-600 hover:text-blue-800" title="Xem chi tiết">
+                                    <i class="fas fa-eye"></i>
+                                </button>
+                                ${row.status === 'PENDING' ? `
+                                    <button onclick="window.returnsPage.approveReturn('${row.id}')" 
+                                            class="text-green-600 hover:text-green-800" title="Duyệt">
+                                        <i class="fas fa-check"></i>
+                                    </button>
+                                    <button onclick="window.returnsPage.rejectReturn('${row.id}')" 
+                                            class="text-red-600 hover:text-red-800" title="Từ chối">
+                                        <i class="fas fa-times"></i>
+                                    </button>
+                                ` : ''}
+                                ${row.status === 'APPROVED' ? `
+                                    <button onclick="window.returnsPage.completeReturn('${row.id}')" 
+                                            class="text-purple-600 hover:text-purple-800" title="Hoàn tiền">
+                                        <i class="fas fa-money-bill-wave"></i>
+                                    </button>
+                                ` : ''}
+                                <button onclick="window.returnsPage.printReturn('${row.id}')" 
+                                        class="text-gray-600 hover:text-gray-800" title="In phiếu">
+                                    <i class="fas fa-print"></i>
+                                </button>
+                            </div>
+                        `
+                    }
+                ];
+
+                const table = new DataTable({
+                    columns,
+                    data,
+                    pagination,
+                    onPageChange: (page) => {
+                        this.filters.page = page;
+                        this.loadReturns();
+                    }
+                });
+
+                document.getElementById('tableContainer').innerHTML = table.render();
+            }
+
+            applyFilters() {
+                this.filters.search = document.getElementById('searchInput').value;
+                this.filters.status = document.getElementById('statusFilter').value;
+                this.filters.reason = document.getElementById('reasonFilter').value;
+                this.filters.dateFrom = document.getElementById('dateFromFilter').value;
+                this.filters.dateTo = document.getElementById('dateToFilter').value;
+                this.filters.page = 1;
+                this.loadReturns();
+            }
+
+            resetFilters() {
+                this.filters = {
+                    search: '',
+                    status: '',
+                    dateFrom: '',
+                    dateTo: '',
+                    reason: '',
+                    page: 1,
+                    limit: 20
+                };
+                document.getElementById('searchInput').value = '';
+                document.getElementById('statusFilter').value = '';
+                document.getElementById('reasonFilter').value = '';
+                document.getElementById('dateFromFilter').value = '';
+                document.getElementById('dateToFilter').value = '';
+                this.loadReturns();
+            }
+
+            viewReturn(id) {
+                window.location.href = `./returns-create.html?id=${id}&mode=view`;
+            }
+
+            async approveReturn(id) {
+                const confirmed = await showConfirm('Xác nhận duyệt đơn trả hàng này?');
+                if (!confirmed) return;
+
+                try {
+                    await api.sales.returns.approve(id);
+                    showToast('Đã duyệt đơn trả hàng', 'success');
+                    this.loadReturns();
+                } catch (error) {
+                    console.error('Approve return error:', error);
+                    showToast('Không thể duyệt đơn trả hàng', 'error');
+                }
+            }
+
+            async rejectReturn(id) {
+                const confirmed = await showConfirm('Xác nhận từ chối đơn trả hàng này?');
+                if (!confirmed) return;
+
+                try {
+                    await api.sales.returns.reject(id);
+                    showToast('Đã từ chối đơn trả hàng', 'success');
+                    this.loadReturns();
+                } catch (error) {
+                    console.error('Reject return error:', error);
+                    showToast('Không thể từ chối đơn trả hàng', 'error');
+                }
+            }
+
+            async completeReturn(id) {
+                const confirmed = await showConfirm('Xác nhận đã hoàn tiền cho khách hàng?');
+                if (!confirmed) return;
+
+                try {
+                    await api.sales.returns.complete(id);
+                    showToast('Đã hoàn tiền thành công', 'success');
+                    this.loadReturns();
+                } catch (error) {
+                    console.error('Complete return error:', error);
+                    showToast('Không thể hoàn tiền', 'error');
+                }
+            }
+
+            async printReturn(id) {
+                try {
+                    const response = await api.sales.returns.print(id);
+                    showToast('Đang chuẩn bị in phiếu trả hàng...', 'info');
+                } catch (error) {
+                    console.error('Print return error:', error);
+                    showToast('Không thể in phiếu trả hàng', 'error');
+                }
+            }
+        }
+
+        // Initialize page
+        window.returnsPage = new ReturnsListPage();
+    </script>
+</body>
+</html>

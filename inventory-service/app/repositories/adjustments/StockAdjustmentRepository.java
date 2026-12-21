@@ -12,7 +12,7 @@ import java.util.Optional;
  * Dùng @ImplementedBy để Guice tự động trỏ tới InMemoryStockAdjustmentRepository
  * mà không cần tạo thêm file module cấu hình riêng.
  */
-@ImplementedBy(InMemoryStockAdjustmentRepository.class)
+@ImplementedBy(JdbcStockAdjustmentRepository.class)
 public interface StockAdjustmentRepository {
 
     /**

@@ -40,6 +40,35 @@ public class InvoiceRepository {
     }
     
     /**
+     * BE-86: Lấy invoice theo idempotency key
+     * Used for request deduplication
+     */
+    public Optional<Invoice> findByIdempotencyKey(String idempotencyKey) {
+        if (idempotencyKey == null || idempotencyKey.isBlank()) {
+            return Optional.empty();
+        }
+        
+        return db.withConnection(conn -> {
+            String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
+                         "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
+                         "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                         "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, " +
+                         "InventoryOperation, IdempotencyKey, Note " +
+                         "FROM sales.Invoices WHERE IdempotencyKey = ?";
+            
+            try (var stmt = conn.prepareStatement(sql)) {
+                stmt.setString(1, idempotencyKey);
+                try (var rs = stmt.executeQuery()) {
+                    if (rs.next()) {
+                        return Optional.of(mapRowToInvoice(rs));
+                    }
+                }
+            }
+            return Optional.empty();
+        });
+    }
+    
+    /**
      * Lấy invoice theo ID
      */
     public Optional<Invoice> findById(Long invoiceId) {
@@ -325,14 +354,15 @@ public class InvoiceRepository {
     /**
      * Tạo invoice mới
      * INSERT và trả về InvoiceId
+     * BE-86: Supports idempotency key for request deduplication
      */
     public Long create(Invoice invoice) {
         return db.withConnection(conn -> {
             String sql = "INSERT INTO sales.Invoices " +
                          "(InvoiceCode, BranchId, UserId, ShiftId, CustomerId, PrescriptionId, " +
                          "InvoiceDate, Status, Subtotal, DiscountAmount, TotalAmount, PromotionCode, " +
-                         "PromotionPercent, PaymentMethod, Note) " +
-                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); " +
+                         "PromotionPercent, PaymentMethod, IdempotencyKey, Note) " +
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?); " +
                          "SELECT CAST(SCOPE_IDENTITY() AS BIGINT)";
             
             try (var stmt = conn.prepareStatement(sql)) {
@@ -381,10 +411,17 @@ public class InvoiceRepository {
                     stmt.setNull(14, java.sql.Types.VARCHAR);
                 }
                 
-                if (invoice.getNote() != null) {
-                    stmt.setString(15, invoice.getNote());
+                // BE-86: Set idempotency key (nullable)
+                if (invoice.getIdempotencyKey() != null && !invoice.getIdempotencyKey().isBlank()) {
+                    stmt.setString(15, invoice.getIdempotencyKey().trim());
                 } else {
                     stmt.setNull(15, java.sql.Types.VARCHAR);
+                }
+                
+                if (invoice.getNote() != null) {
+                    stmt.setString(16, invoice.getNote());
+                } else {
+                    stmt.setNull(16, java.sql.Types.VARCHAR);
                 }
                 
                 try (var rs = stmt.executeQuery()) {

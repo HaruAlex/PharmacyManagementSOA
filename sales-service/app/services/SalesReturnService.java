@@ -115,7 +115,10 @@ public class SalesReturnService {
         }
 
         // Đối chiếu hóa đơn gốc tồn tại, đúng chi nhánh và đã COMPLETED
-        verifyCompletedInvoice(salesReturn.getInvoiceId(), branchScope);
+        Invoice invoice = verifyCompletedInvoice(salesReturn.getInvoiceId(), branchScope);
+
+        // BE-80: Validate return window (7 days from invoice date)
+        validateReturn(invoice, salesReturn);
 
         // Kiểm tra trùng mã phiếu trả
         Optional<SalesReturn> existing = salesReturnRepository.findByReturnCode(salesReturn.getReturnCode());
@@ -328,6 +331,38 @@ public class SalesReturnService {
             throw new IllegalArgumentException("InvoiceId must be > 0");
         }
         return salesReturnRepository.getCountByInvoiceId(invoiceId, branchScope);
+    }
+
+    /**
+     * BE-80: Validate sales return business rules
+     * - Return window: Must be within 7 days from invoice date
+     * - Quantity validation and refund cap are already handled in SalesReturnRepository.insertReturnDetails()
+     */
+    private void validateReturn(Invoice invoice, SalesReturn salesReturn) {
+        if (invoice == null || invoice.getInvoiceDate() == null) {
+            throw new IllegalArgumentException("Invoice data is incomplete for validation");
+        }
+
+        // Check return window: 7 days from invoice date
+        LocalDateTime invoiceDate = invoice.getInvoiceDate();
+        LocalDateTime returnDate = salesReturn.getReturnDate() != null 
+                ? salesReturn.getReturnDate() 
+                : LocalDateTime.now();
+        LocalDateTime returnWindowEnd = invoiceDate.plusDays(7);
+
+        if (returnDate.isAfter(returnWindowEnd)) {
+            throw new IllegalArgumentException(
+                    String.format("Return window expired. Invoice date: %s, Return deadline: %s, Requested return: %s",
+                            invoiceDate.toLocalDate(),
+                            returnWindowEnd.toLocalDate(),
+                            returnDate.toLocalDate()));
+        }
+
+        // Note: Quantity and refund validations are already implemented in
+        // SalesReturnRepository.insertReturnDetails() with UPDLOCK, HOLDLOCK to prevent race conditions:
+        // - Checks if returned quantity exceeds sold quantity per lot
+        // - Checks if total refund exceeds invoice paid amount
+        // This design keeps transaction-level validations in the repository layer
     }
 
     private Invoice verifyCompletedInvoice(Long invoiceId, Long branchScope) {

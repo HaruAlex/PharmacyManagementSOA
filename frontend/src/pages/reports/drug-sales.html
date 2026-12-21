@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Báo cáo thuốc bán chạy</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import DataTable from '../../components/DataTable.js';
+        import { API } from '../../services/api.js';
+        import { formatCurrency, showToast } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class DrugSalesReportPage {
+            constructor() {
+                this.chart = null;
+                this.table = null;
+                this.filters = {
+                    startDate: new Date(new Date().setDate(1)).toISOString().split('T')[0],
+                    endDate: new Date().toISOString().split('T')[0],
+                    branchId: null,
+                    top: 20
+                };
+            }
+
+            async init() {
+                this.render();
+                this.attachEvents();
+                await this.loadReport();
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const content = `
+                    <div class="mb-6">
+                        <h1 class="text-2xl font-bold text-gray-800">Báo cáo thuốc bán chạy</h1>
+                        <p class="text-sm text-gray-600 mt-1">Phân tích thuốc bán chạy nhất theo thời gian</p>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow p-6 mb-6">
+                        <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Từ ngày</label>
+                                <input type="date" id="startDateFilter" value="${this.filters.startDate}"
+                                    class="w-full px-4 py-2 border rounded-lg">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Đến ngày</label>
+                                <input type="date" id="endDateFilter" value="${this.filters.endDate}"
+                                    class="w-full px-4 py-2 border rounded-lg">
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Chi nhánh</label>
+                                <select id="branchFilter" class="w-full px-4 py-2 border rounded-lg">
+                                    <option value="">Tất cả chi nhánh</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Hiển thị top</label>
+                                <select id="topFilter" class="w-full px-4 py-2 border rounded-lg">
+                                    <option value="10">Top 10</option>
+                                    <option value="20" selected>Top 20</option>
+                                    <option value="50">Top 50</option>
+                                    <option value="100">Top 100</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mt-4 flex gap-2">
+                            <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                                <i class="fas fa-search mr-2"></i>Xem báo cáo
+                            </button>
+                            <button id="exportBtn" class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                <i class="fas fa-file-excel mr-2"></i>Xuất Excel
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <h2 class="text-lg font-semibold mb-4">Top thuốc theo số lượng</h2>
+                            <canvas id="quantityChart" height="300"></canvas>
+                        </div>
+                        <div class="bg-white rounded-lg shadow p-6">
+                            <h2 class="text-lg font-semibold mb-4">Top thuốc theo doanh thu</h2>
+                            <canvas id="revenueChart" height="300"></canvas>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-lg shadow">
+                        <div id="tableContainer"></div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Báo cáo', url: '#' },
+                    { label: 'Thuốc bán chạy', url: '/src/pages/reports/drug-sales.html' }
+                ]);
+            }
+
+            attachEvents() {
+                document.getElementById('searchBtn').addEventListener('click', () => {
+                    this.applyFilters();
+                });
+
+                document.getElementById('exportBtn').addEventListener('click', () => {
+                    this.exportReport();
+                });
+
+                this.loadBranches();
+            }
+
+            async loadBranches() {
+                try {
+                    const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const select = document.getElementById('branchFilter');
+                    select.innerHTML = '<option value="">Tất cả chi nhánh</option>' +
+                        response.data.items.map(b => `<option value="${b.branchId}">${b.branchName}</option>`).join('');
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            applyFilters() {
+                this.filters.startDate = document.getElementById('startDateFilter').value;
+                this.filters.endDate = document.getElementById('endDateFilter').value;
+                this.filters.branchId = document.getElementById('branchFilter').value || null;
+                this.filters.top = parseInt(document.getElementById('topFilter').value);
+                this.loadReport();
+            }
+
+            async loadReport() {
+                try {
+                    const response = await API.Report.getDrugSalesReport(this.filters);
+                    const data = response.data;
+
+                    this.renderCharts(data.items || []);
+                    this.renderTable(data.items || []);
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi tải báo cáo', 'error');
+                }
+            }
+
+            renderCharts(items) {
+                // Quantity Chart
+                const qtyCtx = document.getElementById('quantityChart');
+                if (this.quantityChart) this.quantityChart.destroy();
+                
+                this.quantityChart = new Chart(qtyCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: items.slice(0, 10).map(i => i.drugName),
+                        datasets: [{
+                            label: 'Số lượng bán',
+                            data: items.slice(0, 10).map(i => i.quantitySold),
+                            backgroundColor: 'rgba(59, 130, 246, 0.5)',
+                            borderColor: 'rgb(59, 130, 246)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { legend: { display: false } }
+                    }
+                });
+
+                // Revenue Chart
+                const revCtx = document.getElementById('revenueChart');
+                if (this.revenueChart) this.revenueChart.destroy();
+                
+                this.revenueChart = new Chart(revCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: items.slice(0, 10).map(i => i.drugName),
+                        datasets: [{
+                            label: 'Doanh thu',
+                            data: items.slice(0, 10).map(i => i.revenue),
+                            backgroundColor: 'rgba(34, 197, 94, 0.5)',
+                            borderColor: 'rgb(34, 197, 94)',
+                            borderWidth: 1
+                        }]
+                    },
+                    options: {
+                        indexAxis: 'y',
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: { 
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    label: (ctx) => formatCurrency(ctx.parsed.x)
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            renderTable(items) {
+                const columns = [
+                    { 
+                        key: 'rank', 
+                        label: '#',
+                        render: (value, row, index) => `<span class="font-bold text-blue-600">${index + 1}</span>`
+                    },
+                    { key: 'drugCode', label: 'Mã thuốc' },
+                    { key: 'drugName', label: 'Tên thuốc' },
+                    { 
+                        key: 'quantitySold', 
+                        label: 'SL bán',
+                        render: (value) => `<span class="font-semibold">${value.toLocaleString()}</span>`
+                    },
+                    { 
+                        key: 'revenue', 
+                        label: 'Doanh thu',
+                        render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value)}</span>`
+                    },
+                    { 
+                        key: 'profit', 
+                        label: 'Lợi nhuận',
+                        render: (value) => `<span class="font-semibold text-blue-600">${formatCurrency(value)}</span>`
+                    },
+                    { key: 'orderCount', label: 'Số đơn' }
+                ];
+
+                this.table = new DataTable({
+                    columns,
+                    data: items,
+                    total: items.length,
+                    page: 1,
+                    pageSize: items.length,
+                    showPagination: false
+                });
+
+                document.getElementById('tableContainer').innerHTML = this.table.render();
+            }
+
+            async exportReport() {
+                try {
+                    showToast('Đang xuất báo cáo...', 'info');
+                    // TODO: Implement export
+                    showToast('Chức năng đang phát triển', 'warning');
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi xuất báo cáo', 'error');
+                }
+            }
+        }
+
+        const page = new DrugSalesReportPage();
+        page.init();
+    </script>
+</body>
+</html>

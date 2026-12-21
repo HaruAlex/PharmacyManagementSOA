@@ -69,6 +69,9 @@ public class Invoice {
     private String inventoryOperation = "DEDUCT";
     private int inventoryAttemptCount;
 
+    // BE-86: Idempotency key for deduplication
+    private String idempotencyKey;      // Unique key to prevent duplicate invoice processing (nullable)
+
     // Ghi chú
     private String note;                // Ghi chú (nullable)
     
@@ -149,6 +152,9 @@ public class Invoice {
 
     public String getNote() { return note; }
     public void setNote(String note) { this.note = note; }
+    
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
     
     // Business Methods
     /**

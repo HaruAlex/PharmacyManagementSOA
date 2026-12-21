@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thông tin người dùng</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import FormBuilder from '../../components/FormBuilder.js';
+        import { API } from '../../services/api.js';
+        import { showToast, getUrlParam } from '../../utils/utils.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+
+        requireAuth();
+
+        class UserFormPage {
+            constructor() {
+                this.userId = getUrlParam('id');
+                this.isEdit = !!this.userId;
+                this.form = null;
+                this.roles = [];
+                this.branches = [];
+            }
+
+            async init() {
+                await this.loadReferenceData();
+                this.render();
+                if (this.isEdit) {
+                    await this.loadUserData();
+                }
+            }
+
+            async loadReferenceData() {
+                try {
+                    const [rolesRes, branchesRes] = await Promise.all([
+                        API.Auth.getRoles({ page: 1, pageSize: 100 }),
+                        API.Catalog.getBranches({ page: 1, pageSize: 100 })
+                    ]);
+                    
+                    this.roles = rolesRes.data.items;
+                    this.branches = branchesRes.data.items;
+                } catch (error) {
+                    console.error('Error:', error);
+                }
+            }
+
+            render() {
+                const user = getCurrentUser();
+                const layout = new MainLayout(user);
+                
+                const fields = [
+                    {
+                        name: 'username',
+                        label: 'Tên đăng nhập',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'VD: nguyen.van.a',
+                        disabled: this.isEdit
+                    },
+                    {
+                        name: 'password',
+                        label: this.isEdit ? 'Mật khẩu mới (để trống nếu không đổi)' : 'Mật khẩu',
+                        type: 'password',
+                        required: !this.isEdit,
+                        placeholder: 'Tối thiểu 6 ký tự',
+                        minLength: 6
+                    },
+                    {
+                        name: 'fullName',
+                        label: 'Họ và tên',
+                        type: 'text',
+                        required: true,
+                        placeholder: 'Nhập họ và tên đầy đủ'
+                    },
+                    {
+                        name: 'email',
+                        label: 'Email',
+                        type: 'email',
+                        required: true,
+                        placeholder: 'email@example.com'
+                    },
+                    {
+                        name: 'phone',
+                        label: 'Số điện thoại',
+                        type: 'text',
+                        placeholder: '0123456789'
+                    },
+                    {
+                        name: 'roleId',
+                        label: 'Vai trò',
+                        type: 'select',
+                        required: true,
+                        options: [
+                            { value: '', label: 'Chọn vai trò' },
+                            ...this.roles.map(r => ({ value: r.roleId, label: r.roleName }))
+                        ]
+                    },
+                    {
+                        name: 'branchId',
+                        label: 'Chi nhánh chính',
+                        type: 'select',
+                        options: [
+                            { value: '', label: 'Chọn chi nhánh' },
+                            ...this.branches.map(b => ({ value: b.branchId, label: b.branchName }))
+                        ]
+                    },
+                    {
+                        name: 'address',
+                        label: 'Địa chỉ',
+                        type: 'textarea',
+                        rows: 2,
+                        placeholder: 'Địa chỉ liên hệ'
+                    },
+                    {
+                        name: 'status',
+                        label: 'Trạng thái',
+                        type: 'select',
+                        options: [
+                            { value: 'ACTIVE', label: 'Hoạt động' },
+                            { value: 'INACTIVE', label: 'Ngừng hoạt động' },
+                            { value: 'LOCKED', label: 'Bị khóa' }
+                        ]
+                    }
+                ];
+
+                this.form = new FormBuilder({
+                    fields,
+                    submitLabel: this.isEdit ? 'Cập nhật' : 'Thêm mới',
+                    onSubmit: (data) => this.saveUser(data)
+                });
+
+                const content = `
+                    <div class="max-w-4xl mx-auto">
+                        <div class="mb-6 flex justify-between items-center">
+                            <div>
+                                <h1 class="text-2xl font-bold text-gray-800">
+                                    ${this.isEdit ? 'Cập nhật người dùng' : 'Thêm người dùng mới'}
+                                </h1>
+                            </div>
+                            <a href="/src/pages/admin/users-list.html" 
+                                class="px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
+                                <i class="fas fa-arrow-left mr-2"></i>Quay lại
+                            </a>
+                        </div>
+
+                        <div class="bg-white rounded-lg shadow p-6">
+                            ${this.isEdit ? `
+                                <div class="mb-6 p-4 bg-yellow-50 border-l-4 border-yellow-400 text-yellow-700">
+                                    <p class="text-sm">
+                                        <i class="fas fa-exclamation-triangle mr-2"></i>
+                                        Chỉ điền mật khẩu mới nếu muốn thay đổi. Để trống nếu giữ nguyên mật khẩu cũ.
+                                    </p>
+                                </div>
+                            ` : ''}
+                            <div id="formContainer"></div>
+                        </div>
+                    </div>
+                `;
+
+                document.getElementById('app').innerHTML = layout.render(content);
+                layout.updateBreadcrumb([
+                    { label: 'Quản trị', url: '#' },
+                    { label: 'Người dùng', url: '/src/pages/admin/users-list.html' },
+                    { label: this.isEdit ? 'Cập nhật' : 'Thêm mới', url: '#' }
+                ]);
+
+                document.getElementById('formContainer').innerHTML = this.form.render();
+            }
+
+            async loadUserData() {
+                try {
+                    const response = await API.Auth.getUserById(this.userId);
+                    const userData = response.data;
+                    
+                    // Don't set password field when editing
+                    delete userData.password;
+                    
+                    this.form.setValues(userData);
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi tải dữ liệu người dùng', 'error');
+                }
+            }
+
+            async saveUser(data) {
+                try {
+                    // Remove password if empty when editing
+                    if (this.isEdit && !data.password) {
+                        delete data.password;
+                    }
+
+                    if (this.isEdit) {
+                        await API.Auth.updateUser(this.userId, data);
+                        showToast('Cập nhật người dùng thành công!', 'success');
+                    } else {
+                        await API.Auth.createUser(data);
+                        showToast('Thêm người dùng mới thành công!', 'success');
+                    }
+
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/admin/users-list.html';
+                    }, 1000);
+
+                } catch (error) {
+                    console.error('Error:', error);
+                    showToast('Lỗi khi lưu: ' + (error.message || ''), 'error');
+                }
+            }
+        }
+
+        const page = new UserFormPage();
+        page.init();
+    </script>
+</body>
+</html>
