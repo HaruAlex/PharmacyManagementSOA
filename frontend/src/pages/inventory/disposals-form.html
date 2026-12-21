@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tạo phiếu hủy thuốc</title><script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100"><div id="app"></div>
+<script type="module">
+    import MainLayout from '../../layouts/MainLayout.js';
+    import { api } from '../../services/api.js';
+    import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+    import { showToast } from '../../utils/utils.js';
+    requireAuth();
+    const layout = new MainLayout(getCurrentUser());
+    document.getElementById('app').innerHTML = layout.render(`
+        <div class="max-w-3xl mx-auto bg-white rounded-lg shadow p-6 space-y-4">
+            <h1 class="text-2xl font-bold">Tạo phiếu hủy thuốc</h1>
+            <select id="reason" class="border rounded px-3 py-2 w-full">
+                <option value="EXPIRED">Hết hạn</option><option value="DAMAGED">Hư hỏng</option>
+            </select>
+            <textarea id="note" placeholder="Ghi chú" class="border rounded px-3 py-2 w-full"></textarea>
+            <textarea id="details" placeholder='[{"drugId":1,"lotId":1,"quantity":2,"disposalReason":"HET_HAN"}]' class="border rounded px-3 py-2 w-full h-32"></textarea>
+            <button id="submit" class="bg-red-600 text-white rounded px-4 py-2">Tạo phiếu hủy</button>
+        </div>`);
+    document.getElementById('submit').addEventListener('click', async () => {
+        try {
+            await api.inventory.disposals.create({
+                reason: document.getElementById('reason').value,
+                note: document.getElementById('note').value,
+                details: JSON.parse(document.getElementById('details').value)
+            });
+            showToast('Đã tạo phiếu hủy', 'success');
+            setTimeout(() => location.href = './disposals-list.html', 800);
+        } catch (error) {
+            showToast(error.message || 'Không thể tạo phiếu', 'error');
+        }
+    });
+</script></body></html>

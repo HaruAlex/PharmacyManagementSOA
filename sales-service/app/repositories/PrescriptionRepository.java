@@ -149,6 +149,22 @@ public class PrescriptionRepository {
         return findByCreatedBy(userId, null);
     }
 
+    public List<Prescription> findAll(Long branchScope) {
+        String sql = "SELECT * FROM sales.Prescriptions WHERE 1=1" + branchPredicate(branchScope)
+                + " ORDER BY CreatedAt DESC";
+        List<Prescription> prescriptions = new ArrayList<>();
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            bindBranchScope(stmt, 1, branchScope);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) prescriptions.add(mapRowToPrescription(rs));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to access prescription records", e);
+        }
+        return prescriptions;
+    }
+
     public List<Prescription> findByCreatedBy(Long userId, Long branchScope) {
         String sql = "SELECT * FROM sales.Prescriptions WHERE CreatedBy = ?" + branchPredicate(branchScope)
                 + " ORDER BY CreatedAt DESC";
@@ -175,8 +191,8 @@ public class PrescriptionRepository {
      */
     public Long create(Prescription prescription) {
         String sql = "INSERT INTO sales.Prescriptions " +
-                "(PrescriptionCode, CustomerId, BranchId, PrescriberName, FacilityName, PrescriptionDate, Notes, CreatedBy, CreatedAt) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                "(PrescriptionCode, CustomerId, BranchId, PrescriberName, FacilityName, PrescriptionDate, Notes, CreatedBy, CreatedAt, Status) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
         
         try (Connection conn = database.getConnection();
              PreparedStatement stmt = conn.prepareStatement(sql, Statement.RETURN_GENERATED_KEYS)) {
@@ -198,6 +214,7 @@ public class PrescriptionRepository {
             stmt.setString(7, prescription.getNotes());
             stmt.setLong(8, prescription.getCreatedBy());
             stmt.setTimestamp(9, Timestamp.valueOf(prescription.getCreatedAt()));
+            stmt.setString(10, prescription.getStatus().name());
             
             stmt.executeUpdate();
             
@@ -221,7 +238,7 @@ public class PrescriptionRepository {
 
     public boolean update(Prescription prescription, Long branchScope) {
         String sql = "UPDATE sales.Prescriptions SET " +
-                "Notes = ?, FacilityName = ? " +
+                "Notes = ?, FacilityName = ?, CustomerId = ?, PrescriberName = ?, PrescriptionDate = ? " +
                 "WHERE PrescriptionId = ?" + branchPredicate(branchScope);
         
         try (Connection conn = database.getConnection();
@@ -229,11 +246,31 @@ public class PrescriptionRepository {
             
             stmt.setString(1, prescription.getNotes());
             stmt.setString(2, prescription.getFacilityName());
-            stmt.setLong(3, prescription.getPrescriptionId());
-            bindBranchScope(stmt, 4, branchScope);
+            if (prescription.getCustomerId() == null) stmt.setNull(3, Types.BIGINT);
+            else stmt.setLong(3, prescription.getCustomerId());
+            stmt.setString(4, prescription.getPrescriberName());
+            stmt.setDate(5, java.sql.Date.valueOf(prescription.getPrescriptionDate()));
+            stmt.setLong(6, prescription.getPrescriptionId());
+            bindBranchScope(stmt, 7, branchScope);
             
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to access prescription records", e);
+        }
+
+    }
+
+    public boolean transitionStatus(Long prescriptionId, Prescription.PrescriptionStatus status,
+                                     Long branchScope) {
+        String sql = "UPDATE sales.Prescriptions SET Status=? WHERE PrescriptionId=?"
+                + branchPredicate(branchScope);
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, status.name());
+            stmt.setLong(2, prescriptionId);
+            bindBranchScope(stmt, 3, branchScope);
+            return stmt.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new IllegalStateException("Failed to access prescription records", e);
         }
@@ -316,6 +353,8 @@ public class PrescriptionRepository {
         
         prescription.setNotes(rs.getString("Notes"));
         prescription.setCreatedBy(rs.getLong("CreatedBy"));
+        prescription.setStatus(Prescription.PrescriptionStatus.valueOf(
+                rs.getString("Status") == null ? "DRAFT" : rs.getString("Status")));
         
         Timestamp createdAt = rs.getTimestamp("CreatedAt");
         if (createdAt != null) {

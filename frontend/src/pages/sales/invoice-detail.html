@@ -58,6 +58,9 @@
                 const layout = new MainLayout(user);
                 
                 const statusConfig = {
+                    'DRAFT': { label: 'Nháp', class: 'bg-gray-100 text-gray-800' },
+                    'PROCESSING': { label: 'Đang xử lý', class: 'bg-yellow-100 text-yellow-800' },
+                    'COMPLETED': { label: 'Đã hoàn tất', class: 'bg-blue-100 text-blue-800' },
                     'PAID': { label: 'Đã thanh toán', class: 'bg-green-100 text-green-800' },
                     'CANCELLED': { label: 'Đã hủy', class: 'bg-red-100 text-red-800' },
                     'RETURNED': { label: 'Đã trả hàng', class: 'bg-yellow-100 text-yellow-800' }
@@ -75,6 +78,16 @@
                                 <button id="printBtn" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
                                     <i class="fas fa-print mr-2"></i>In hóa đơn
                                 </button>
+                                ${['DRAFT', 'PROCESSING'].includes(this.invoice.status) ? `
+                                    <button id="completeBtn" class="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                                        <i class="fas fa-check mr-2"></i>Hoàn tất & trừ FEFO
+                                    </button>
+                                ` : ''}
+                                ${this.invoice.status === 'COMPLETED' ? `
+                                    <button id="paymentBtn" class="px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700">
+                                        <i class="fas fa-money-bill mr-2"></i>Xác nhận thanh toán
+                                    </button>
+                                ` : ''}
                                 ${this.invoice.status === 'PAID' ? `
                                     <button id="returnBtn" class="px-4 py-2 bg-orange-600 text-white rounded-lg hover:bg-orange-700">
                                         <i class="fas fa-undo mr-2"></i>Trả hàng
@@ -251,10 +264,46 @@
                 document.getElementById('cancelBtn')?.addEventListener('click', () => {
                     this.cancelInvoice();
                 });
+                document.getElementById('completeBtn')?.addEventListener('click', () => {
+                    this.completeInvoice();
+                });
+                document.getElementById('paymentBtn')?.addEventListener('click', () => {
+                    this.confirmPayment();
+                });
             }
 
-            printInvoice() {
-                window.open(`/src/pages/sales/invoice-print.html?id=${this.invoiceId}`, '_blank');
+            async printInvoice() {
+                await API.Sales.getInvoicePdf(this.invoiceId);
+            }
+
+            async completeInvoice() {
+                const paymentMethod = window.prompt('Phương thức thanh toán (CASH/BANK_TRANSFER/CARD)', 'CASH');
+                if (!paymentMethod) return;
+                try {
+                    await API.Sales.completeInvoice(this.invoiceId, {
+                        paymentMethod: paymentMethod.toUpperCase()
+                    });
+                    showToast('Đã hoàn tất hóa đơn và trừ tồn FEFO', 'success');
+                    setTimeout(() => window.location.reload(), 800);
+                } catch (error) {
+                    showToast(error.message || 'Không thể hoàn tất hóa đơn', 'error');
+                }
+            }
+
+            async confirmPayment() {
+                const amountPaid = window.prompt('Số tiền thực thu', this.invoice.totalAmount || '');
+                const paymentMethod = window.prompt('Phương thức thanh toán (CASH/BANK_TRANSFER/CARD)', 'CASH');
+                if (!amountPaid || !paymentMethod) return;
+                try {
+                    await API.Sales.confirmPayment(this.invoiceId, {
+                        amountPaid: Number(amountPaid),
+                        paymentMethod: paymentMethod.toUpperCase()
+                    });
+                    showToast('Đã xác nhận thanh toán', 'success');
+                    setTimeout(() => window.location.reload(), 800);
+                } catch (error) {
+                    showToast(error.message || 'Không thể xác nhận thanh toán', 'error');
+                }
             }
 
             createReturn() {

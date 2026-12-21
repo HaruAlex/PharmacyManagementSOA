@@ -203,4 +203,67 @@ public class StockTransferService {
             }
         }, httpExecutionContext.current());
     }
+
+    public CompletionStage<Boolean> updateTransfer(
+            long transferId, Integer branchScope, String note) {
+        if (transferId <= 0) throw new IllegalArgumentException("ID phiếu chuyển kho không hợp lệ");
+        if (note != null && note.length() > 300) {
+            throw new IllegalArgumentException("Ghi chú không được vượt quá 300 ký tự");
+        }
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return transferRepository.updateNote(transferId, branchScope, note);
+            } catch (SQLException e) {
+                throw new RuntimeException("Lỗi cập nhật phiếu chuyển kho", e);
+            }
+        }, httpExecutionContext.current());
+    }
+
+    public CompletionStage<Boolean> cancelTransfer(
+            long transferId, Integer branchScope, int actorId) {
+        if (transferId <= 0) throw new IllegalArgumentException("ID phiếu chuyển kho không hợp lệ");
+        return CompletableFuture.supplyAsync(() -> {
+            try (Connection conn = transferRepository.getDatabase().getConnection()) {
+                boolean previousAutoCommit = conn.getAutoCommit();
+                conn.setAutoCommit(false);
+                try {
+                    StockTransferRepository.CancellationData data =
+                            transferRepository.lockForCancellation(conn, transferId, branchScope);
+                    if (data == null) return false;
+                    for (StockTransferItem item : data.items) {
+                        StockTransferRepository.LotStockChange restored =
+                                transferRepository.restoreSourceLot(
+                                        conn, data.sourceBranchId, item.getLotId(), item.getQuantity());
+                        ledgerService.recordMovement(
+                                conn,
+                                data.sourceBranchId,
+                                restored.drugId,
+                                item.getLotId(),
+                                "TRANSFER_CANCEL",
+                                BigDecimal.valueOf(item.getQuantity()),
+                                restored.balanceAfter,
+                                restored.unitCost,
+                                "TRANSFER",
+                                transferId,
+                                data.transferCode,
+                                "Hủy phiếu chuyển kho",
+                                actorId);
+                    }
+                    if (!transferRepository.markCancelled(conn, transferId)) {
+                        throw new IllegalStateException("Phiếu chuyển kho đã thay đổi");
+                    }
+                    conn.commit();
+                    conn.setAutoCommit(previousAutoCommit);
+                    return true;
+                } catch (Exception e) {
+                    conn.rollback();
+                    conn.setAutoCommit(previousAutoCommit);
+                    if (e instanceof RuntimeException) throw (RuntimeException) e;
+                    throw new RuntimeException("Lỗi hủy phiếu chuyển kho", e);
+                }
+            } catch (SQLException e) {
+                throw new RuntimeException("Lỗi kết nối cơ sở dữ liệu khi hủy chuyển kho", e);
+            }
+        }, httpExecutionContext.current());
+    }
 }

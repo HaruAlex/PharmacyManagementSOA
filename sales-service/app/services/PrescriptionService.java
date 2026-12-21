@@ -160,6 +160,58 @@ public class PrescriptionService {
         return getPrescriptionsByDate(date, null);
     }
 
+    public List<Prescription> getPrescriptions(Long branchScope) {
+        return prescriptionRepository.findAll(branchScope);
+    }
+
+    public Prescription updatePrescription(Prescription prescription, Long branchScope) {
+        if (prescription == null || prescription.getPrescriptionId() == null) {
+            throw new IllegalArgumentException("PrescriptionId is required");
+        }
+        Optional<Prescription> existing = prescriptionRepository.findById(
+                prescription.getPrescriptionId(), branchScope);
+        if (existing.isEmpty()) {
+            throw new IllegalArgumentException("Prescription not found");
+        }
+        Prescription persisted = existing.get();
+        if (persisted.getStatus() != Prescription.PrescriptionStatus.DRAFT) {
+            throw new IllegalStateException("Only DRAFT prescriptions can be updated");
+        }
+        persisted.setCustomerId(prescription.getCustomerId());
+        persisted.setPrescriberName(prescription.getPrescriberName());
+        persisted.setFacilityName(prescription.getFacilityName());
+        persisted.setPrescriptionDate(prescription.getPrescriptionDate());
+        persisted.setNotes(prescription.getNotes());
+        if (!prescriptionRepository.update(persisted, branchScope)) {
+            throw new RuntimeException("Failed to update Prescription");
+        }
+        return persisted;
+    }
+
+    public Prescription transitionStatus(Long id, Prescription.PrescriptionStatus target,
+                                         Long branchScope) {
+        Optional<Prescription> existing = prescriptionRepository.findById(id, branchScope);
+        if (existing.isEmpty()) {
+            throw new IllegalArgumentException("Prescription not found");
+        }
+        Prescription current = existing.get();
+        boolean allowed = (target == Prescription.PrescriptionStatus.APPROVED
+                && current.getStatus() == Prescription.PrescriptionStatus.DRAFT)
+                || (target == Prescription.PrescriptionStatus.DISPENSED
+                && current.getStatus() == Prescription.PrescriptionStatus.APPROVED)
+                || (target == Prescription.PrescriptionStatus.CANCELLED
+                && current.getStatus() != Prescription.PrescriptionStatus.DISPENSED);
+        if (!allowed) {
+            throw new IllegalStateException("Invalid prescription transition: "
+                    + current.getStatus() + " -> " + target);
+        }
+        if (!prescriptionRepository.transitionStatus(id, target, branchScope)) {
+            throw new IllegalStateException("Prescription status changed concurrently");
+        }
+        current.setStatus(target);
+        return current;
+    }
+
     public List<Prescription> getPrescriptionsByDate(LocalDate date, Long branchScope) {
         if (date == null) {
             return Collections.emptyList();

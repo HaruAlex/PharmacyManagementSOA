@@ -25,6 +25,7 @@ GET     /api/v1/reports/revenue                 controllers.ReportController.rev
 GET     /api/v1/reports/profit                  controllers.ReportController.profit(request: Request, from: String, to: String, branchId: java.lang.Long ?= null, groupBy: String ?= "drug")
 # Xuất báo cáo doanh thu/lợi nhuận dạng Excel hoặc PDF.
 GET     /api/v1/reports/export                  controllers.ReportController.export(request: Request, report: String, from: String, to: String, format: String, branchId: java.lang.Long ?= null, groupBy: String ?= null, paymentMethod: String ?= null)
+POST    /api/v1/reports/print                   controllers.ReportController.print(request: Request)
 GET     /api/v1/reports/branch-comparison       controllers.ReportController.branchComparison(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
 GET     /api/v1/reports/dashboard               controllers.ReportController.dashboard(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
 GET     /reports/branch-comparison              controllers.ReportController.branchComparison(request: Request, from: String, to: String, branchId: java.lang.Long ?= null)
@@ -40,6 +41,7 @@ GET     /assets/*file               controllers.Assets.versioned(path="/public",
 # REPORT SERVICE ENDPOINTS (BE-99)
 # ============================================================================
 GET     /api/v1/reports/inventory             controllers.reports.InventoryReportController.getInventoryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, fromDate: String ?= null, toDate: String ?= null, groupByLot: Boolean ?= false)
+GET     /api/v1/reports/inventory/export      controllers.reports.InventoryReportController.exportInventoryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, fromDate: String ?= null, toDate: String ?= null, groupByLot: Boolean ?= false, format: String ?= "xlsx")
 
 # BE-102: Bao cao thuoc het han, can date va gia tri ton that
 GET     /api/v1/reports/expiry                controllers.reports.ExpiryReportController.getExpiryReport(request: Request, branchId: Integer ?= null, drugId: java.lang.Long ?= null, keyword: String ?= null, asOfDate: String ?= null, nearExpiryDays: Integer ?= null, status: String ?= null)

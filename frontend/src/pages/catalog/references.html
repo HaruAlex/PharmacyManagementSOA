@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Danh mục tham chiếu</title><script src="https://cdn.tailwindcss.com"></script></head>
+<body class="bg-gray-100"><div id="app"></div>
+<script type="module">
+    import MainLayout from '../../layouts/MainLayout.js';
+    import { api } from '../../services/api.js';
+    import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+    import { showToast } from '../../utils/utils.js';
+    requireAuth();
+    const layout = new MainLayout(getCurrentUser());
+    document.getElementById('app').innerHTML = layout.render(`
+        <div class="space-y-6">
+            <h1 class="text-2xl font-bold">Nhóm thuốc / Nhà sản xuất / Đơn vị tính</h1>
+            <div class="bg-white rounded-lg shadow p-5 flex gap-3">
+                <select id="type" class="border rounded px-3 py-2">
+                    <option value="drugGroups">Nhóm thuốc</option>
+                    <option value="manufacturers">Nhà sản xuất</option>
+                    <option value="units">Đơn vị tính</option>
+                </select>
+                <input id="name" placeholder="Tên" class="border rounded px-3 py-2 flex-1">
+                <input id="code" placeholder="Mã (nhóm/đơn vị)" class="border rounded px-3 py-2">
+                <button id="create" class="bg-blue-600 text-white rounded px-4">Thêm</button>
+            </div>
+            <div id="rows" class="space-y-2"></div>
+        </div>`);
+    function service() {
+        return api.catalog[document.getElementById('type').value];
+    }
+    async function load() {
+        try {
+            const response = await service().list();
+            const data = response.data?.items || response.data || [];
+            document.getElementById('rows').innerHTML = data.map(row => `
+                <div class="bg-white rounded-lg shadow p-4 flex justify-between">
+                    <span>${row.name || row.groupName || row.manufacturerName || row.unitName || row.id}</span>
+                    <div class="flex gap-2">
+                        <button data-edit="${row.id}" class="text-blue-600">Sửa</button>
+                        <button data-delete="${row.id}" class="text-red-600">Xóa</button>
+                    </div>
+                </div>`).join('');
+        } catch (error) {
+            showToast('Không thể tải danh mục', 'error');
+        }
+    }
+    document.getElementById('type').addEventListener('change', load);
+    document.getElementById('create').addEventListener('click', async () => {
+        try {
+            const name = document.getElementById('name').value;
+            const type = document.getElementById('type').value;
+            const code = document.getElementById('code').value;
+            await service().create(type === 'manufacturers'
+                ? { name }
+                : { name, code });
+            showToast('Đã thêm', 'success');
+            load();
+        } catch (error) {
+            showToast(error.message || 'Không thể thêm', 'error');
+        }
+    });
+    document.getElementById('rows').addEventListener('click', async event => {
+        const edit = event.target.dataset.edit;
+        const del = event.target.dataset.delete;
+        try {
+            if (edit) {
+                const name = window.prompt('Tên mới');
+                const type = document.getElementById('type').value;
+                const code = type === 'manufacturers'
+                    ? null : window.prompt('Mã mới');
+                if (name) await service().update(edit,
+                    type === 'manufacturers' ? { name } : { name, code });
+            } else if (del) {
+                if (window.confirm('Xóa mục này?')) await service().delete(del);
+            }
+            load();
+        } catch (error) {
+            showToast('Không thể cập nhật danh mục', 'error');
+        }
+    });
+    load();
+</script></body></html>

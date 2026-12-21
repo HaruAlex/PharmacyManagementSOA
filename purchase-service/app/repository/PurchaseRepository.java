@@ -413,6 +413,30 @@ public class PurchaseRepository {
             ps.setLong(5, id);
             return ps.executeUpdate() > 0;
         }
+
+    }
+
+    public boolean deleteReceipt(long id) throws SQLException {
+        try (Connection c = database.getConnection()) {
+            c.setAutoCommit(false);
+            try {
+                try (PreparedStatement details = c.prepareStatement(
+                        "DELETE FROM purchase.PurchaseReceiptDetails WHERE PurchaseReceiptId=?")) {
+                    details.setLong(1, id);
+                    details.executeUpdate();
+                }
+                try (PreparedStatement header = c.prepareStatement(
+                        "DELETE FROM purchase.PurchaseReceipts WHERE PurchaseReceiptId=? AND Status='DRAFT'")) {
+                    header.setLong(1, id);
+                    boolean deleted = header.executeUpdate() == 1;
+                    c.commit();
+                    return deleted;
+                }
+            } catch (SQLException e) {
+                c.rollback();
+                throw e;
+            }
+        }
     }
 
     public boolean updateReceiptDetail(long detailId, ReceiptDetail d) throws SQLException {
@@ -798,6 +822,19 @@ public class PurchaseRepository {
             ps.setLong(1, returnId);
             return ps.executeUpdate() > 0;
         }
+
+    }
+
+    public boolean transitionSupplierReturn(long returnId, String status) throws SQLException {
+        String expected = "SHIPPED".equals(status) ? "APPROVED" : "SHIPPED";
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(
+                     "UPDATE purchase.SupplierReturns SET Status=? WHERE SupplierReturnId=? AND Status=?")) {
+            ps.setString(1, status);
+            ps.setLong(2, returnId);
+            ps.setString(3, expected);
+            return ps.executeUpdate() == 1;
+        }
     }
 
     public long createSupplierPayment(String code, int supplierId, Integer branchId, int paidBy, Timestamp paymentDate,
@@ -827,7 +864,7 @@ public class PurchaseRepository {
     }
 
     public PaymentRow getSupplierPayment(long id, Integer branchScope) throws SQLException {
-        String sql = "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
+        String sql = "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Status,Note " +
                 "FROM purchase.SupplierPayments WHERE SupplierPaymentId=?" +
                 (branchScope == null ? "" : " AND BranchId=?");
         try (Connection c = database.getConnection();
@@ -842,7 +879,7 @@ public class PurchaseRepository {
 
     public List<PaymentRow> listSupplierPayments(Integer supplierId, Integer branchScope) throws SQLException {
         StringBuilder sql = new StringBuilder(
-                "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Note " +
+                "SELECT SupplierPaymentId,PaymentCode,SupplierId,BranchId,PaidBy,PaymentDate,Amount,PaymentMethod,Status,Note " +
                         "FROM purchase.SupplierPayments WHERE 1=1");
         if (supplierId != null) sql.append(" AND SupplierId=?");
         if (branchScope != null) sql.append(" AND BranchId=?");
@@ -855,7 +892,25 @@ public class PurchaseRepository {
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) rows.add(PaymentRow.from(rs));
             }
+
             return rows;
+        }
+    }
+
+    public boolean transitionSupplierPayment(long paymentId, String status) throws SQLException {
+        String expected = "APPROVED".equals(status) ? "DRAFT"
+                : ("PAID".equals(status) ? "APPROVED" : null);
+        String sql = expected == null
+                ? "UPDATE purchase.SupplierPayments SET Status=? " +
+                        "WHERE SupplierPaymentId=? AND Status IN ('DRAFT','APPROVED')"
+                : "UPDATE purchase.SupplierPayments SET Status=? " +
+                        "WHERE SupplierPaymentId=? AND Status=?";
+        try (Connection c = database.getConnection();
+             PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, status);
+            ps.setLong(2, paymentId);
+            if (expected != null) ps.setString(3, expected);
+            return ps.executeUpdate() == 1;
         }
     }
 
@@ -869,7 +924,8 @@ public class PurchaseRepository {
                      "SELECT @approved=COALESCE(SUM(TotalAmount),0) FROM purchase.PurchaseReceipts " +
                      "WHERE SupplierId=? AND Status='APPROVED'" + receiptBranch + "; " +
                      "SELECT @approved " +
-                     "- COALESCE((SELECT SUM(Amount) FROM purchase.SupplierPayments WHERE SupplierId=?" + paymentBranch + "),0) " +
+                     "- COALESCE((SELECT SUM(Amount) FROM purchase.SupplierPayments " +
+                     "WHERE SupplierId=? AND Status='PAID'" + paymentBranch + "),0) " +
                      "- COALESCE((SELECT SUM(d.QuantityBase*d.UnitCostBase) FROM purchase.SupplierReturns r " +
                      "JOIN purchase.SupplierReturnDetails d ON d.SupplierReturnId=r.SupplierReturnId " +
                      "WHERE r.SupplierId=? AND r.Status='APPROVED'" + returnBranch + "),0) AS Debt")) {
@@ -1102,6 +1158,7 @@ public class PurchaseRepository {
         public Timestamp paymentDate;
         public BigDecimal amount;
         public String paymentMethod;
+        public String status;
         public String note;
         public static PaymentRow from(ResultSet rs) throws SQLException {
             PaymentRow r = new PaymentRow();
@@ -1114,6 +1171,7 @@ public class PurchaseRepository {
             r.paymentDate = rs.getTimestamp("PaymentDate");
             r.amount = rs.getBigDecimal("Amount");
             r.paymentMethod = rs.getString("PaymentMethod");
+            r.status = rs.getString("Status");
             r.note = rs.getString("Note");
             return r;
         }

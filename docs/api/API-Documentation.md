@@ -192,6 +192,7 @@ Nguồn route: [`purchase-service/conf/routes`](../../purchase-service/conf/rout
 | GET | `/purchase-receipts` | Liệt kê phiếu nhập. |
 | GET | `/purchase-receipts/:id` | Xem phiếu nhập. |
 | PUT | `/purchase-receipts/:id` | Cập nhật phiếu nhập. |
+| DELETE | `/purchase-receipts/:id` | Xóa phiếu nhập DRAFT. |
 | PATCH | `/purchase-receipts/:id/status` | Chuyển trạng thái phiếu nhập. |
 | GET | `/purchase-receipts/:receiptId/details` | Lấy chi tiết phiếu nhập. |
 | POST | `/purchase-receipts/:receiptId/details` | Thêm chi tiết phiếu nhập. |
@@ -203,9 +204,14 @@ Nguồn route: [`purchase-service/conf/routes`](../../purchase-service/conf/rout
 | GET | `/supplier-returns/:id/details` | Lấy chi tiết phiếu trả. |
 | POST | `/supplier-returns/:id/confirm` | Xác nhận phiếu trả. |
 | POST | `/supplier-returns/:id/cancel` | Hủy phiếu trả. |
+| POST | `/supplier-returns/:id/ship` | Chuyển phiếu trả sang SHIPPED. |
+| POST | `/supplier-returns/:id/complete` | Chuyển phiếu trả sang COMPLETED. |
 | POST | `/supplier-payments` | Tạo thanh toán nhà cung cấp. |
 | GET | `/supplier-payments` | Liệt kê thanh toán. |
 | GET | `/supplier-payments/:id` | Xem thanh toán. |
+| POST | `/supplier-payments/:id/approve` | Duyệt thanh toán DRAFT. |
+| POST | `/supplier-payments/:id/cancel` | Hủy thanh toán DRAFT/APPROVED. |
+| POST | `/supplier-payments/:id/pay` | Đánh dấu thanh toán đã PAID. |
 | GET | `/supplier-debt/:supplierId` | Tra cứu công nợ nhà cung cấp. |
 
 ## Inventory Service
@@ -219,35 +225,37 @@ Nguồn route: [`inventory-service/conf/routes`](../../inventory-service/conf/ro
 | GET | `/api/inventory/lots` | `/api/inventory/lots`; tham số `keyword` tùy chọn. |
 | GET | `/api/inventory/lots/:medicineId` | `/api/inventory/lots/:medicineId`. |
 | GET | `/api/v1/inventory/branches/:branchId/stock` | `/api/inventory/branches/:branchId/stock`; cần `drugId`. |
-| GET | `/api/drug-lots` | `/api/inventory/drug-lots`; lọc/phân trang theo các tham số route khai báo. |
+| GET | `/api/drug-lots` | `/api/inventory/drug-lots`; lọc theo `keyword`, `drugId`, `status`, `blocked` và phân trang/sắp xếp. |
 | GET | `/api/drug-lots/:id` | `/api/inventory/drug-lots/:id`. |
-| PATCH | `/api/drug-lots/:id/status` | `/api/inventory/drug-lots/:id/status`. |
+| PATCH | `/api/drug-lots/:id/status` | `/api/inventory/drug-lots/:id/status`; khóa/mở lô bằng body `{ "blocked": true|false }`. |
 | GET | `/api/v1/inventory/ledger` | `/api/inventory/ledger`; lọc theo drug, lot, loại giao dịch, khoảng ngày và phân trang. |
 | GET | `/api/v1/inventory/ledger/reference/:referenceId` | `/api/inventory/ledger/reference/:referenceId`. |
-| POST | `/api/v1/inventory/sales/deduct` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/sales/restore/:invoiceId` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
+| POST | `/api/v1/inventory/sales/deduct` | `/api/inventory/sales/deduct`; trừ tồn FEFO cho Sales. |
+| POST | `/api/v1/inventory/sales/restore/:invoiceId` | `/api/inventory/sales/restore/:invoiceId`; hoàn tồn theo phân bổ FEFO. |
 | POST | `/api/v1/inventory/internal/sales/deduct` | Nội bộ Sales→Inventory; không public qua Gateway. |
 | POST | `/api/v1/inventory/internal/sales/restore/:invoiceId` | Nội bộ Sales→Inventory; không public qua Gateway. |
 | POST | `/api/v1/inventory/transfers` | `/api/inventory/transfers`. |
 | GET | `/api/v1/inventory/transfers` | `/api/inventory/transfers`; hỗ trợ lọc branch/status và phân trang. |
 | GET | `/api/v1/inventory/transfers/:id` | `/api/inventory/transfers/:id`. |
+| PUT | `/api/v1/inventory/transfers/:id` | `/api/inventory/transfers/:id`; cập nhật ghi chú phiếu đang vận chuyển. |
+| DELETE | `/api/v1/inventory/transfers/:id` | `/api/inventory/transfers/:id`; hủy và hoàn tồn phiếu đang vận chuyển. |
 | POST | `/api/v1/inventory/transfers/:id/receive` | `/api/inventory/transfers/:id/receive`. |
-| POST | `/api/v1/inventory/stocktakes` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/stocktakes` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/stocktakes/:id` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| PUT | `/api/v1/inventory/stocktakes/:id/items` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/stocktakes/:id/complete` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/adjustments` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/adjustments` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/adjustments/:id` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/adjustments/:id/approve` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/adjustments/:id/cancel` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/alerts/low-stock` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| GET | `/api/v1/inventory/alerts/low-stock/:id` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/alerts/low-stock/scan` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| PUT | `/api/v1/inventory/alerts/low-stock/thresholds` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/alerts/low-stock/:id/resolve` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
-| POST | `/api/v1/inventory/alerts/low-stock/:id/ignore` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
+| POST | `/api/v1/inventory/stocktakes` | `/api/inventory/stocktakes`. |
+| GET | `/api/v1/inventory/stocktakes` | `/api/inventory/stocktakes`. |
+| GET | `/api/v1/inventory/stocktakes/:id` | `/api/inventory/stocktakes/:id`. |
+| PUT | `/api/v1/inventory/stocktakes/:id/items` | `/api/inventory/stocktakes/:id/items`. |
+| POST | `/api/v1/inventory/stocktakes/:id/complete` | `/api/inventory/stocktakes/:id/complete`. |
+| POST | `/api/v1/inventory/adjustments` | `/api/inventory/adjustments`. |
+| GET | `/api/v1/inventory/adjustments` | `/api/inventory/adjustments`. |
+| GET | `/api/v1/inventory/adjustments/:id` | `/api/inventory/adjustments/:id`. |
+| POST | `/api/v1/inventory/adjustments/:id/approve` | `/api/inventory/adjustments/:id/approve`. |
+| POST | `/api/v1/inventory/adjustments/:id/cancel` | `/api/inventory/adjustments/:id/cancel`. |
+| GET | `/api/v1/inventory/alerts/low-stock` | `/api/inventory/alerts/low-stock`. |
+| GET | `/api/v1/inventory/alerts/low-stock/:id` | `/api/inventory/alerts/low-stock/:id`. |
+| POST | `/api/v1/inventory/alerts/low-stock/scan` | `/api/inventory/alerts/low-stock/scan`. |
+| PUT | `/api/v1/inventory/alerts/low-stock/thresholds` | `/api/inventory/alerts/low-stock/thresholds`. |
+| POST | `/api/v1/inventory/alerts/low-stock/:id/resolve` | `/api/inventory/alerts/low-stock/:id/resolve`. |
+| POST | `/api/v1/inventory/alerts/low-stock/:id/ignore` | `/api/inventory/alerts/low-stock/:id/ignore`. |
 | GET | `/api/v1/inventory/alerts/expiry` | `/api/inventory/alerts/expiry`. |
 | GET | `/api/v1/inventory/alerts/expiry/:id` | `/api/inventory/alerts/expiry/:id`. |
 | POST | `/api/v1/inventory/alerts/expiry/scan` | `/api/inventory/alerts/expiry/scan`. |
@@ -257,12 +265,17 @@ Nguồn route: [`inventory-service/conf/routes`](../../inventory-service/conf/ro
 | POST | `/api/v1/inventory/disposals` | `/api/inventory/disposals`. |
 | GET | `/api/v1/inventory/disposals` | `/api/inventory/disposals`. |
 | GET | `/api/v1/inventory/disposals/:id` | `/api/inventory/disposals/:id`. |
+| POST | `/api/v1/inventory/disposals/:id/approve` | `/api/inventory/disposals/:id/approve`; xác nhận phiếu đã duyệt. |
+| POST | `/api/v1/inventory/disposals/:id/reject` | `/api/inventory/disposals/:id/reject`; hủy và hoàn tồn. |
+| POST | `/api/v1/inventory/disposals/:id/complete` | `/api/inventory/disposals/:id/complete`; đánh dấu đã hủy kho. |
 | POST | `/api/v1/inventory/transfer-requests` | `/api/inventory/transfer-requests`. |
 | GET | `/api/v1/inventory/transfer-requests` | `/api/inventory/transfer-requests`; lọc source branch/status và phân trang. |
 | GET | `/api/v1/inventory/transfer-requests/:id` | `/api/inventory/transfer-requests/:id`. |
 | POST | `/api/v1/inventory/transfer-requests/:id/approve` | `/api/inventory/transfer-requests/:id/approve`. |
 | POST | `/api/v1/inventory/transfer-requests/:id/reject` | `/api/inventory/transfer-requests/:id/reject`. |
 | POST | `/api/v1/inventory/returns/sales` | Route service; chưa thấy mapping rewrite riêng qua Gateway. |
+
+FEFO runtime: `/api/v1/inventory/sales/deduct` và `/api/v1/inventory/internal/sales/deduct` dùng `SalesStockRepository` để chọn lô chưa khóa, còn hạn, sắp theo `ExpiryDate`, `ReceivedAt`, `LotId`, rồi trừ tồn và ghi ledger trong transaction. Luồng hủy hóa đơn hoàn tồn theo các phân bổ FEFO đã lưu.
 
 ## Sales Service
 
@@ -278,6 +291,7 @@ Nguồn route: [`sales-service/conf/routes`](../../sales-service/conf/routes). P
 | GET | `/shifts/:shiftId` | Chi tiết ca. |
 | GET | `/shifts/:shiftId/cash-difference` | Chênh lệch tiền mặt. |
 | GET | `/shifts/user/:userId` | Lịch sử ca của nhân viên. |
+| GET | `/shifts` | Lịch sử ca của người dùng hiện hành. |
 | GET | `/shifts/branch/:branchId/open` | Ca đang mở tại chi nhánh. |
 | GET | `/shifts/branch/:branchId/date` | Ca theo chi nhánh/ngày. |
 | GET | `/invoice-details/:id/lots` | Các lô đã phân bổ cho dòng hóa đơn. |
@@ -294,12 +308,20 @@ Nguồn route: [`sales-service/conf/routes`](../../sales-service/conf/routes). P
 | GET | `/returns/by-code/:code` | Tra phiếu trả theo mã. |
 | POST | `/returns/:id/approve` | Duyệt phiếu trả. |
 | POST | `/returns/:id/cancel` | Hủy phiếu trả. |
+| POST | `/returns/:id/complete` | Hoàn tất phiếu trả đã duyệt. |
+| GET | `/returns` | Danh sách phiếu trả. |
+| PUT | `/returns/:id` | Cập nhật phiếu trả DRAFT. |
 | DELETE | `/returns/:id` | Xóa phiếu trả theo quy tắc service. |
 | GET | `/returns/by-invoice/:invoiceId` | Phiếu trả theo hóa đơn. |
 | GET | `/returns/by-user/:userId` | Phiếu trả theo nhân viên. |
 | GET | `/returns/draft/all` | Phiếu trả nháp. |
 | GET | `/returns/count/:invoiceId` | Số phiếu trả của hóa đơn. |
 | POST | `/prescriptions/create` | Tạo đơn thuốc. |
+| GET | `/prescriptions` | Danh sách đơn thuốc. |
+| PUT | `/prescriptions/:id` | Cập nhật đơn thuốc DRAFT. |
+| POST | `/prescriptions/:id/approve` | Duyệt đơn thuốc. |
+| POST | `/prescriptions/:id/dispense` | Đánh dấu đơn thuốc đã phát. |
+| POST | `/prescriptions/:id/cancel` | Hủy đơn thuốc. |
 | GET | `/prescriptions/:id` | Xem đơn thuốc. |
 | GET | `/prescriptions/by-code/:code` | Tra đơn thuốc theo mã. |
 | GET | `/prescriptions/by-customer/:customerId` | Đơn thuốc theo khách hàng. |
@@ -310,6 +332,7 @@ Nguồn route: [`sales-service/conf/routes`](../../sales-service/conf/routes). P
 | GET | `/drugs/by-barcode/:code` | Tra thuốc theo barcode qua Catalog. |
 | GET | `/drugs/:drugId` | Chi tiết thuốc qua Catalog. |
 | GET | `/invoices/drafts` | Hóa đơn nháp có thể tiếp tục. |
+| GET | `/invoices` | Danh sách hóa đơn theo chi nhánh. |
 | POST | `/invoices/create` | Tạo hóa đơn. |
 | POST | `/invoices/:invoiceId/promotion` | Áp dụng/thay mã khuyến mãi. |
 | POST | `/invoices/:invoiceId/complete` | Hoàn tất hóa đơn và xử lý tồn. |
@@ -350,8 +373,10 @@ Nguồn route: [`report-service/conf/routes`](../../report-service/conf/routes).
 | GET | `/api/v1/reports/branch-comparison` | `/api/reports/branch-comparison` | So sánh chi nhánh. |
 | GET | `/api/v1/reports/dashboard` | `/api/reports/dashboard` | Dashboard. |
 | GET | `/api/v1/reports/inventory` | `/api/reports/inventory` | Báo cáo tồn; query branch/drug/keyword/date/groupByLot. |
+| GET | `/api/v1/reports/inventory/export` | `/api/reports/inventory/export` | Xuất báo cáo tồn xlsx/pdf. |
 | GET | `/api/v1/reports/expiry` | `/api/reports/expiry` | Báo cáo hết hạn/cận date. |
 | GET | `/api/v1/reports/transfers` | `/api/reports/transfers` | Báo cáo chuyển kho/chênh lệch. |
+| POST | `/api/v1/reports/print` | `/api/reports/print` | Tạo PDF/xlsx từ rows JSON. |
 | GET | `/reports/drug-sales` | `/report/reports/drug-sales` | Alias service cũ. |
 | GET | `/reports/prescription-journal` | `/report/reports/prescription-journal` | Alias service cũ. |
 | GET | `/reports/branch-comparison` | `/report/reports/branch-comparison` | Alias service cũ. |

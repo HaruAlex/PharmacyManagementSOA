@@ -194,12 +194,38 @@ public class InvoiceRepository {
                 if (branchScope != null) {
                     stmt.setLong(index++, branchScope);
                 }
+
                 stmt.setInt(index++, offset);
                 stmt.setInt(index, pageSize);
                 try (var rs = stmt.executeQuery()) {
                     while (rs.next()) {
                         invoices.add(mapRowToInvoice(rs));
                     }
+                }
+            }
+            return invoices;
+        });
+    }
+
+    public List<Invoice> findAll(int page, int pageSize, Long branchScope) {
+        return db.withConnection(conn -> {
+            int offset = (page - 1) * pageSize;
+            String sql = "SELECT InvoiceId, InvoiceCode, BranchId, UserId, ShiftId, " +
+                    "CustomerId, PrescriptionId, InvoiceDate, Status, Subtotal, " +
+                    "DiscountAmount, TotalAmount, PromotionCode, PromotionPercent, " +
+                    "PaymentMethod, PaymentStatus, AmountPaid, PaidAt, Note " +
+                    "FROM sales.Invoices" +
+                    (branchScope == null ? "" : " WHERE BranchId = ?") +
+                    " ORDER BY InvoiceDate DESC " +
+                    "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY";
+            List<Invoice> invoices = new java.util.ArrayList<>();
+            try (var stmt = conn.prepareStatement(sql)) {
+                int index = 1;
+                if (branchScope != null) stmt.setLong(index++, branchScope);
+                stmt.setInt(index++, offset);
+                stmt.setInt(index, pageSize);
+                try (var rs = stmt.executeQuery()) {
+                    while (rs.next()) invoices.add(mapRowToInvoice(rs));
                 }
             }
             return invoices;

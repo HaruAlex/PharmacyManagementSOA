@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tá»“n kho</title>
+    <title>Tồn kho</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -38,8 +38,8 @@
                 const content = `
                     <div class="mb-6 flex justify-between items-center">
                         <div>
-                            <h1 class="text-2xl font-bold text-gray-800">Danh sÃ¡ch tá»“n kho</h1>
-                            <p class="text-sm text-gray-600 mt-1">Theo dÃµi tá»“n kho thuá»‘c táº¡i cÃ¡c chi nhÃ¡nh</p>
+                            <h1 class="text-2xl font-bold text-gray-800">Danh sách tồn kho</h1>
+                            <p class="text-sm text-gray-600 mt-1">Theo dõi tồn kho thuốc tại các chi nhánh</p>
                         </div>
                         
                     </div>
@@ -48,18 +48,18 @@
                     <div class="bg-white rounded-lg shadow p-6 mb-6">
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-2">TÃ¬m kiáº¿m</label>
-                                <input type="text" id="keywordFilter" placeholder="TÃ¬m theo tÃªn thuá»‘c, mÃ£ thuá»‘c..." 
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                <input type="text" id="keywordFilter" placeholder="Tìm theo tên thuốc, mã thuốc..." 
                                     class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
                             
                         </div>
                         <div class="mt-4 flex gap-2">
                             <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                                <i class="fas fa-search mr-2"></i>TÃ¬m kiáº¿m
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
                             </button>
                             <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
-                                <i class="fas fa-redo mr-2"></i>Äáº·t láº¡i
+                                <i class="fas fa-redo mr-2"></i>Đặt lại
                             </button>
                         </div>
                     </div>
@@ -72,7 +72,7 @@
 
                 document.getElementById('app').innerHTML = layout.render(content);
                 layout.updateBreadcrumb([
-                    { label: 'Danh sÃ¡ch tá»“n kho', url: '/src/pages/inventory/stock-list.html' }
+                    { label: 'Danh sách tồn kho', url: '/src/pages/inventory/stock-list.html' }
                 ]);
             }
 
@@ -107,12 +107,12 @@
                     const response = await API.Inventory.getStock(params);
                     
                     const columns = [
-                        { key: 'drugCode', label: 'MÃ£ thuá»‘c' },
-                        { key: 'drugName', label: 'TÃªn thuá»‘c' },
-                        { key: 'branchName', label: 'Chi nhÃ¡nh' },
-                        { key: 'availableQuantity', label: 'Sá»‘ lÆ°á»£ng' },
-                        { key: 'unitName', label: 'ÄÆ¡n vá»‹' },
-                        { key: 'lastUpdated', label: 'Cáº­p nháº­t', render: (value) => formatDateTime(value) },
+                        { key: 'drugCode', label: 'Mã thuốc' },
+                        { key: 'drugName', label: 'Tên thuốc' },
+                        { key: 'branchName', label: 'Chi nhánh' },
+                        { key: 'availableQuantity', label: 'Số lượng' },
+                        { key: 'unitName', label: 'Đơn vị' },
+                        { key: 'lastUpdated', label: 'Cập nhật', render: (value) => formatDateTime(value) },
                     ];
                     const actions = [
                     ];
@@ -132,23 +132,10 @@
 
                 } catch (error) {
                     console.error('Error loading data:', error);
-                    showToast('Lá»—i khi táº£i dá»¯ liá»‡u', 'error');
+                    showToast('Lỗi khi tải dữ liệu', 'error');
                 }
             }
 
-            async deleteItem(id) {
-                const confirmed = await showConfirm('Báº¡n cÃ³ cháº¯c muá»‘n xÃ³a?');
-                if (!confirmed) return;
-
-                try {
-                    await ;
-                    showToast('XÃ³a thÃ nh cÃ´ng', 'success');
-                    this.loadData();
-                } catch (error) {
-                    console.error('Error deleting:', error);
-                    showToast('Lá»—i khi xÃ³a: ' + (error.message || ''), 'error');
-                }
-            }
         }
 
         // Initialize

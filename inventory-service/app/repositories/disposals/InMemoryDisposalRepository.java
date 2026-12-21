@@ -96,6 +96,27 @@ public class InMemoryDisposalRepository implements DisposalRepository {
                 .collect(Collectors.toList());
     }
 
+    @Override
+    public Optional<Disposal> approveDisposal(Long disposalId, Long branchScope, Long actorId) {
+        return findById(disposalId, branchScope);
+    }
+
+    @Override
+    public Optional<Disposal> cancelDisposal(Long disposalId, Long branchScope, Long actorId) {
+        return findById(disposalId, branchScope).map(disposal -> {
+            disposal.setStatus(Disposal.STATUS_CANCELLED);
+            return disposal;
+        });
+    }
+
+    @Override
+    public Optional<Disposal> markDisposed(Long disposalId, Long branchScope, Long actorId) {
+        return findById(disposalId, branchScope).map(disposal -> {
+            disposal.setStatus(Disposal.STATUS_MARKED_DISPOSED);
+            return disposal;
+        });
+    }
+
     private String key(Long branchId, Long lotId) {
         return branchId + ":" + lotId;
     }

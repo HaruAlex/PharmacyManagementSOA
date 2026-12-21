@@ -1,3 +1,6 @@
+import Auth from '../utils/auth.js';
+import { CatalogAPI } from '../services/api.js';
+
 /**
  * Main Application Layout
  * Includes sidebar navigation and top header
@@ -12,7 +15,7 @@ class MainLayout {
     /**
      * Render the complete layout
      */
-    render() {
+    render(content = '') {
         return `
             <div class="min-h-screen bg-gray-100">
                 <!-- Sidebar -->
@@ -25,7 +28,7 @@ class MainLayout {
                     
                     <!-- Page Content -->
                     <main class="p-6">
-                        <div id="page-content"></div>
+                        <div id="page-content">${content}</div>
                     </main>
                 </div>
             </div>
@@ -76,7 +79,9 @@ class MainLayout {
                     { name: 'Điều chỉnh', url: '/src/pages/inventory/adjustments-list.html', icon: '⚙️' },
                     { name: 'Cảnh báo tồn thấp', url: '/src/pages/inventory/alerts-low-stock.html', icon: '⚠️' },
                     { name: 'Cảnh báo hết hạn', url: '/src/pages/inventory/alerts-expiry.html', icon: '📅' },
-                    { name: 'Hủy hàng', url: '/src/pages/inventory/disposals-list.html', icon: '🗑️' }
+                    { name: 'Hủy hàng', url: '/src/pages/inventory/disposals-list.html', icon: '🗑️' },
+                    { name: 'Thẻ kho', url: '/src/pages/inventory/ledger.html', icon: '📒' },
+                    { name: 'Yêu cầu chuyển kho', url: '/src/pages/inventory/transfer-requests.html', icon: '📨' }
                 ]
             },
             {
@@ -98,7 +103,12 @@ class MainLayout {
                     { name: 'Thuốc bán chạy', url: '/src/pages/reports/drug-sales.html', icon: '🔥' },
                     { name: 'Báo cáo nhập hàng', url: '/src/pages/reports/purchase-report.html', icon: '📥' },
                     { name: 'Công nợ NCC', url: '/src/pages/reports/supplier-debt.html', icon: '💳' },
-                    { name: 'Báo cáo tồn kho', url: '/src/pages/reports/inventory-report.html', icon: '📦' }
+                    { name: 'Báo cáo tồn kho', url: '/src/pages/reports/inventory-report.html', icon: '📦' },
+                    { name: 'Báo cáo hết hạn', url: '/src/pages/reports/extra.html?report=expiry', icon: '📅' },
+                    { name: 'Báo cáo chuyển kho', url: '/src/pages/reports/extra.html?report=transfers', icon: '🚚' },
+                    { name: 'So sánh chi nhánh', url: '/src/pages/reports/extra.html?report=comparison', icon: '🏪' },
+                    { name: 'Dashboard báo cáo', url: '/src/pages/reports/extra.html?report=dashboard', icon: '📊' },
+                    { name: 'Sổ đơn thuốc', url: '/src/pages/reports/extra.html?report=prescriptions', icon: '📋' }
                 ]
             },
             {
@@ -107,7 +117,10 @@ class MainLayout {
                 items: [
                     { name: 'Người dùng', url: '/src/pages/admin/users-list.html', icon: '👤' },
                     { name: 'Vai trò & Quyền', url: '/src/pages/admin/roles-list.html', icon: '🔐' },
-                    { name: 'Nhật ký hệ thống', url: '/src/pages/admin/audit-logs-list.html', icon: '📋' }
+                    { name: 'Nhật ký hệ thống', url: '/src/pages/admin/audit-logs-list.html', icon: '📋' },
+                    { name: 'Nhóm thuốc / NSX / ĐVT', url: '/src/pages/catalog/references.html', icon: '📚' },
+                    { name: 'Cấu hình hệ thống', url: '/src/pages/admin/system-settings.html', icon: '⚙️' },
+                    { name: 'Consul UI', url: 'http://localhost:8500/ui/', icon: '🧭' }
                 ]
             }
         ];
@@ -305,8 +318,8 @@ class MainLayout {
             ${items.map((item, index) => `
                 <span class="mx-2">›</span>
                 ${index === items.length - 1 
-                    ? `<span class="text-gray-900 font-medium">${item.name}</span>`
-                    : `<a href="${item.url}" class="hover:text-purple-600">${item.name}</a>`
+                    ? `<span class="text-gray-900 font-medium">${item.name || item.label}</span>`
+                    : `<a href="${item.url}" class="hover:text-purple-600">${item.name || item.label}</a>`
                 }
             `).join('')}
         `;
@@ -317,3 +330,6 @@ class MainLayout {
 if (typeof window !== 'undefined') {
     window.MainLayout = MainLayout;
 }
+
+export { MainLayout };
+export default MainLayout;

@@ -114,6 +114,12 @@ public class InvoiceService {
         if (pageSize < 1 || pageSize > 100) pageSize = 20;
         return invoiceRepository.findByStatus(status, page, pageSize, branchScope);
     }
+
+    public List<Invoice> getInvoices(int page, int pageSize, Long branchScope) {
+        if (page < 1) page = 1;
+        if (pageSize < 1 || pageSize > 100) pageSize = 20;
+        return invoiceRepository.findAll(page, pageSize, branchScope);
+    }
     
     /**
      * USE CASE 5: Lấy invoices của chi nhánh theo ngày (dùng báo cáo)

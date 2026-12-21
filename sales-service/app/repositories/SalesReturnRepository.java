@@ -183,6 +183,7 @@ public class SalesReturnRepository {
             if (branchScope != null) {
                 stmt.setLong(1, branchScope);
             }
+
             try (ResultSet rs = stmt.executeQuery()) {
                 while (rs.next()) {
                     returns.add(mapRowToSalesReturn(rs));
@@ -190,6 +191,24 @@ public class SalesReturnRepository {
             }
         } catch (SQLException e) {
             e.printStackTrace();
+        }
+        return returns;
+    }
+
+    public List<SalesReturn> findAll(Long branchScope) {
+        String sql = "SELECT r.* FROM sales.SalesReturns r " +
+                "JOIN sales.Invoices i ON i.InvoiceId = r.InvoiceId " +
+                "WHERE 1=1" + (branchScope == null ? "" : " AND i.BranchId = ?") +
+                " ORDER BY r.ReturnDate DESC";
+        List<SalesReturn> returns = new ArrayList<>();
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            if (branchScope != null) stmt.setLong(1, branchScope);
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) returns.add(mapRowToSalesReturn(rs));
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to access sales returns", e);
         }
         return returns;
     }
@@ -461,13 +480,33 @@ public class SalesReturnRepository {
             if (branchScope != null) {
                 stmt.setLong(5, branchScope);
             }
-            
+
             int rowsAffected = stmt.executeUpdate();
             return rowsAffected > 0;
         } catch (SQLException e) {
             e.printStackTrace();
         }
         return false;
+    }
+
+    public boolean transitionStatus(Long salesReturnId,
+                                    SalesReturn.SalesReturnStatus status,
+                                    SalesReturn.SalesReturnStatus expectedStatus,
+                                    Long branchScope) {
+        String sql = "UPDATE r SET Status=? FROM sales.SalesReturns r " +
+                "WHERE r.SalesReturnId=? AND r.Status=?"
+                + (branchScope == null ? "" : " AND EXISTS (SELECT 1 FROM sales.Invoices i " +
+                        "WHERE i.InvoiceId=r.InvoiceId AND i.BranchId=?)");
+        try (Connection conn = database.getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, status.name());
+            stmt.setLong(2, salesReturnId);
+            stmt.setString(3, expectedStatus.name());
+            if (branchScope != null) stmt.setLong(4, branchScope);
+            return stmt.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw new IllegalStateException("Failed to transition sales return", e);
+        }
     }
     
     /**

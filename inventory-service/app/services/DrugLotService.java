@@ -45,6 +45,18 @@ public class DrugLotService {
 
     public PagedResponse getLots(
             Long branchId, Long drugId, String status, int page, int size, String sort, Boolean blocked) {
+        return getLots(branchId, drugId, status, page, size, sort, null, blocked);
+    }
+
+    public PagedResponse getLots(
+            Long branchId,
+            Long drugId,
+            String status,
+            int page,
+            int size,
+            String sort,
+            String keyword,
+            Boolean blocked) {
         // Kiểm tra tham số phân trang hợp lệ.
         if (page < 0 || size <= 0) {
             throw new IllegalArgumentException("Tham số phân trang page hoặc size không hợp lệ");
@@ -55,7 +67,8 @@ public class DrugLotService {
                 (status != null && !status.isBlank()) ? status.trim().toUpperCase(Locale.ROOT) : null;
 
         // Lấy danh sách lô thuốc từ repository và lọc theo điều kiện.
-        List<StockLot> rawLots = inventoryRepository.findDrugLotsForManagement(branchId, blocked);
+        List<StockLot> rawLots =
+                inventoryRepository.findDrugLotsForManagement(branchId, keyword, blocked);
         List<Object> filtered = new ArrayList<>();
         long index = 1L;
 

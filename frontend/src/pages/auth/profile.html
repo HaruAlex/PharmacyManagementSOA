@@ -16,6 +16,7 @@
         import { API } from '../../services/api.js';
         import { showToast } from '../../utils/utils.js';
         import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+        import CONFIG from '../../utils/config.js';
 
         requireAuth();
 
@@ -118,6 +119,13 @@
                                             <i class="fas fa-key mr-2"></i>Đổi mật khẩu
                                         </a>
                                     </div>
+                                    <div class="mt-6 pt-6 border-t">
+                                        <label class="block text-sm font-medium text-gray-700 mb-2">Chi nhánh hiện hành</label>
+                                        <select id="currentBranch" class="w-full border rounded-lg px-3 py-2"></select>
+                                        <button id="selectBranch" class="mt-3 w-full px-4 py-2 bg-blue-600 text-white rounded-lg">
+                                            Chọn chi nhánh
+                                        </button>
+                                    </div>
                                 </div>
                             </div>
 
@@ -139,6 +147,9 @@
                 ]);
 
                 document.getElementById('formContainer').innerHTML = this.form.render();
+                this.loadBranches();
+                document.getElementById('selectBranch').addEventListener('click', () =>
+                    this.selectBranch());
             }
 
             async loadProfile() {
@@ -170,6 +181,32 @@
                     console.error('Error updating profile:', error);
                     showToast('Lỗi khi cập nhật: ' + (error.message || ''), 'error');
                 }
+            }
+
+            async loadBranches() {
+                    try {
+                        const response = await API.Catalog.getBranches();
+                        const branches = response.data?.items || response.data || [];
+                        const select = document.getElementById('currentBranch');
+                        select.innerHTML = branches.map(branch =>
+                            `<option value="${branch.id || branch.branchId}">${branch.name || branch.branchName}</option>`
+                        ).join('');
+                        const current = localStorage.getItem(CONFIG.AUTH.BRANCH_KEY);
+                        if (current) select.value = current;
+                    } catch (error) {
+                        showToast('Không thể tải chi nhánh', 'error');
+                    }
+                }
+
+                async selectBranch() {
+                    try {
+                        const branchId = Number(document.getElementById('currentBranch').value);
+                        await API.Auth.selectCurrentBranch(branchId);
+                        localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, String(branchId));
+                        showToast('Đã chọn chi nhánh', 'success');
+                    } catch (error) {
+                        showToast('Không thể chọn chi nhánh', 'error');
+                    }
             }
         }
 

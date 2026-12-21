@@ -88,11 +88,49 @@ public class DisposalController extends Controller {
             if (found.isEmpty()) {
                 return errorResult(NOT_FOUND, "NOT_FOUND", "Không tìm thấy phiếu hủy #" + id);
             }
+
             return ok(Json.toJson(found.get()));
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);
         } catch (IllegalArgumentException ex) {
             return errorResult(BAD_REQUEST, "INVALID_ID", ex.getMessage());
+        }
+    }
+
+    public Result approve(Http.Request request, Long id) {
+        return transition(request, id, "approve");
+    }
+
+    public Result reject(Http.Request request, Long id) {
+        return transition(request, id, "reject");
+    }
+
+    public Result markDisposed(Http.Request request, Long id) {
+        return transition(request, id, "dispose");
+    }
+
+    private Result transition(Http.Request request, Long id, String action) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            long actorId = InventoryBranchSupport.actorId(request);
+            Disposal disposal;
+            if ("approve".equals(action)) {
+                disposal = disposalService.approveDisposal(id, branchId, actorId);
+            } else if ("reject".equals(action)) {
+                disposal = disposalService.cancelDisposal(id, branchId, actorId);
+            } else {
+                disposal = disposalService.markDisposed(id, branchId, actorId);
+            }
+            return ok(Json.toJson(disposal));
+        } catch (BranchContextException ex) {
+            return InventoryBranchSupport.error(request, ex);
+        } catch (IllegalArgumentException ex) {
+            return errorResult(BAD_REQUEST, "VALIDATION_ERROR", ex.getMessage());
+        } catch (IllegalStateException ex) {
+            return errorResult(CONFLICT, "INVALID_STATE", ex.getMessage());
+        } catch (Exception ex) {
+            return errorResult(INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", ex.getMessage());
         }
     }
 

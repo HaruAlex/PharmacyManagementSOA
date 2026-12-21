@@ -11,6 +11,7 @@ import java.util.List;
 public class Disposal {
 
     public static final String STATUS_COMPLETED = "APPROVED";
+    public static final String STATUS_MARKED_DISPOSED = "COMPLETED";
     public static final String STATUS_CANCELLED = "CANCELLED";
 
     private Long id;

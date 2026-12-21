@@ -23,6 +23,7 @@ public class SalesReturn {
     public enum SalesReturnStatus {
         DRAFT,      // Đang soạn thảo
         APPROVED,   // Đã duyệt
+        COMPLETED,  // Đã hoàn tất
         CANCELLED   // Hủy
     }
     
@@ -97,6 +98,10 @@ public class SalesReturn {
      */
     public boolean canCancel() {
         return this.status == SalesReturnStatus.DRAFT;
+    }
+
+    public boolean canComplete() {
+        return this.status == SalesReturnStatus.APPROVED;
     }
     
     @Override

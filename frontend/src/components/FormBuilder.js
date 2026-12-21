@@ -341,3 +341,6 @@ class FormBuilder {
 if (typeof window !== 'undefined') {
     window.FormBuilder = FormBuilder;
 }
+
+export { FormBuilder };
+export default FormBuilder;

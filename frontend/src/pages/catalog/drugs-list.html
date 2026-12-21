@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Danh sÃ¡ch thuá»‘c</title>
+    <title>Danh sách thuốc</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -38,11 +38,11 @@
                 const content = `
                     <div class="mb-6 flex justify-between items-center">
                         <div>
-                            <h1 class="text-2xl font-bold text-gray-800">Danh sÃ¡ch thuá»‘c</h1>
-                            <p class="text-sm text-gray-600 mt-1">Quáº£n lÃ½ thÃ´ng tin thuá»‘c trong há»‡ thá»‘ng</p>
+                            <h1 class="text-2xl font-bold text-gray-800">Danh sách thuốc</h1>
+                            <p class="text-sm text-gray-600 mt-1">Quản lý thông tin thuốc trong hệ thống</p>
                         </div>
                         <a href="/src/pages/catalog/drugs-form.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                            <i class="fas fa-plus mr-2"></i>ThÃªm má»›i
+                            <i class="fas fa-plus mr-2"></i>Thêm mới
                         </a>
                     </div>
 
@@ -50,18 +50,18 @@
                     <div class="bg-white rounded-lg shadow p-6 mb-6">
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-2">TÃ¬m kiáº¿m</label>
-                                <input type="text" id="keywordFilter" placeholder="TÃ¬m theo tÃªn, mÃ£ thuá»‘c, hoáº¡t cháº¥t..." 
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                <input type="text" id="keywordFilter" placeholder="Tìm theo tên, mã thuốc, hoạt chất..." 
                                     class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
                             
                         </div>
                         <div class="mt-4 flex gap-2">
                             <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                                <i class="fas fa-search mr-2"></i>TÃ¬m kiáº¿m
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
                             </button>
                             <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
-                                <i class="fas fa-redo mr-2"></i>Äáº·t láº¡i
+                                <i class="fas fa-redo mr-2"></i>Đặt lại
                             </button>
                         </div>
                     </div>
@@ -74,7 +74,7 @@
 
                 document.getElementById('app').innerHTML = layout.render(content);
                 layout.updateBreadcrumb([
-                    { label: 'Danh sÃ¡ch thuá»‘c', url: '/src/pages/catalog/drugs-list.html' }
+                    { label: 'Danh sách thuốc', url: '/src/pages/catalog/drugs-list.html' }
                 ]);
             }
 
@@ -109,23 +109,23 @@
                     const response = await API.Catalog.getDrugs(params);
                     
                     const columns = [
-                        { key: 'drugCode', label: 'MÃ£ thuá»‘c' },
-                        { key: 'drugName', label: 'TÃªn thuá»‘c' },
-                        { key: 'activeIngredient', label: 'Hoáº¡t cháº¥t' },
-                        { key: 'groupName', label: 'NhÃ³m thuá»‘c' },
-                        { key: 'sellingPrice', label: 'GiÃ¡ bÃ¡n', render: (value) => formatCurrency(value) },
-                        { key: 'availableQuantity', label: 'Tá»“n kho' },
-                        { key: 'status', label: 'Tráº¡ng thÃ¡i',
+                        { key: 'drugCode', label: 'Mã thuốc' },
+                        { key: 'drugName', label: 'Tên thuốc' },
+                        { key: 'activeIngredient', label: 'Hoạt chất' },
+                        { key: 'groupName', label: 'Nhóm thuốc' },
+                        { key: 'sellingPrice', label: 'Giá bán', render: (value) => formatCurrency(value) },
+                        { key: 'availableQuantity', label: 'Tồn kho' },
+                        { key: 'status', label: 'Trạng thái',
                             render: (value) => {
                                 const statusConfig = {
-                                    'ACTIVE': { label: 'Hoáº¡t Ä‘á»™ng', class: 'bg-green-100 text-green-800' },
-                                    'INACTIVE': { label: 'Ngá»«ng hoáº¡t Ä‘á»™ng', class: 'bg-gray-100 text-gray-800' },
-                                    'PENDING': { label: 'Chá» xá»­ lÃ½', class: 'bg-yellow-100 text-yellow-800' },
-                                    'COMPLETED': { label: 'HoÃ n thÃ nh', class: 'bg-blue-100 text-blue-800' },
-                                    'CANCELLED': { label: 'ÄÃ£ há»§y', class: 'bg-red-100 text-red-800' }
+                                    'ACTIVE': { label: 'Hoạt động', class: 'bg-green-100 text-green-800' },
+                                    'INACTIVE': { label: 'Ngừng hoạt động', class: 'bg-gray-100 text-gray-800' },
+                                    'PENDING': { label: 'Chờ xử lý', class: 'bg-yellow-100 text-yellow-800' },
+                                    'COMPLETED': { label: 'Hoàn thành', class: 'bg-blue-100 text-blue-800' },
+                                    'CANCELLED': { label: 'Đã hủy', class: 'bg-red-100 text-red-800' }
                                 };
                                 const config = statusConfig[value] || { label: value, class: 'bg-gray-100 text-gray-800' };
-                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold Moved dashboard to src/pages/dashboard/{config.class}">Moved dashboard to src/pages/dashboard/{config.label}</span>`;
+                                return `<span class="px-2 py-1 rounded-full text-xs font-semibold ${config.class}">${config.label}</span>`;
                             } },
                     ];
                     const actions = [
@@ -138,7 +138,7 @@
                             }
                         },
                         {
-                            label: 'Sá»­a',
+                            label: 'Sửa',
                             icon: 'fa-edit',
                             class: 'text-green-600 hover:text-green-800',
                             onClick: (row) => {
@@ -146,7 +146,7 @@
                             }
                         },
                         {
-                            label: 'XÃ³a',
+                            label: 'Xóa',
                             icon: 'fa-trash',
                             class: 'text-red-600 hover:text-red-800',
                             onClick: async (row) => {
@@ -170,21 +170,21 @@
 
                 } catch (error) {
                     console.error('Error loading data:', error);
-                    showToast('Lá»—i khi táº£i dá»¯ liá»‡u', 'error');
+                    showToast('Lỗi khi tải dữ liệu', 'error');
                 }
             }
 
             async deleteItem(id) {
-                const confirmed = await showConfirm('Báº¡n cÃ³ cháº¯c muá»‘n xÃ³a?');
+                const confirmed = await showConfirm('Bạn có chắc muốn xóa?');
                 if (!confirmed) return;
 
                 try {
                     await API.Catalog.deleteDrug(id);
-                    showToast('XÃ³a thÃ nh cÃ´ng', 'success');
+                    showToast('Xóa thành công', 'success');
                     this.loadData();
                 } catch (error) {
                     console.error('Error deleting:', error);
-                    showToast('Lá»—i khi xÃ³a: ' + (error.message || ''), 'error');
+                    showToast('Lỗi khi xóa: ' + (error.message || ''), 'error');
                 }
             }
         }

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Thẻ kho</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { API } from '../../services/api.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+        import { showToast, formatDateTime } from '../../utils/utils.js';
+
+        requireAuth();
+        const layout = new MainLayout(getCurrentUser());
+        const content = `
+            <div class="space-y-6">
+                <h1 class="text-2xl font-bold">Thẻ kho</h1>
+                <div class="bg-white rounded-lg shadow p-5 grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <input id="drugId" type="number" placeholder="Drug ID" class="border rounded px-3 py-2">
+                    <input id="lotId" type="number" placeholder="Lot ID" class="border rounded px-3 py-2">
+                    <input id="type" placeholder="Loại giao dịch" class="border rounded px-3 py-2">
+                    <button id="load" class="bg-blue-600 text-white rounded px-4 py-2">Tra cứu</button>
+                </div>
+                <div class="bg-white rounded-lg shadow overflow-x-auto">
+                    <table class="min-w-full">
+                        <thead class="bg-gray-50"><tr>
+                            <th class="px-4 py-3 text-left">Thời gian</th>
+                            <th class="px-4 py-3 text-left">Thuốc/Lô</th>
+                            <th class="px-4 py-3 text-left">Loại</th>
+                            <th class="px-4 py-3 text-right">SL thay đổi</th>
+                            <th class="px-4 py-3 text-right">Tồn sau</th>
+                        </tr></thead>
+                        <tbody id="rows"></tbody>
+                    </table>
+                </div>
+            </div>`;
+        document.getElementById('app').innerHTML = layout.render(content);
+
+        async function load() {
+            try {
+                const params = {};
+                ['drugId', 'lotId', 'type'].forEach(id => {
+                    const value = document.getElementById(id).value;
+                    if (value) params[id] = value;
+                });
+                const response = await API.Inventory.getLedger(params);
+                const data = response.data?.items || response.data || [];
+                document.getElementById('rows').innerHTML = data.map(row => `
+                    <tr class="border-t">
+                        <td class="px-4 py-3">${formatDateTime(row.createdAt)}</td>
+                        <td class="px-4 py-3">${row.drugName || row.drugId} / ${row.lotNumber || row.lotId}</td>
+                        <td class="px-4 py-3">${row.type || row.transactionType}</td>
+                        <td class="px-4 py-3 text-right">${row.quantityChange ?? row.quantity}</td>
+                        <td class="px-4 py-3 text-right">${row.balanceAfter ?? '-'}</td>
+                    </tr>`).join('');
+            } catch (error) {
+                showToast('Không thể tải thẻ kho', 'error');
+            }
+        }
+        document.getElementById('load').addEventListener('click', load);
+        load();
+    </script>
+</body>
+</html>

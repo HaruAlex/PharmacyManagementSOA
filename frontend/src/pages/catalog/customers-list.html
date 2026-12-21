@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Danh sÃ¡ch khÃ¡ch hÃ ng</title>
+    <title>Danh sách khách hàng</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
 </head>
@@ -38,11 +38,11 @@
                 const content = `
                     <div class="mb-6 flex justify-between items-center">
                         <div>
-                            <h1 class="text-2xl font-bold text-gray-800">Danh sÃ¡ch khÃ¡ch hÃ ng</h1>
-                            <p class="text-sm text-gray-600 mt-1">Quáº£n lÃ½ thÃ´ng tin khÃ¡ch hÃ ng</p>
+                            <h1 class="text-2xl font-bold text-gray-800">Danh sách khách hàng</h1>
+                            <p class="text-sm text-gray-600 mt-1">Quản lý thông tin khách hàng</p>
                         </div>
                         <a href="/src/pages/catalog/customers-form.html" class="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                            <i class="fas fa-plus mr-2"></i>ThÃªm má»›i
+                            <i class="fas fa-plus mr-2"></i>Thêm mới
                         </a>
                     </div>
 
@@ -50,18 +50,18 @@
                     <div class="bg-white rounded-lg shadow p-6 mb-6">
                         <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-2">TÃ¬m kiáº¿m</label>
-                                <input type="text" id="keywordFilter" placeholder="TÃ¬m theo tÃªn, sá»‘ Ä‘iá»‡n thoáº¡i..." 
+                                <label class="block text-sm font-medium text-gray-700 mb-2">Tìm kiếm</label>
+                                <input type="text" id="keywordFilter" placeholder="Tìm theo tên, số điện thoại..." 
                                     class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                             </div>
                             
                         </div>
                         <div class="mt-4 flex gap-2">
                             <button id="searchBtn" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
-                                <i class="fas fa-search mr-2"></i>TÃ¬m kiáº¿m
+                                <i class="fas fa-search mr-2"></i>Tìm kiếm
                             </button>
                             <button id="resetBtn" class="px-6 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
-                                <i class="fas fa-redo mr-2"></i>Äáº·t láº¡i
+                                <i class="fas fa-redo mr-2"></i>Đặt lại
                             </button>
                         </div>
                     </div>
@@ -74,7 +74,7 @@
 
                 document.getElementById('app').innerHTML = layout.render(content);
                 layout.updateBreadcrumb([
-                    { label: 'Danh sÃ¡ch khÃ¡ch hÃ ng', url: '/src/pages/catalog/customers-list.html' }
+                    { label: 'Danh sách khách hàng', url: '/src/pages/catalog/customers-list.html' }
                 ]);
             }
 
@@ -109,16 +109,16 @@
                     const response = await API.Catalog.getCustomers(params);
                     
                     const columns = [
-                        { key: 'customerCode', label: 'MÃ£ KH' },
-                        { key: 'customerName', label: 'TÃªn khÃ¡ch hÃ ng' },
-                        { key: 'phone', label: 'Sá»‘ Ä‘iá»‡n thoáº¡i' },
+                        { key: 'customerCode', label: 'Mã KH' },
+                        { key: 'customerName', label: 'Tên khách hàng' },
+                        { key: 'phone', label: 'Số điện thoại' },
                         { key: 'email', label: 'Email' },
-                        { key: 'address', label: 'Äá»‹a chá»‰' },
-                        { key: 'totalPurchases', label: 'Tá»•ng mua', render: (value) => formatCurrency(value) },
+                        { key: 'address', label: 'Địa chỉ' },
+                        { key: 'totalPurchases', label: 'Tổng mua', render: (value) => formatCurrency(value) },
                     ];
                     const actions = [
                         {
-                            label: 'Sá»­a',
+                            label: 'Sửa',
                             icon: 'fa-edit',
                             class: 'text-green-600 hover:text-green-800',
                             onClick: (row) => {
@@ -126,7 +126,7 @@
                             }
                         },
                         {
-                            label: 'XÃ³a',
+                            label: 'Xóa',
                             icon: 'fa-trash',
                             class: 'text-red-600 hover:text-red-800',
                             onClick: async (row) => {
@@ -150,21 +150,21 @@
 
                 } catch (error) {
                     console.error('Error loading data:', error);
-                    showToast('Lá»—i khi táº£i dá»¯ liá»‡u', 'error');
+                    showToast('Lỗi khi tải dữ liệu', 'error');
                 }
             }
 
             async deleteItem(id) {
-                const confirmed = await showConfirm('Báº¡n cÃ³ cháº¯c muá»‘n xÃ³a?');
+                const confirmed = await showConfirm('Bạn có chắc muốn xóa?');
                 if (!confirmed) return;
 
                 try {
                     await API.Catalog.deleteCustomer(id);
-                    showToast('XÃ³a thÃ nh cÃ´ng', 'success');
+                    showToast('Xóa thành công', 'success');
                     this.loadData();
                 } catch (error) {
                     console.error('Error deleting:', error);
-                    showToast('Lá»—i khi xÃ³a: ' + (error.message || ''), 'error');
+                    showToast('Lỗi khi xóa: ' + (error.message || ''), 'error');
                 }
             }
         }

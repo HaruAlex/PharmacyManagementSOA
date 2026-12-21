@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Báo cáo</title><script src="https://cdn.tailwindcss.com"></script></head>
+<body class="bg-gray-100"><div id="app"></div>
+<script type="module">
+    import MainLayout from '../../layouts/MainLayout.js';
+    import { API } from '../../services/api.js';
+    import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+    import { getUrlParam, showToast } from '../../utils/utils.js';
+    requireAuth();
+    const report = getUrlParam('report') || 'expiry';
+    const titles = {
+        expiry: 'Báo cáo hết hạn',
+        transfers: 'Báo cáo chuyển kho',
+        comparison: 'So sánh chi nhánh',
+        dashboard: 'Dashboard báo cáo',
+        prescriptions: 'Sổ đơn thuốc'
+    };
+    const layout = new MainLayout(getCurrentUser());
+    document.getElementById('app').innerHTML = layout.render(`
+        <div class="space-y-6">
+            <h1 class="text-2xl font-bold">${titles[report] || 'Báo cáo'}</h1>
+            <div class="bg-white rounded-lg shadow p-5 grid grid-cols-1 md:grid-cols-4 gap-3">
+                <input id="from" type="date" class="border rounded px-3 py-2">
+                <input id="to" type="date" class="border rounded px-3 py-2">
+                <input id="branchId" type="number" placeholder="Branch ID" class="border rounded px-3 py-2">
+                <button id="load" class="bg-blue-600 text-white rounded px-4 py-2">Xem báo cáo</button>
+            </div>
+            <div class="bg-white rounded-lg shadow overflow-x-auto">
+                <table class="min-w-full"><thead id="head" class="bg-gray-50"></thead><tbody id="body"></tbody></table>
+            </div>
+        </div>`);
+
+    async function load() {
+        try {
+            const params = {};
+            ['from', 'to', 'branchId'].forEach(id => {
+                const value = document.getElementById(id).value;
+                if (value) params[id] = value;
+            });
+            let response;
+            if (report === 'expiry') {
+                params.asOfDate = params.to || params.from;
+                delete params.from;
+                delete params.to;
+                response = await API.Report.getExpiryReport(params);
+            } else if (report === 'transfers') {
+                params.fromDate = params.from;
+                params.toDate = params.to;
+                delete params.from;
+                delete params.to;
+                response = await API.Report.getTransferReport(params);
+            }
+            else if (report === 'comparison') response = await API.Report.getBranchComparison(params);
+            else if (report === 'dashboard') response = await API.Report.getDashboard(params);
+            else response = await API.Report.getPrescriptionJournal(params);
+            const payload = response.data?.items || response.data?.data || response.data || [];
+            const rows = Array.isArray(payload) ? payload : [payload];
+            const keys = rows.length ? Object.keys(rows[0]).filter(k => typeof rows[0][k] !== 'object') : [];
+            document.getElementById('head').innerHTML = keys.length
+                ? `<tr>${keys.map(k => `<th class="px-4 py-3 text-left">${k}</th>`).join('')}</tr>`
+                : '';
+            document.getElementById('body').innerHTML = rows.map(row =>
+                `<tr class="border-t">${keys.map(k => `<td class="px-4 py-3">${row[k] ?? '-'}</td>`).join('')}</tr>`
+            ).join('');
+        } catch (error) {
+            showToast('Không thể tải báo cáo', 'error');
+        }
+    }
+    document.getElementById('load').addEventListener('click', load);
+    load();
+</script></body></html>

@@ -5,15 +5,18 @@
 
 class DataTable {
     constructor(options) {
-        this.containerId = options.containerId;
+        this.containerId = options.containerId || 'tableContainer';
         this.columns = options.columns || [];
         this.data = options.data || [];
         this.actions = options.actions || [];
+        this.total = options.total ?? this.data.length;
         this.searchable = options.searchable !== false;
         this.pagination = options.pagination !== false;
         this.pageSize = options.pageSize || 20;
-        this.currentPage = 1;
+        this.currentPage = options.page || 1;
         this.onRowClick = options.onRowClick;
+        this.onPageChange = options.onPageChange;
+        this.onPageSizeChange = options.onPageSizeChange;
     }
 
     /**
@@ -21,9 +24,7 @@ class DataTable {
      */
     render() {
         const container = document.getElementById(this.containerId);
-        if (!container) return;
-
-        container.innerHTML = `
+        const html = `
             ${this.searchable ? this.renderSearch() : ''}
             <div class="bg-white rounded-lg shadow overflow-hidden">
                 ${this.renderTable()}
@@ -31,7 +32,12 @@ class DataTable {
             ${this.pagination ? this.renderPagination() : ''}
         `;
 
+        if (container) {
+            container.innerHTML = html;
+        }
+
         this.attachEventListeners();
+        return html;
     }
 
     /**
@@ -84,8 +90,10 @@ class DataTable {
      * Render table row
      */
     renderRow(row) {
+        row = this.normalizeRow(row);
+        const rowId = row.id ?? row.transferId ?? row.lotId ?? row.invoiceId;
         return `
-            <tr class="hover:bg-gray-50 ${this.onRowClick ? 'cursor-pointer' : ''}" data-row-id="${row.id || ''}">
+            <tr class="hover:bg-gray-50 ${this.onRowClick ? 'cursor-pointer' : ''}" data-row-id="${rowId ?? ''}">
                 ${this.columns.map(col => `
                     <td class="px-6 py-4 whitespace-nowrap text-sm">
                         ${this.renderCell(row, col)}
@@ -104,7 +112,8 @@ class DataTable {
      * Render cell content
      */
     renderCell(row, col) {
-        const value = row[col.field];
+        row = this.normalizeRow(row);
+        const value = row[col.field ?? col.key];
         
         if (col.render) {
             return col.render(value, row);
@@ -137,11 +146,13 @@ class DataTable {
      * Render action buttons
      */
     renderActions(row) {
+        row = this.normalizeRow(row);
+        const rowId = row.id ?? row.transferId ?? row.lotId ?? row.invoiceId;
         return this.actions.map(action => `
             <button 
                 class="text-${action.color || 'blue'}-600 hover:text-${action.color || 'blue'}-800 mx-1"
-                data-action="${action.name}"
-                data-row-id="${row.id}">
+                data-action="${action.name || action.label}"
+                data-row-id="${rowId}">
                 ${action.icon} ${action.label || ''}
             </button>
         `).join('');
@@ -165,7 +176,7 @@ class DataTable {
      * Render pagination
      */
     renderPagination() {
-        const totalPages = Math.ceil(this.data.length / this.pageSize);
+        const totalPages = Math.max(1, Math.ceil(this.total / this.pageSize));
         
         return `
             <div class="bg-white px-4 py-3 flex items-center justify-between border-t border-gray-200 sm:px-6 mt-4 rounded-lg">
@@ -275,10 +286,12 @@ class DataTable {
                 e.stopPropagation();
                 const action = btn.dataset.action;
                 const rowId = btn.dataset.rowId;
-                const rowData = this.data.find(d => d.id == rowId);
-                const actionConfig = this.actions.find(a => a.name === action);
+                const rowData = this.data.find(d =>
+                    (d.id ?? d.transferId ?? d.lotId ?? d.invoiceId) == rowId);
+                const actionConfig = this.actions.find(
+                    a => a.name === action || a.label === action);
                 if (actionConfig && actionConfig.onClick) {
-                    actionConfig.onClick(rowData);
+                    actionConfig.onClick(this.normalizeRow(rowData));
                 }
             });
         });
@@ -286,8 +299,13 @@ class DataTable {
         // Pagination
         document.querySelectorAll(`#${this.containerId} [data-page]`).forEach(btn => {
             btn.addEventListener('click', () => {
-                this.currentPage = parseInt(btn.dataset.page);
-                this.render();
+                const page = parseInt(btn.dataset.page);
+                if (this.onPageChange) {
+                    this.onPageChange(page);
+                } else {
+                    this.currentPage = page;
+                    this.render();
+                }
             });
         });
     }
@@ -306,8 +324,9 @@ class DataTable {
 
         // Filter data based on search query
         const filtered = this.data.filter(row => {
+            row = this.normalizeRow(row);
             return this.columns.some(col => {
-                const value = row[col.field];
+                const value = row[col.field ?? col.key];
                 return value && value.toString().toLowerCase().includes(query);
             });
         });
@@ -323,8 +342,60 @@ class DataTable {
      */
     updateData(newData) {
         this.data = newData;
+        this.total = newData.length;
         this.currentPage = 1;
         this.render();
+    }
+
+    normalizeRow(row) {
+        if (!row || typeof row !== 'object') return row;
+        const normalized = { ...row };
+        const id = row.id ?? row.branchId ?? row.drugId ?? row.supplierId
+            ?? row.customerId ?? row.orderId ?? row.purchaseOrderId
+            ?? row.receiptId ?? row.purchaseReceiptId ?? row.invoiceId
+            ?? row.transferId ?? row.stocktakeId ?? row.adjustmentId
+            ?? row.disposalId ?? row.prescriptionId ?? row.returnId
+            ?? row.userId ?? row.roleId;
+        const code = row.code ?? row.branchCode ?? row.drugCode
+            ?? row.supplierCode ?? row.customerCode ?? row.orderCode
+            ?? row.receiptCode ?? row.invoiceCode;
+        const name = row.name ?? row.branchName ?? row.drugName
+            ?? row.supplierName ?? row.customerName ?? row.fullName
+            ?? row.roleName;
+
+        const prefixes = [
+            'branch', 'drug', 'supplier', 'customer', 'order', 'receipt',
+            'invoice', 'transfer', 'stocktake', 'adjustment', 'disposal',
+            'prescription', 'return', 'user', 'role'
+        ];
+        for (const prefix of prefixes) {
+            const idKey = `${prefix}Id`;
+            const codeKey = `${prefix}Code`;
+            const nameKey = `${prefix}Name`;
+            if (normalized[idKey] == null && id != null) normalized[idKey] = id;
+            if (normalized[codeKey] == null && code != null) normalized[codeKey] = code;
+            if (normalized[nameKey] == null && name != null) normalized[nameKey] = name;
+        }
+
+        if (normalized.status == null && normalized.isActive != null) {
+            normalized.status = normalized.isActive ? 'ACTIVE' : 'INACTIVE';
+        }
+        if (normalized.status == null && normalized.isLocked != null) {
+            normalized.status = normalized.isLocked ? 'LOCKED' : 'ACTIVE';
+        }
+        if (normalized.supplierName == null && normalized.supplierId != null) {
+            normalized.supplierName = normalized.supplierId;
+        }
+        if (normalized.groupName == null && normalized.groupId != null) {
+            normalized.groupName = normalized.groupId;
+        }
+        if (normalized.manufacturerName == null && normalized.manufacturerId != null) {
+            normalized.manufacturerName = normalized.manufacturerId;
+        }
+        if (normalized.unitName == null && normalized.primaryUnitId != null) {
+            normalized.unitName = normalized.primaryUnitId;
+        }
+        return normalized;
     }
 
     /**
@@ -339,3 +410,6 @@ class DataTable {
 if (typeof window !== 'undefined') {
     window.DataTable = DataTable;
 }
+
+export { DataTable };
+export default DataTable;

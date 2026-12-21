@@ -44,4 +44,10 @@ public interface DisposalRepository {
     }
 
     List<Disposal> findByBranchId(Long branchId);
+
+    Optional<Disposal> approveDisposal(Long disposalId, Long branchScope, Long actorId);
+
+    Optional<Disposal> cancelDisposal(Long disposalId, Long branchScope, Long actorId);
+
+    Optional<Disposal> markDisposed(Long disposalId, Long branchScope, Long actorId);
 }

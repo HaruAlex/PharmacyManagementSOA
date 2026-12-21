@@ -125,3 +125,16 @@ import { CatalogAPI } from '/src/services/api.js';
 import { DataTable } from '/src/components/tables/DataTable.js';
 ```
 
+## 🔗 API Contract
+
+`src/services/api.js` là API client duy nhất cho frontend và dùng public prefix của API Gateway:
+
+- Auth: `/api/auth`, `/api/users`, `/api/roles`, `/api/permissions`, `/api/audit-logs`
+- Catalog: `/api/catalog/api/v1/catalog/...`
+- Purchase: `/api/purchase/...`
+- Sales: `/api/sales/...`
+- Inventory: `/api/inventory/...`
+- Reports: `/api/reports/...`
+
+Các method không có route backend sẽ trả lỗi rõ ràng thay vì giả lập thành công. Khi backend bổ sung route, cập nhật đồng thời `api.js`, Gateway mapping và test contract.
+

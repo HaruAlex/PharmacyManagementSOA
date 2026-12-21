@@ -87,7 +87,12 @@ const CONFIG = {
     }
 };
 
+window.CONFIG = CONFIG;
+
 // Export for use in other scripts
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = CONFIG;
 }
+
+export { CONFIG };
+export default CONFIG;

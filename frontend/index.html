@@ -98,11 +98,10 @@
         </div>
     </div>
 
-    <script src="src/utils/config.js"></script>
-    <script src="src/utils/utils.js"></script>
-    <script src="src/services/api.js"></script>
-    <script src="src/utils/auth.js"></script>
-    <script>
+    <script type="module">
+        import Auth from './src/utils/auth.js';
+        import Utils from './src/utils/utils.js';
+
         // Handle login form submission
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
             e.preventDefault();

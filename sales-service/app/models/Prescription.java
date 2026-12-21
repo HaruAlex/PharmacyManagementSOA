@@ -18,6 +18,13 @@ import java.time.LocalDate;
  * @author Nhóm 4 - Đại học Quy Nhơn
  */
 public class Prescription {
+
+    public enum PrescriptionStatus {
+        DRAFT,
+        APPROVED,
+        DISPENSED,
+        CANCELLED
+    }
     
     private Long prescriptionId;       // Primary Key
     private String prescriptionCode;   // Unique: mã đơn thuốc
@@ -35,6 +42,7 @@ public class Prescription {
     // Audit
     private Long createdBy;            // FK -> auth.Users (người lập trong hệ thống)
     private LocalDateTime createdAt;   // Thời gian lập trong hệ thống
+    private PrescriptionStatus status = PrescriptionStatus.DRAFT;
     
     // Constructors
     public Prescription() {
@@ -80,6 +88,11 @@ public class Prescription {
     
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public PrescriptionStatus getStatus() { return status; }
+    public void setStatus(PrescriptionStatus status) {
+        this.status = status == null ? PrescriptionStatus.DRAFT : status;
+    }
     
     @Override
     public String toString() {

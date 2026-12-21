@@ -198,6 +198,57 @@ public class StockTransferController extends Controller {
         }
     }
 
+    public CompletionStage<Result> updateTransfer(Http.Request request, long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            JsonNode body = request.body().asJson();
+            if (body == null) {
+                return CompletableFuture.completedFuture(
+                        badRequest(Json.toJson(new ErrorResponse(
+                                "INVALID_PAYLOAD", "Body JSON không hợp lệ", Collections.emptyMap()))));
+            }
+            String note = body.hasNonNull("note") ? body.get("note").asText()
+                    : (body.hasNonNull("reason") ? body.get("reason").asText() : null);
+            return transferService.updateTransfer(id, Math.toIntExact(branchId), note)
+                    .thenApply(updated -> updated
+                            ? ok(Json.toJson(Map.of("success", true)))
+                            : notFound(Json.toJson(new ErrorResponse(
+                                    "TRANSFER_NOT_FOUND",
+                                    "Không tìm thấy phiếu chuyển kho đang vận chuyển",
+                                    Collections.emptyMap()))))
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
+        } catch (IllegalArgumentException e) {
+            return CompletableFuture.completedFuture(
+                    badRequest(Json.toJson(new ErrorResponse(
+                            "INVALID_PARAMETER", e.getMessage(), Collections.emptyMap()))));
+        }
+    }
+
+    public CompletionStage<Result> cancelTransfer(Http.Request request, long id) {
+        try {
+            InventoryBranchSupport.context(request).requireRole("WH", "AD");
+            long branchId = InventoryBranchSupport.requireWriteBranch(request);
+            int actorId = Math.toIntExact(InventoryBranchSupport.actorId(request));
+            return transferService.cancelTransfer(id, Math.toIntExact(branchId), actorId)
+                    .thenApply(cancelled -> cancelled
+                            ? ok(Json.toJson(Map.of("success", true)))
+                            : notFound(Json.toJson(new ErrorResponse(
+                                    "TRANSFER_NOT_FOUND",
+                                    "Không tìm thấy phiếu chuyển kho đang vận chuyển",
+                                    Collections.emptyMap()))))
+                    .exceptionally(this::handleException);
+        } catch (BranchContextException e) {
+            return CompletableFuture.completedFuture(InventoryBranchSupport.error(request, e));
+        } catch (IllegalArgumentException e) {
+            return CompletableFuture.completedFuture(
+                    badRequest(Json.toJson(new ErrorResponse(
+                            "INVALID_PARAMETER", e.getMessage(), Collections.emptyMap()))));
+        }
+    }
+
     private int positiveInt(JsonNode value, String field) {
         if (value == null || !value.isIntegralNumber() || !value.canConvertToInt() || value.intValue() <= 0) {
             throw new IllegalArgumentException(field + " must be a positive integer");

@@ -56,6 +56,9 @@ GET     /shifts/:shiftId/cash-difference    controllers.SalesShiftController.get
 # Lấy lịch sử shifts của user - GET /sales/shifts/user/{userId}?page=1&size=20
 GET     /shifts/user/:userId                controllers.SalesShiftController.getUserShiftHistory(request: Request, userId: Long)
 
+# Danh sách ca của người dùng hiện hành
+GET     /shifts                             controllers.SalesShiftController.getShiftHistory(request: Request)
+
 # Lấy shifts mở của chi nhánh - GET /sales/shifts/branch/{branchId}/open
 GET     /shifts/branch/:branchId/open       controllers.SalesShiftController.getOpenShiftsByBranch(request: Request, branchId: Long)
 
@@ -102,6 +105,10 @@ DELETE  /invoice-details/all/:invoiceId         controllers.SalesInvoiceDetailCo
 # Lập phiếu trả mới - POST /sales/returns
 POST    /returns/create                 controllers.SalesReturnController.createSalesReturn(request: Request)
 
+# Danh sách và cập nhật phiếu trả
+GET     /returns                        controllers.SalesReturnController.listSalesReturns(request: Request)
+PUT     /returns/:id                    controllers.SalesReturnController.updateSalesReturn(request: Request, id: Long)
+
 # Lấy phiếu trả - GET /sales/returns/:id
 GET     /returns/:id                    controllers.SalesReturnController.getSalesReturn(request: Request, id: Long)
 
@@ -113,6 +120,7 @@ POST    /returns/:id/approve            controllers.SalesReturnController.approv
 
 # Hủy phiếu trả - POST /sales/returns/:id/cancel
 POST    /returns/:id/cancel             controllers.SalesReturnController.cancelSalesReturn(request: Request, id: Long)
+POST    /returns/:id/complete           controllers.SalesReturnController.completeSalesReturn(request: Request, id: Long)
 
 # Xóa phiếu trả - DELETE /sales/returns/:id
 DELETE  /returns/:id                    controllers.SalesReturnController.deleteSalesReturn(request: Request, id: Long)
@@ -136,6 +144,15 @@ GET     /returns/count/:invoiceId       controllers.SalesReturnController.getSal
 
 # Lập đơn thuốc mới - POST /sales/prescriptions/create
 POST    /prescriptions/create               controllers.SalesPrescriptionController.createPrescription(request: Request)
+
+# Danh sách đơn thuốc
+GET     /prescriptions                       controllers.SalesPrescriptionController.listPrescriptions(request: Request)
+
+# Cập nhật và chuyển trạng thái đơn thuốc
+PUT     /prescriptions/:id                  controllers.SalesPrescriptionController.updatePrescription(request: Request, id: Long)
+POST    /prescriptions/:id/approve          controllers.SalesPrescriptionController.approvePrescription(request: Request, id: Long)
+POST    /prescriptions/:id/dispense         controllers.SalesPrescriptionController.dispensePrescription(request: Request, id: Long)
+POST    /prescriptions/:id/cancel           controllers.SalesPrescriptionController.cancelPrescription(request: Request, id: Long)
 
 # Lấy đơn thuốc - GET /sales/prescriptions/:id
 GET     /prescriptions/:id                  controllers.SalesPrescriptionController.getPrescription(request: Request, id: Long)
@@ -170,6 +187,9 @@ GET     /drugs/:drugId                      controllers.SalesDrugController.getD
 
 # Tiếp tục hóa đơn nháp của nhân viên tại chi nhánh hiện hành
 GET     /invoices/drafts                   controllers.SalesInvoiceController.getDraftInvoices(request: Request)
+
+# Danh sách hóa đơn theo chi nhánh
+GET     /invoices                           controllers.SalesInvoiceController.getInvoices(request: Request)
 
 # Lập hóa đơn mới - POST /sales/invoices/create
 POST    /invoices/create                    controllers.SalesInvoiceController.createInvoice(request: Request)

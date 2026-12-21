@@ -72,6 +72,7 @@ public class SalesInvoiceController extends Controller {
             for (Invoice invoice : invoices) {
                 data.add(invoiceToJson(invoice));
             }
+
             return ok(data);
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
@@ -79,6 +80,32 @@ public class SalesInvoiceController extends Controller {
             return badRequest(errorResponse(e.getMessage()));
         } catch (Exception e) {
             return internalServerError(errorResponse("Lỗi tải hóa đơn nháp: " + e.getMessage()));
+        }
+    }
+
+    public Result getInvoices(Http.Request request) {
+        try {
+            SalesBranchSupport.context(request).requireRole("SP", "AD");
+            Long branchScope = SalesBranchSupport.readScope(request);
+            int page = parsePositiveQuery(request, "page", 1);
+            int pageSize = parsePositiveQuery(request, "pageSize", 20);
+            if (pageSize > 100) pageSize = 100;
+            List<Invoice> invoices = invoiceService.getInvoices(page, pageSize, branchScope);
+            ArrayNode items = Json.newArray();
+            for (Invoice invoice : invoices) items.add(invoiceToJson(invoice));
+            ObjectNode response = Json.newObject();
+            response.put("success", true);
+            response.put("page", page);
+            response.put("pageSize", pageSize);
+            response.put("total", invoices.size());
+            response.set("items", items);
+            return ok(response);
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
+        } catch (IllegalArgumentException e) {
+            return badRequest(errorResponse(e.getMessage()));
+        } catch (Exception e) {
+            return internalServerError(errorResponse("Lỗi: " + e.getMessage()));
         }
     }
 
@@ -310,6 +337,7 @@ public class SalesInvoiceController extends Controller {
             response.put("pageSize", pageSize);
             response.put("total", invoices.size());
             response.set("data", invoiceArray);
+            response.set("items", invoiceArray);
             
             return ok(response);
             
@@ -659,6 +687,7 @@ public class SalesInvoiceController extends Controller {
         if (invoice.getShiftId() != null) {
             json.put("shiftId", invoice.getShiftId());
         }
+
         if (invoice.getCustomerId() != null) {
             json.put("customerId", invoice.getCustomerId());
         }
@@ -693,6 +722,14 @@ public class SalesInvoiceController extends Controller {
         }
         
         return json;
+    }
+
+    private int parsePositiveQuery(Http.Request request, String name, int defaultValue) {
+        String value = request.getQueryString(name);
+        if (value == null || value.isBlank()) return defaultValue;
+        int parsed = Integer.parseInt(value);
+        if (parsed < 1) throw new IllegalArgumentException(name + " must be >= 1");
+        return parsed;
     }
     
     private ObjectNode errorResponse(String message) {

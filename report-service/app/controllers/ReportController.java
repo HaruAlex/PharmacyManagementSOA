@@ -1,5 +1,6 @@
 package controllers;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import play.Logger;
@@ -199,6 +200,7 @@ public class ReportController extends Controller {
             if (!"xlsx".equals(normalizedFormat) && !"pdf".equals(normalizedFormat)) {
                 return badRequest(error("format must be xlsx or pdf"));
             }
+
             if ("revenue".equals(normalizedReport)) {
                 Long scope = branchScope(request, branchId, "AD", "SP");
                 return exportRows(normalizedReport, from, to, format,
@@ -217,6 +219,41 @@ public class ReportController extends Controller {
         } catch (IllegalStateException exception) {
             Logger.error("Report export failed", exception);
             return internalServerError(error("Không thể xuất báo cáo"));
+        }
+    }
+
+    public Result print(Http.Request request) {
+        try {
+            JsonNode body = request.body().asJson();
+            if (body == null || !body.isObject()) {
+                return badRequest(error("INVALID_REQUEST", "Body JSON không hợp lệ"));
+            }
+            String title = body.hasNonNull("title") ? body.get("title").asText() : "Report";
+            String format = body.hasNonNull("format") ? body.get("format").asText() : "pdf";
+            JsonNode rowsNode = body.get("rows");
+            if (rowsNode == null || !rowsNode.isArray()) {
+                return badRequest(error("INVALID_ROWS", "rows phải là mảng JSON"));
+            }
+            List<Map<String, Object>> rows = new ArrayList<>();
+            for (JsonNode row : rowsNode) {
+                rows.add(Json.mapper().convertValue(row, Map.class));
+            }
+            if ("xlsx".equalsIgnoreCase(format)) {
+                byte[] content = exportService.toExcel(title, rows);
+                return ok(content).as("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+                        .withHeader("Content-Disposition", "attachment; filename=\"" + title + ".xlsx\"");
+            }
+            if ("pdf".equalsIgnoreCase(format)) {
+                byte[] content = exportService.toPdf(title, rows);
+                return ok(content).as("application/pdf")
+                        .withHeader("Content-Disposition", "attachment; filename=\"" + title + ".pdf\"");
+            }
+            return badRequest(error("INVALID_FORMAT", "format must be pdf or xlsx"));
+        } catch (IllegalArgumentException e) {
+            return badRequest(error("INVALID_REQUEST", e.getMessage()));
+        } catch (Exception e) {
+            Logger.error("Failed to generate print output", e);
+            return internalServerError(error("PRINT_ERROR", "Không thể tạo tệp in"));
         }
     }
 

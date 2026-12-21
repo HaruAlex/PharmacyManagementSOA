@@ -222,18 +222,144 @@ public class JdbcDisposalRepository implements DisposalRepository {
             if (branchId != null) {
                 statement.setLong(1, branchId);
             }
+
             List<Disposal> disposals = new ArrayList<>();
             try (ResultSet results = statement.executeQuery()) {
                 while (results.next()) {
                     disposals.add(mapDisposal(results));
                 }
             }
+
             for (Disposal disposal : disposals) {
                 attachDetails(connection, disposal);
             }
             return disposals;
         } catch (SQLException e) {
             throw databaseFailure("tra cứu danh sách phiếu hủy", e);
+        }
+    }
+
+    @Override
+    public Optional<Disposal> approveDisposal(Long disposalId, Long branchScope, Long actorId) {
+        Optional<Disposal> found = findById(disposalId, branchScope);
+        if (found.isEmpty()) return Optional.empty();
+        Disposal disposal = found.get();
+        if (Disposal.STATUS_COMPLETED.equals(disposal.getStatus())) return found;
+        if (!"DRAFT".equals(disposal.getStatus())) {
+            throw new IllegalStateException("Phiếu hủy không ở trạng thái DRAFT");
+        }
+        if (!transitionStatus(disposalId, branchScope, "DRAFT", Disposal.STATUS_COMPLETED)) {
+            throw new IllegalStateException("Phiếu hủy đã thay đổi trạng thái");
+        }
+        disposal.setStatus(Disposal.STATUS_COMPLETED);
+        return Optional.of(disposal);
+    }
+
+    @Override
+    public Optional<Disposal> cancelDisposal(Long disposalId, Long branchScope, Long actorId) {
+        Optional<Disposal> found = findById(disposalId, branchScope);
+        if (found.isEmpty()) return Optional.empty();
+        Disposal disposal = found.get();
+        if (Disposal.STATUS_CANCELLED.equals(disposal.getStatus())) return found;
+        if (!Disposal.STATUS_COMPLETED.equals(disposal.getStatus())) {
+            throw new IllegalStateException("Chỉ hủy được phiếu hủy đã duyệt");
+        }
+        try (Connection connection = database.getConnection()) {
+            boolean previousAutoCommit = connection.getAutoCommit();
+            connection.setAutoCommit(false);
+            try {
+                try (PreparedStatement lock = connection.prepareStatement(
+                        "SELECT DisposalId FROM inventory.Disposals WITH (UPDLOCK, HOLDLOCK) " +
+                                "WHERE DisposalId=? AND Status=?"
+                                + (branchScope == null ? "" : " AND BranchId=?"))) {
+                    lock.setLong(1, disposalId);
+                    lock.setString(2, Disposal.STATUS_COMPLETED);
+                    if (branchScope != null) lock.setLong(3, branchScope);
+                    try (ResultSet rs = lock.executeQuery()) {
+                        if (!rs.next()) throw new IllegalStateException("Phiếu hủy đã thay đổi");
+                    }
+                }
+                for (DisposalDetail detail : findDetails(connection, disposalId)) {
+                    try (PreparedStatement restore = connection.prepareStatement(
+                            "UPDATE inventory.StockByLot SET QuantityBase=QuantityBase+?, " +
+                                    "UpdatedAt=SYSDATETIME() WHERE LotId=? AND QuantityBase=?")) {
+                        restore.setBigDecimal(1, BigDecimal.valueOf(detail.getQuantity()));
+                        restore.setLong(2, detail.getLotId());
+                        restore.setBigDecimal(3, BigDecimal.valueOf(detail.getAfterQuantity()));
+                        if (restore.executeUpdate() != 1) {
+                            throw new IllegalStateException("Tồn kho lô đã thay đổi");
+                        }
+                    }
+                    try (PreparedStatement ledger = connection.prepareStatement(
+                            "INSERT INTO inventory.StockLedger " +
+                                    "(BranchId,DrugId,LotId,TransactionType,ReferenceType,ReferenceId," +
+                                    "QuantityChange,UnitCostBase,CreatedBy,Note) " +
+                                    "SELECT ?,DrugId,LotId,'DISPOSAL_CANCEL','DISPOSAL',?, ?,UnitCostBase,?,?" +
+                                    " FROM inventory.DrugLots WHERE LotId=?")) {
+                        ledger.setLong(1, disposal.getBranchId());
+                        ledger.setLong(2, disposalId);
+                        ledger.setBigDecimal(3, BigDecimal.valueOf(detail.getQuantity()));
+                        ledger.setLong(4, actorId);
+                        ledger.setString(5, "Hủy phiếu hủy thuốc");
+                        ledger.setLong(6, detail.getLotId());
+                        ledger.executeUpdate();
+                    }
+                }
+                try (PreparedStatement status = connection.prepareStatement(
+                        "UPDATE inventory.Disposals SET Status=?, ApprovedBy=NULL " +
+                                "WHERE DisposalId=? AND Status=?")) {
+                    status.setString(1, Disposal.STATUS_CANCELLED);
+                    status.setLong(2, disposalId);
+                    status.setString(3, Disposal.STATUS_COMPLETED);
+                    if (status.executeUpdate() != 1) {
+                        throw new IllegalStateException("Phiếu hủy đã thay đổi");
+                    }
+                }
+                connection.commit();
+                connection.setAutoCommit(previousAutoCommit);
+                disposal.setStatus(Disposal.STATUS_CANCELLED);
+                return Optional.of(disposal);
+            } catch (Exception e) {
+                rollback(connection, previousAutoCommit, e);
+                if (e instanceof RuntimeException) throw (RuntimeException) e;
+                throw new IllegalStateException("Không thể hủy phiếu hủy thuốc", e);
+            }
+        } catch (SQLException e) {
+            throw databaseFailure("hủy phiếu hủy thuốc", e);
+        }
+    }
+
+    @Override
+    public Optional<Disposal> markDisposed(Long disposalId, Long branchScope, Long actorId) {
+        Optional<Disposal> found = findById(disposalId, branchScope);
+        if (found.isEmpty()) return Optional.empty();
+        Disposal disposal = found.get();
+        if (Disposal.STATUS_MARKED_DISPOSED.equals(disposal.getStatus())) return found;
+        if (!Disposal.STATUS_COMPLETED.equals(disposal.getStatus())) {
+            throw new IllegalStateException("Chỉ đánh dấu hoàn tất phiếu đã duyệt");
+        }
+        if (!transitionStatus(disposalId, branchScope,
+                Disposal.STATUS_COMPLETED, Disposal.STATUS_MARKED_DISPOSED)) {
+            throw new IllegalStateException("Phiếu hủy đã thay đổi trạng thái");
+        }
+        disposal.setStatus(Disposal.STATUS_MARKED_DISPOSED);
+        return Optional.of(disposal);
+    }
+
+    private boolean transitionStatus(Long disposalId, Long branchScope,
+                                     String expectedStatus, String newStatus) {
+        String sql = "UPDATE inventory.Disposals SET Status=? " +
+                "WHERE DisposalId=? AND Status=?"
+                + (branchScope == null ? "" : " AND BranchId=?");
+        try (Connection connection = database.getConnection();
+             PreparedStatement statement = connection.prepareStatement(sql)) {
+            statement.setString(1, newStatus);
+            statement.setLong(2, disposalId);
+            statement.setString(3, expectedStatus);
+            if (branchScope != null) statement.setLong(4, branchScope);
+            return statement.executeUpdate() == 1;
+        } catch (SQLException e) {
+            throw databaseFailure("chuyển trạng thái phiếu hủy", e);
         }
     }
 

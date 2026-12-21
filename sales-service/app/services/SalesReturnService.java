@@ -297,6 +297,42 @@ public class SalesReturnService {
         return returns;
     }
 
+    public List<SalesReturn> getSalesReturns(Long branchScope) {
+        List<SalesReturn> returns = salesReturnRepository.findAll(branchScope);
+        populateDetails(returns);
+        return returns;
+    }
+
+    public SalesReturn updateSalesReturn(Long id, String reasonCode, String note,
+                                         Long branchScope) {
+        SalesReturn salesReturn = salesReturnRepository.findById(id, branchScope)
+                .orElseThrow(() -> new IllegalArgumentException("SalesReturn not found"));
+        if (!salesReturn.canCancel()) {
+            throw new IllegalStateException("Only DRAFT sales returns can be updated");
+        }
+        salesReturn.setReturnReasonCode(reasonCode);
+        salesReturn.setNote(note);
+        if (!salesReturnRepository.update(salesReturn, branchScope)) {
+            throw new RuntimeException("Failed to update SalesReturn");
+        }
+        return salesReturn;
+    }
+
+    public SalesReturn completeSalesReturn(Long id, Long branchScope) {
+        SalesReturn salesReturn = salesReturnRepository.findById(id, branchScope)
+                .orElseThrow(() -> new IllegalArgumentException("SalesReturn not found"));
+        if (!salesReturn.canComplete()) {
+            throw new IllegalStateException("Only APPROVED sales returns can be completed");
+        }
+        if (!salesReturnRepository.transitionStatus(
+                id, SalesReturn.SalesReturnStatus.COMPLETED,
+                SalesReturn.SalesReturnStatus.APPROVED, branchScope)) {
+            throw new IllegalStateException("SalesReturn status changed concurrently");
+        }
+        salesReturn.setStatus(SalesReturn.SalesReturnStatus.COMPLETED);
+        return salesReturn;
+    }
+
     /**
      * UC-BH-07.9: Xóa phiếu trả (chỉ áp dụng cho phiếu DRAFT).
      */

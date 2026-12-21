@@ -150,11 +150,26 @@ public class InventoryRepository {
     }
 
     public List<StockLot> findDrugLotsForManagement(Long branchId, Boolean blocked) {
+        return findDrugLotsForManagement(branchId, null, blocked);
+    }
+
+    public List<StockLot> findDrugLotsForManagement(
+            Long branchId, String keyword, Boolean blocked) {
         if (database != null) {
-            return queryLots(branchId, null, null, blocked, null);
+            return queryLots(branchId, keyword, null, blocked, null);
         }
         return sampleLots.stream()
                 .filter(lot -> blocked == null || blocked == lot.isBlocked())
+                .filter(lot -> keyword == null || keyword.isBlank()
+                        || (lot.getLotNumber() != null
+                                && lot.getLotNumber().toLowerCase(Locale.ROOT)
+                                .contains(keyword.trim().toLowerCase(Locale.ROOT)))
+                        || (lot.getMedicineId() != null
+                                && lot.getMedicineId().toLowerCase(Locale.ROOT)
+                                .contains(keyword.trim().toLowerCase(Locale.ROOT)))
+                        || (lot.getMedicineName() != null
+                                && lot.getMedicineName().toLowerCase(Locale.ROOT)
+                                .contains(keyword.trim().toLowerCase(Locale.ROOT))))
                 .collect(Collectors.toList());
     }
 

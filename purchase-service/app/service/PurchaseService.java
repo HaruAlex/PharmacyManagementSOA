@@ -242,6 +242,7 @@ public class PurchaseService {
                 if (order.supplierId != effectiveSupplierId) {
                     throw badRequest("Receipt supplier must match purchase order supplier");
                 }
+
             } catch (SQLException e) {
                 throw sqlError(e);
             }
@@ -249,6 +250,18 @@ public class PurchaseService {
         Timestamp date = body.has("receiptDate") ? parseTimestamp(body.get("receiptDate").asText(), "receiptDate") : null;
         try {
             repository.updateReceipt(id, poId, supplierId, date, text(body, "note"));
+        } catch (SQLException e) {
+            throw sqlError(e);
+        }
+    }
+
+    public void deleteReceipt(long id, Integer branchScope) {
+        PurchaseRepository.ReceiptRow row = getReceipt(id, branchScope);
+        if (!"DRAFT".equals(row.status)) {
+            throw conflict("Only DRAFT purchase receipt can be deleted");
+        }
+        try {
+            if (!repository.deleteReceipt(id)) throw notFound("Purchase receipt not found");
         } catch (SQLException e) {
             throw sqlError(e);
         }
@@ -496,6 +509,32 @@ public class PurchaseService {
         } catch (SQLException e) {
             throw sqlError(e);
         }
+
+    }
+
+    public void markSupplierReturnShipped(long id, Integer branchScope) {
+        transitionSupplierReturn(id, branchScope, "SHIPPED");
+    }
+
+    public void completeSupplierReturn(long id, Integer branchScope) {
+        transitionSupplierReturn(id, branchScope, "COMPLETED");
+    }
+
+    private void transitionSupplierReturn(long id, Integer branchScope, String targetStatus) {
+        PurchaseRepository.ReturnRow row = getSupplierReturn(id, branchScope);
+        String current = row.status;
+        boolean allowed = ("SHIPPED".equals(targetStatus) && "APPROVED".equals(current))
+                || ("COMPLETED".equals(targetStatus) && "SHIPPED".equals(current));
+        if (!allowed) {
+            throw conflict("Invalid supplier return transition: " + current + " -> " + targetStatus);
+        }
+        try {
+            if (!repository.transitionSupplierReturn(id, targetStatus)) {
+                throw conflict("Supplier return status changed concurrently");
+            }
+        } catch (SQLException e) {
+            throw sqlError(e);
+        }
     }
 
     public long createSupplierPayment(JsonNode body, int selectedBranchId, int actorId) {
@@ -543,6 +582,26 @@ public class PurchaseService {
         if (supplierId != null) requireSupplier(supplierId);
         try {
             return repository.listSupplierPayments(supplierId, branchScope);
+        } catch (SQLException e) {
+            throw sqlError(e);
+        }
+
+    }
+
+    public void transitionSupplierPayment(long id, Integer branchScope, String targetStatus) {
+        PurchaseRepository.PaymentRow row = getSupplierPayment(id, branchScope);
+        String current = row.status;
+        boolean allowed = ("APPROVED".equals(targetStatus) && "DRAFT".equals(current))
+                || ("PAID".equals(targetStatus) && "APPROVED".equals(current))
+                || ("CANCELLED".equals(targetStatus)
+                        && ("DRAFT".equals(current) || "APPROVED".equals(current)));
+        if (!allowed) {
+            throw conflict("Invalid supplier payment transition: " + current + " -> " + targetStatus);
+        }
+        try {
+            if (!repository.transitionSupplierPayment(id, targetStatus)) {
+                throw conflict("Supplier payment status changed concurrently");
+            }
         } catch (SQLException e) {
             throw sqlError(e);
         }

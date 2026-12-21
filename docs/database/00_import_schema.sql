@@ -367,7 +367,7 @@ CREATE TABLE purchase.SupplierReturns (
     Status VARCHAR(20) NOT NULL CONSTRAINT DF_SupplierReturns_Status DEFAULT 'DRAFT',
     Reason NVARCHAR(300) NULL,
     CONSTRAINT FK_SupplierReturns_Users FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT CK_SupplierReturns_Status CHECK (Status IN ('DRAFT','APPROVED','CANCELLED'))
+    CONSTRAINT CK_SupplierReturns_Status CHECK (Status IN ('DRAFT','APPROVED','SHIPPED','COMPLETED','CANCELLED'))
 );
 END;
 GO
@@ -398,10 +398,12 @@ CREATE TABLE purchase.SupplierPayments (
     PaymentDate DATETIME2(0) NOT NULL CONSTRAINT DF_SupplierPayments_Date DEFAULT SYSDATETIME(),
     Amount DECIMAL(18,2) NOT NULL,
     PaymentMethod VARCHAR(20) NOT NULL,
+    Status VARCHAR(20) NOT NULL CONSTRAINT DF_SupplierPayments_Status DEFAULT 'DRAFT',
     Note NVARCHAR(300) NULL,
     CONSTRAINT FK_SupplierPayments_Users FOREIGN KEY (PaidBy) REFERENCES auth.Users(UserId),
     CONSTRAINT CK_SupplierPayments_Amount CHECK (Amount > 0),
-    CONSTRAINT CK_SupplierPayments_Method CHECK (PaymentMethod IN ('CASH','BANK_TRANSFER'))
+    CONSTRAINT CK_SupplierPayments_Method CHECK (PaymentMethod IN ('CASH','BANK_TRANSFER')),
+    CONSTRAINT CK_SupplierPayments_Status CHECK (Status IN ('DRAFT','APPROVED','PAID','CANCELLED'))
 );
 END;
 GO
@@ -664,7 +666,7 @@ CREATE TABLE inventory.Disposals (
     Note NVARCHAR(300) NULL,
     CONSTRAINT FK_Disposals_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
     CONSTRAINT FK_Disposals_ApprovedBy FOREIGN KEY (ApprovedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT CK_Disposals_Status CHECK (Status IN ('DRAFT','APPROVED','CANCELLED'))
+    CONSTRAINT CK_Disposals_Status CHECK (Status IN ('DRAFT','APPROVED','COMPLETED','CANCELLED'))
 );
 END;
 GO
@@ -782,8 +784,10 @@ CREATE TABLE sales.Prescriptions (
     Notes NVARCHAR(500) NULL,
     CreatedBy INT NOT NULL,
     CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_Prescriptions_Created DEFAULT SYSDATETIME(),
+    Status VARCHAR(20) NOT NULL CONSTRAINT DF_Prescriptions_Status DEFAULT 'DRAFT',
     CONSTRAINT FK_Prescriptions_CreatedBy FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT FK_Prescriptions_Branch FOREIGN KEY (BranchId) REFERENCES catalog.Branches(BranchId)
+    CONSTRAINT FK_Prescriptions_Branch FOREIGN KEY (BranchId) REFERENCES catalog.Branches(BranchId),
+    CONSTRAINT CK_Prescriptions_Status CHECK (Status IN ('DRAFT','APPROVED','DISPENSED','CANCELLED'))
 );
 END;
 GO
@@ -898,7 +902,7 @@ CREATE TABLE sales.SalesReturns (
     Status VARCHAR(20) NOT NULL CONSTRAINT DF_SalesReturns_Status DEFAULT 'APPROVED',
     CONSTRAINT FK_SalesReturns_Invoice FOREIGN KEY (InvoiceId) REFERENCES sales.Invoices(InvoiceId),
     CONSTRAINT FK_SalesReturns_User FOREIGN KEY (CreatedBy) REFERENCES auth.Users(UserId),
-    CONSTRAINT CK_SalesReturns_Status CHECK (Status IN ('DRAFT','APPROVED','REJECTED'))
+    CONSTRAINT CK_SalesReturns_Status CHECK (Status IN ('DRAFT','APPROVED','COMPLETED','CANCELLED','REJECTED'))
 );
 END;
 GO
@@ -1281,7 +1285,7 @@ IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_SalesReturns_St
 GO
 IF NOT EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = N'CK_SalesReturns_Status')
     ALTER TABLE sales.SalesReturns ADD CONSTRAINT CK_SalesReturns_Status
-        CHECK (Status IN ('DRAFT','APPROVED','CANCELLED','REJECTED'));
+        CHECK (Status IN ('DRAFT','APPROVED','COMPLETED','CANCELLED','REJECTED'));
 GO
 
 IF OBJECT_ID(N'sales.LoyaltyOutbox', N'U') IS NULL

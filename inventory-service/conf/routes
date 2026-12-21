@@ -35,7 +35,7 @@ GET     /api/inventory/lots/:medicineId     controllers.InventoryController.getS
 GET     /api/v1/inventory/branches/:branchId/stock   controllers.InventoryController.getBranchDrugStock(request: Request, branchId: Long, drugId: Long)
 
 # Đường dẫn quản lý lô thuốc (BE-29)
-GET     /api/drug-lots                      controllers.DrugLotController.getLots(request: Request, drugId: java.lang.Long ?= null, status: String ?= null, page: Int ?= 0, size: Int ?= 20, sort: String ?= null, blocked: java.lang.Boolean ?= null)
+GET     /api/drug-lots                      controllers.DrugLotController.getLots(request: Request, drugId: java.lang.Long ?= null, status: String ?= null, page: Int ?= 0, size: Int ?= 20, sort: String ?= null, keyword: String ?= null, blocked: java.lang.Boolean ?= null)
 GET     /api/drug-lots/:id                  controllers.DrugLotController.getLotDetail(request: Request, id: Long)
 PATCH   /api/drug-lots/:id/status           controllers.DrugLotController.changeLotBlockedStatus(request: Request, id: Long)
 
@@ -52,6 +52,8 @@ POST    /api/v1/inventory/internal/sales/restore/:invoiceId controllers.Internal
 POST    /api/v1/inventory/transfers          controllers.StockTransferController.createTransfer(request: Request)
 GET     /api/v1/inventory/transfers          controllers.StockTransferController.listTransfers(request: Request, targetBranchId: Integer ?= null, status: String ?= null, page: Int ?= 1, size: Int ?= 20, sort: String ?= "createdAt,desc")
 GET     /api/v1/inventory/transfers/:id      controllers.StockTransferController.getTransferById(request: Request, id: Long)
+PUT     /api/v1/inventory/transfers/:id      controllers.StockTransferController.updateTransfer(request: Request, id: Long)
+DELETE  /api/v1/inventory/transfers/:id      controllers.StockTransferController.cancelTransfer(request: Request, id: Long)
 
 # BE-69: Ghi nhận chênh lệch khi nhận hàng chuyển kho
 POST    /api/v1/inventory/transfers/:id/receive    controllers.StockTransferReceiveController.receiveTransfer(request: play.mvc.Http.Request, id: Long)
@@ -90,6 +92,9 @@ POST    /api/v1/inventory/alerts/expiry/:id/ignore              controllers.Expi
 POST    /api/v1/inventory/disposals                             controllers.DisposalController.create(request: Request)
 GET     /api/v1/inventory/disposals                             controllers.DisposalController.list(request: Request)
 GET     /api/v1/inventory/disposals/:id                         controllers.DisposalController.getById(request: Request, id: Long)
+POST    /api/v1/inventory/disposals/:id/approve                controllers.DisposalController.approve(request: Request, id: Long)
+POST    /api/v1/inventory/disposals/:id/reject                 controllers.DisposalController.reject(request: Request, id: Long)
+POST    /api/v1/inventory/disposals/:id/complete               controllers.DisposalController.markDisposed(request: Request, id: Long)
 
 # BE-70: API Yêu cầu bổ sung hàng (Stock Transfer Requests)
 POST    /api/v1/inventory/transfer-requests                controllers.StockTransferRequestController.createRequest(request: Request)

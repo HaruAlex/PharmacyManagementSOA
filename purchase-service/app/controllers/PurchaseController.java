@@ -161,6 +161,15 @@ public class PurchaseController extends Controller {
         });
     }
 
+    public Result deleteReceipt(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.deleteReceipt(id, branchId);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .put("message", "Purchase receipt deleted"));
+        });
+    }
+
     public Result getReceiptDetails(Http.Request request, long receiptId) {
         return execute(request, () -> {
             Integer branchScope = readScope(request);
@@ -254,6 +263,24 @@ public class PurchaseController extends Controller {
         });
     }
 
+    public Result markSupplierReturnShipped(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.markSupplierReturnShipped(id, branchId);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", supplierReturnJson(service.getSupplierReturn(id, branchId))));
+        });
+    }
+
+    public Result completeSupplierReturn(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.completeSupplierReturn(id, branchId);
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", supplierReturnJson(service.getSupplierReturn(id, branchId))));
+        });
+    }
+
     public Result createSupplierPayment(Http.Request request) {
         return execute(request, () -> {
             JsonNode body = request.body().asJson();
@@ -275,6 +302,33 @@ public class PurchaseController extends Controller {
     public Result getSupplierPayment(Http.Request request, long id) {
         return execute(request, () -> ok((JsonNode) Json.newObject().put("success", true)
                 .set("data", paymentJson(service.getSupplierPayment(id, readScope(request))))));
+    }
+
+    public Result approveSupplierPayment(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.transitionSupplierPayment(id, branchId, "APPROVED");
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", paymentJson(service.getSupplierPayment(id, branchId))));
+        });
+    }
+
+    public Result cancelSupplierPayment(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.transitionSupplierPayment(id, branchId, "CANCELLED");
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", paymentJson(service.getSupplierPayment(id, branchId))));
+        });
+    }
+
+    public Result markSupplierPaymentPaid(Http.Request request, long id) {
+        return execute(request, () -> {
+            int branchId = requiredWriteBranch(request);
+            service.transitionSupplierPayment(id, branchId, "PAID");
+            return ok((JsonNode) Json.newObject().put("success", true)
+                    .set("data", paymentJson(service.getSupplierPayment(id, branchId))));
+        });
     }
 
     public Result getSupplierDebt(Http.Request request, int supplierId) {
@@ -355,7 +409,8 @@ public class PurchaseController extends Controller {
         ObjectNode json = Json.newObject().put("supplierPaymentId", row.id).put("paymentCode", row.code)
                 .put("supplierId", row.supplierId).put("paidBy", row.paidBy)
                 .put("paymentDate", row.paymentDate.toInstant().toString())
-                .put("amount", row.amount).put("paymentMethod", row.paymentMethod).put("note", row.note);
+                .put("amount", row.amount).put("paymentMethod", row.paymentMethod)
+                .put("status", row.status).put("note", row.note);
         if (row.branchId != null) json.put("branchId", row.branchId);
         return json;
     }

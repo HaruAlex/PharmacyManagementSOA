@@ -64,6 +64,29 @@ class GatewayRouteConfigTest {
                 .contains(Set.of("AD", "SP"));
         assertThat(routes.findRoute("/catalog/api/v1/catalog/drugs"))
                 .hasValueSatisfying(route -> assertThat(route.getServiceName()).isEqualTo("catalog-service"));
+
+        assertThat(routes.findRoute("/api/inventory/stocktakes"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/inventory/stocktakes"));
+        assertThat(routes.findRoute("/api/inventory/adjustments"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/inventory/adjustments"));
+        assertThat(routes.findRoute("/api/inventory/alerts/low-stock"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/inventory/alerts/low-stock"));
+        assertThat(routes.findRoute("/api/inventory/sales/deduct"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/inventory/sales/deduct"));
+        assertThat(routes.findRoute("/api/inventory/sales/restore/9"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/inventory/sales/restore"));
+        assertThat(routes.allowedRoles("/api/inventory/sales/deduct", "POST"))
+                .contains(Set.of("AD", "SP"));
+        assertThat(routes.findRoute("/api/reports/print"))
+                .hasValueSatisfying(route -> assertThat(route.getUpstreamPrefix())
+                        .isEqualTo("/api/v1/reports"));
+        assertThat(routes.allowedRoles("/api/reports/print", "POST"))
+                .contains(Set.of("AD", "WH", "SP"));
     }
 
     // BE-98 va BE-105: report routes phai dinh tuyen den report-service va cho phep cac role doc.

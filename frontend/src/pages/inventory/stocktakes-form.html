@@ -143,6 +143,11 @@
                                             <button id="submitBtn" class="w-full px-4 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-semibold">
                                                 <i class="fas fa-save mr-2"></i>${this.isEdit ? 'Cập nhật' : 'Lưu kiểm kê'}
                                             </button>
+                                            ${this.isEdit ? `
+                                                <button id="completeBtn" class="w-full px-4 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 font-semibold">
+                                                    <i class="fas fa-check mr-2"></i>Hoàn tất kiểm kê
+                                                </button>
+                                            ` : ''}
                                             <button id="cancelBtn" class="w-full px-4 py-2 bg-gray-200 text-gray-700 rounded-lg hover:bg-gray-300">
                                                 Hủy
                                             </button>
@@ -175,6 +180,9 @@
 
                 document.getElementById('cancelBtn').addEventListener('click', () => {
                     window.location.href = '/src/pages/inventory/stocktakes-list.html';
+                });
+                document.getElementById('completeBtn')?.addEventListener('click', () => {
+                    this.completeStocktake();
                 });
             }
 
@@ -311,6 +319,23 @@
                 } catch (error) {
                     console.error('Error:', error);
                     showToast('Lỗi: ' + (error.message || ''), 'error');
+                }
+            }
+
+            async completeStocktake() {
+                if (!this.isEdit) return;
+                const confirmed = await showConfirm(
+                    'Hoàn tất kiểm kê và cân bằng tồn kho?',
+                    'Hoàn tất kiểm kê');
+                if (!confirmed) return;
+                try {
+                    await API.Inventory.completeStocktake(this.stocktakeId, {});
+                    showToast('Đã hoàn tất kiểm kê', 'success');
+                    setTimeout(() => {
+                        window.location.href = '/src/pages/inventory/stocktakes-list.html';
+                    }, 800);
+                } catch (error) {
+                    showToast(error.message || 'Không thể hoàn tất kiểm kê', 'error');
                 }
             }
 

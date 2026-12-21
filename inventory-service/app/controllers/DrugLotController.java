@@ -42,12 +42,25 @@ public class DrugLotController extends Controller {
 
     public Result getLots(
             Http.Request request, Long drugId, String status, int page, int size, String sort, Boolean blocked) {
+        return getLots(request, drugId, status, page, size, sort, null, blocked);
+    }
+
+    public Result getLots(
+            Http.Request request,
+            Long drugId,
+            String status,
+            int page,
+            int size,
+            String sort,
+            String keyword,
+            Boolean blocked) {
         try {
             BranchContext context = InventoryBranchSupport.context(request);
             context.requireRole("WH", "AD");
             Long branchId = InventoryBranchSupport.readScope(request);
             PagedResponse data =
-                    drugLotService.getLots(branchId, drugId, status, page, size, sort, blocked);
+                    drugLotService.getLots(
+                            branchId, drugId, status, page, size, sort, keyword, blocked);
             return InventoryBranchSupport.withRequestId(ok(Json.toJson(data)), request);
         } catch (BranchContextException ex) {
             return InventoryBranchSupport.error(request, ex);

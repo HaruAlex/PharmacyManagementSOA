@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Yêu cầu chuyển kho</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100">
+    <div id="app"></div>
+    <script type="module">
+        import MainLayout from '../../layouts/MainLayout.js';
+        import { api } from '../../services/api.js';
+        import { requireAuth, getCurrentUser } from '../../utils/auth.js';
+        import { showToast } from '../../utils/utils.js';
+
+        requireAuth();
+        const layout = new MainLayout(getCurrentUser());
+        const content = `
+            <div class="space-y-6">
+                <div class="flex justify-between">
+                    <h1 class="text-2xl font-bold">Yêu cầu chuyển kho</h1>
+                    <button id="create" class="bg-blue-600 text-white rounded px-4 py-2">Tạo yêu cầu</button>
+                </div>
+                <div id="form" class="hidden bg-white rounded-lg shadow p-5 space-y-3">
+                    <input id="sourceBranchId" type="number" placeholder="Chi nhánh nguồn" class="border rounded px-3 py-2 w-full">
+                    <textarea id="note" placeholder="Ghi chú" class="border rounded px-3 py-2 w-full"></textarea>
+                    <input id="items" placeholder='[{"drugId":1,"lotId":1,"quantity":10}]' class="border rounded px-3 py-2 w-full">
+                    <button id="submit" class="bg-green-600 text-white rounded px-4 py-2">Gửi yêu cầu</button>
+                </div>
+                <div id="rows" class="space-y-3"></div>
+            </div>`;
+        document.getElementById('app').innerHTML = layout.render(content);
+
+        async function load() {
+            try {
+                const response = await api.inventory.transferRequests.list();
+                const data = response.data?.items || response.data || [];
+                document.getElementById('rows').innerHTML = data.map(item => `
+                    <div class="bg-white rounded-lg shadow p-4 flex justify-between">
+                        <div><b>${item.requestCode || item.id}</b><div>${item.status} - ${item.note || ''}</div></div>
+                        ${item.status === 'REQUESTED' ? `
+                            <div class="flex gap-2">
+                                <button data-action="approve" data-id="${item.id}" class="bg-green-600 text-white px-3 rounded">Duyệt</button>
+                                <button data-action="reject" data-id="${item.id}" class="bg-red-600 text-white px-3 rounded">Từ chối</button>
+                            </div>` : ''}
+                    </div>`).join('');
+            } catch (error) {
+                showToast('Không thể tải yêu cầu chuyển kho', 'error');
+            }
+        }
+        document.getElementById('create').addEventListener('click', () =>
+            document.getElementById('form').classList.toggle('hidden'));
+        document.getElementById('submit').addEventListener('click', async () => {
+            try {
+                await api.inventory.transferRequests.create({
+                    sourceBranchId: Number(document.getElementById('sourceBranchId').value),
+                    note: document.getElementById('note').value,
+                    items: JSON.parse(document.getElementById('items').value)
+                });
+                showToast('Đã tạo yêu cầu', 'success');
+                load();
+            } catch (error) {
+                showToast(error.message || 'Không thể tạo yêu cầu', 'error');
+            }
+        });
+        document.getElementById('rows').addEventListener('click', async event => {
+            const button = event.target.closest('[data-action]');
+            if (!button) return;
+            try {
+                const action = button.dataset.action;
+                if (action === 'approve') {
+                    await api.inventory.transferRequests.approve(button.dataset.id, {});
+                } else {
+                    await api.inventory.transferRequests.reject(button.dataset.id, { reason: 'Từ chối từ frontend' });
+                }
+                showToast('Đã cập nhật yêu cầu', 'success');
+                load();
+            } catch (error) {
+                showToast('Không thể cập nhật yêu cầu', 'error');
+            }
+        });
+        load();
+    </script>
+</body>
+</html>

@@ -1,6 +1,9 @@
 /**
  * Authentication Helper Functions
  */
+import CONFIG from './config.js';
+import { AuthAPI } from '../services/api.js';
+
 const Auth = {
     /**
      * Check if user is logged in
@@ -128,3 +131,10 @@ const Auth = {
 if (typeof window !== 'undefined') {
     window.Auth = Auth;
 }
+
+const requireAuth = Auth.requireAuth.bind(Auth);
+const getCurrentUser = Auth.getCurrentUser.bind(Auth);
+const getCurrentBranch = Auth.getCurrentBranch.bind(Auth);
+
+export { Auth, requireAuth, getCurrentUser, getCurrentBranch };
+export default Auth;

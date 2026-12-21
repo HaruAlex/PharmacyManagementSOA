@@ -277,6 +277,117 @@ public class StockTransferRepository {
         return rs.wasNull() ? null : value;
     }
 
+    public boolean updateNote(long transferId, Integer branchScope, String note) throws SQLException {
+        String sql = "UPDATE inventory.StockTransfers SET Note=? " +
+                "WHERE TransferId=? AND Status='IN_TRANSIT'" +
+                (branchScope == null ? "" : " AND (FromBranchId=? OR ToBranchId=?)");
+        try (Connection conn = db.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, note);
+            ps.setLong(2, transferId);
+            if (branchScope != null) {
+                ps.setInt(3, branchScope);
+                ps.setInt(4, branchScope);
+            }
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    public CancellationData lockForCancellation(
+            Connection conn, long transferId, Integer branchScope) throws SQLException {
+        String sql = "SELECT TransferId, TransferCode, FromBranchId, Status " +
+                "FROM inventory.StockTransfers WITH (UPDLOCK, HOLDLOCK) " +
+                "WHERE TransferId=?" +
+                (branchScope == null ? "" : " AND (FromBranchId=? OR ToBranchId=?)");
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, transferId);
+            if (branchScope != null) {
+                ps.setInt(2, branchScope);
+                ps.setInt(3, branchScope);
+            }
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) return null;
+                if (!"IN_TRANSIT".equals(rs.getString("Status"))) {
+                    throw new IllegalStateException("Chỉ hủy được phiếu chuyển đang vận chuyển");
+                }
+                CancellationData data = new CancellationData();
+                data.transferId = rs.getLong("TransferId");
+                data.transferCode = rs.getString("TransferCode");
+                data.sourceBranchId = rs.getInt("FromBranchId");
+                data.items = findItemsForCancellation(conn, transferId);
+                return data;
+            }
+        }
+    }
+
+    public LotStockChange restoreSourceLot(
+            Connection conn, int branchId, long lotId, int quantity) throws SQLException {
+        String update = "UPDATE s SET s.QuantityBase=s.QuantityBase+?, s.UpdatedAt=SYSDATETIME() " +
+                "FROM inventory.StockByLot s WITH (UPDLOCK, ROWLOCK) " +
+                "JOIN inventory.DrugLots l ON l.LotId=s.LotId " +
+                "WHERE s.LotId=? AND l.BranchId=? AND l.IsBlocked=0";
+        try (PreparedStatement ps = conn.prepareStatement(update)) {
+            ps.setBigDecimal(1, BigDecimal.valueOf(quantity));
+            ps.setLong(2, lotId);
+            ps.setInt(3, branchId);
+            if (ps.executeUpdate() != 1) {
+                throw new IllegalStateException("Không thể hoàn tồn lô " + lotId);
+            }
+        }
+        String read = "SELECT s.QuantityBase,l.UnitCostBase,l.DrugId " +
+                "FROM inventory.StockByLot s JOIN inventory.DrugLots l ON l.LotId=s.LotId " +
+                "WHERE s.LotId=? AND l.BranchId=?";
+        try (PreparedStatement ps = conn.prepareStatement(read)) {
+            ps.setLong(1, lotId);
+            ps.setInt(2, branchId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) throw new SQLException("Không đọc lại được tồn lô");
+                return new LotStockChange(
+                        rs.getBigDecimal("QuantityBase"),
+                        rs.getBigDecimal("UnitCostBase"),
+                        rs.getInt("DrugId"));
+            }
+        }
+    }
+
+    public boolean markCancelled(Connection conn, long transferId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "UPDATE inventory.StockTransfers SET Status='CANCELLED' " +
+                        "WHERE TransferId=? AND Status='IN_TRANSIT'")) {
+            ps.setLong(1, transferId);
+            return ps.executeUpdate() == 1;
+        }
+    }
+
+    private List<StockTransferItem> findItemsForCancellation(Connection conn, long transferId)
+            throws SQLException {
+        String sql = "SELECT d.FromLotId,d.QuantitySent,l.DrugId " +
+                "FROM inventory.StockTransferDetails d " +
+                "JOIN inventory.DrugLots l ON l.LotId=d.FromLotId " +
+                "WHERE d.TransferId=?";
+        List<StockTransferItem> items = new ArrayList<>();
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setLong(1, transferId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    StockTransferItem item = new StockTransferItem();
+                    item.setLotId(rs.getInt("FromLotId"));
+                    item.setDrugId(rs.getInt("DrugId"));
+                    item.setQuantity(rs.getBigDecimal("QuantitySent").intValueExact());
+                    items.add(item);
+                }
+            }
+        }
+        return items;
+    }
+
+    public static class CancellationData {
+        public long transferId;
+        public String transferCode;
+        public int sourceBranchId;
+        public List<StockTransferItem> items = new ArrayList<>();
+    }
+
     private void setParameters(PreparedStatement ps, List<Object> params) throws SQLException {
         for (int i = 0; i < params.size(); i++) {
             Object value = params.get(i);
@@ -291,10 +402,16 @@ public class StockTransferRepository {
     public static final class LotStockChange {
         public final BigDecimal balanceAfter;
         public final BigDecimal unitCost;
+        public final Integer drugId;
 
         public LotStockChange(BigDecimal balanceAfter, BigDecimal unitCost) {
+            this(balanceAfter, unitCost, null);
+        }
+
+        public LotStockChange(BigDecimal balanceAfter, BigDecimal unitCost, Integer drugId) {
             this.balanceAfter = balanceAfter;
             this.unitCost = unitCost;
+            this.drugId = drugId;
         }
     }
 }

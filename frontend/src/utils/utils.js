@@ -412,3 +412,24 @@ const Utils = {
 if (typeof window !== 'undefined') {
     window.Utils = Utils;
 }
+
+const formatCurrency = Utils.formatCurrency.bind(Utils);
+const formatNumber = Utils.formatNumber.bind(Utils);
+const formatDate = Utils.formatDate.bind(Utils);
+const formatDateTime = (date) => Utils.formatDate(date, true);
+const showToast = Utils.showToast.bind(Utils);
+const showConfirm = Utils.confirm.bind(Utils);
+const getUrlParam = (name) => new URLSearchParams(window.location.search).get(name);
+
+export {
+    Utils,
+    formatCurrency,
+    formatNumber,
+    formatDate,
+    formatDateTime,
+    showToast,
+    showConfirm,
+    getUrlParam
+};
+
+export default Utils;

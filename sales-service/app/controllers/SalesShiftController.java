@@ -277,6 +277,7 @@ public class SalesShiftController extends Controller {
                 throw new BranchContextException(
                         Http.Status.FORBIDDEN, "USER_FORBIDDEN", "A salesperson can only view their own shifts");
             }
+
             Long branchScope = SalesBranchSupport.readScope(request);
             String pageStr = request.queryString().getOrDefault("page", new String[]{"1"})[0];
             String sizeStr = request.queryString().getOrDefault("size", new String[]{"20"})[0];
@@ -312,6 +313,16 @@ public class SalesShiftController extends Controller {
         } catch (Exception e) {
             return internalServerError(errorJson("ERROR", 
                 "Lỗi lấy lịch sử: " + e.getMessage()));
+        }
+    }
+
+    public Result getShiftHistory(Http.Request request) {
+        try {
+            BranchContext context = SalesBranchSupport.context(request);
+            context.requireRole("SP", "AD");
+            return getUserShiftHistory(request, (long) context.userId());
+        } catch (BranchContextException e) {
+            return SalesBranchSupport.error(request, e);
         }
     }
     

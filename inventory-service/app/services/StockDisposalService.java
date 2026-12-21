@@ -194,6 +194,21 @@ public class StockDisposalService {
         return disposalRepository.findById(disposalId, branchScope);
     }
 
+    public Disposal approveDisposal(Long id, Long branchScope, Long actorId) {
+        return disposalRepository.approveDisposal(id, branchScope, actorId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu hủy #" + id));
+    }
+
+    public Disposal cancelDisposal(Long id, Long branchScope, Long actorId) {
+        return disposalRepository.cancelDisposal(id, branchScope, actorId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu hủy #" + id));
+    }
+
+    public Disposal markDisposed(Long id, Long branchScope, Long actorId) {
+        return disposalRepository.markDisposed(id, branchScope, actorId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy phiếu hủy #" + id));
+    }
+
     public List<Disposal> getDisposalsByBranch(Long branchId) {
         if (branchId != null && branchId <= 0) {
             throw new IllegalArgumentException("branchId không hợp lệ");
