@@ -15,7 +15,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
-require('dotenv').config();
+require('dotenv').config({ path: path.resolve(__dirname, '..', '.env') });
 
 const app = express();
 
@@ -29,6 +29,10 @@ const DUONG_DAN_API_GATEWAY = process.env.API_GATEWAY_URL || 'http://localhost:9
 // ============================================================================
 // CÀI ĐẶT MIDDLEWARE
 // ============================================================================
+
+app.get(['/', '/index.html'], (req, res) => {
+  res.sendFile(path.join(__dirname, 'index.html'));
+});
 
 /**
  * Cấu hình CORS để cho phép frontend gọi API từ các domain khác nhau
@@ -48,7 +52,7 @@ app.use(express.urlencoded({ extended: true }));
 /**
  * Phục vụ các file tĩnh từ thư mục public
  */
-app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(path.join(__dirname, 'public'), { index: false }));
 
 /**
  * Phục vụ các file nguồn từ thư mục src

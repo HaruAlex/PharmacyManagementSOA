@@ -39,20 +39,26 @@ const Auth = {
     async login(username, password) {
         const response = await AuthAPI.login(username, password);
         
-        if (response.success && response.data) {
+        if (response.success && response.data && response.data.accessToken && response.data.user) {
             // Store token and user info
-            localStorage.setItem(CONFIG.AUTH.TOKEN_KEY, response.data.token);
-            localStorage.setItem(CONFIG.AUTH.USER_KEY, JSON.stringify(response.data.user));
+            const user = response.data.user;
+            localStorage.setItem(CONFIG.AUTH.TOKEN_KEY, response.data.accessToken);
+            localStorage.setItem(CONFIG.AUTH.USER_KEY, JSON.stringify(user));
             
-            // Store first branch as current if available
-            if (response.data.user.branches && response.data.user.branches.length > 0) {
-                localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, response.data.user.branches[0].id);
+            const branchId = user.currentBranchId || (Array.isArray(user.branchIds) ? user.branchIds[0] : null);
+            if (branchId != null) {
+                localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, branchId);
             }
             
-            return { success: true, user: response.data.user };
+            return { success: true, user };
         }
         
-        return { success: false, error: response.error || 'Đăng nhập thất bại' };
+        const error = response.error || (
+            response.success
+                ? 'Phản hồi đăng nhập từ máy chủ không hợp lệ'
+                : 'Đăng nhập thất bại'
+        );
+        return { success: false, error };
     },
 
     /**

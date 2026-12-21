@@ -49,70 +49,65 @@ class MainLayout {
                 icon: '💰',
                 items: [
                     { name: 'POS Bán hàng', url: '/src/pages/sales/pos.html', icon: '🛒' },
-                    { name: 'Hóa đơn', url: '/src/pages/sales/invoices/list.html', icon: '📄' },
-                    { name: 'Đơn thuốc', url: '/src/pages/sales/prescriptions/list.html', icon: '📋' },
-                    { name: 'Trả hàng', url: '/src/pages/sales/returns/list.html', icon: '↩️' },
-                    { name: 'Ca làm việc', url: '/src/pages/sales/shifts/history.html', icon: '⏰' }
+                    { name: 'Hóa đơn', url: '/src/pages/sales/invoices-list.html', icon: '📄' },
+                    { name: 'Đơn thuốc', url: '/src/pages/sales/prescriptions-list.html', icon: '📋' },
+                    { name: 'Trả hàng', url: '/src/pages/sales/returns-list.html', icon: '↩️' },
+                    { name: 'Ca làm việc', url: '/src/pages/sales/shifts-history.html', icon: '⏰' }
                 ]
             },
             {
                 title: 'Nhập hàng',
                 icon: '🛒',
                 items: [
-                    { name: 'Đơn đặt hàng', url: '/src/pages/purchase/orders/list.html', icon: '📝' },
-                    { name: 'Phiếu nhập', url: '/src/pages/purchase/receipts/list.html', icon: '📥' },
-                    { name: 'Trả hàng NCC', url: '/src/pages/purchase/supplier-returns/list.html', icon: '↩️' },
-                    { name: 'Thanh toán NCC', url: '/src/pages/purchase/supplier-payments/list.html', icon: '💵' }
+                    { name: 'Đơn đặt hàng', url: '/src/pages/purchase/orders-list.html', icon: '📝' },
+                    { name: 'Phiếu nhập', url: '/src/pages/purchase/receipts-list.html', icon: '📥' },
+                    { name: 'Trả hàng NCC', url: '/src/pages/purchase/supplier-returns-list.html', icon: '↩️' },
+                    { name: 'Thanh toán NCC', url: '/src/pages/purchase/supplier-payments-list.html', icon: '💵' }
                 ]
             },
             {
                 title: 'Tồn kho',
                 icon: '📦',
                 items: [
-                    { name: 'Tồn kho', url: '/src/pages/inventory/stock/list.html', icon: '📊' },
-                    { name: 'Lô thuốc', url: '/src/pages/inventory/lots/list.html', icon: '🏷️' },
-                    { name: 'Chuyển kho', url: '/src/pages/inventory/transfers/list.html', icon: '🚚' },
-                    { name: 'Kiểm kê', url: '/src/pages/inventory/stocktakes/list.html', icon: '📝' },
-                    { name: 'Điều chỉnh', url: '/src/pages/inventory/adjustments/list.html', icon: '⚙️' },
-                    { name: 'Cảnh báo tồn thấp', url: '/src/pages/inventory/alerts/low-stock.html', icon: '⚠️' },
-                    { name: 'Cảnh báo hết hạn', url: '/src/pages/inventory/alerts/expiry.html', icon: '📅' },
-                    { name: 'Hủy hàng', url: '/src/pages/inventory/disposals/list.html', icon: '🗑️' }
+                    { name: 'Tồn kho', url: '/src/pages/inventory/stock-list.html', icon: '📊' },
+                    { name: 'Lô thuốc', url: '/src/pages/inventory/lots-list.html', icon: '🏷️' },
+                    { name: 'Chuyển kho', url: '/src/pages/inventory/transfers-list.html', icon: '🚚' },
+                    { name: 'Kiểm kê', url: '/src/pages/inventory/stocktakes-list.html', icon: '📝' },
+                    { name: 'Điều chỉnh', url: '/src/pages/inventory/adjustments-list.html', icon: '⚙️' },
+                    { name: 'Cảnh báo tồn thấp', url: '/src/pages/inventory/alerts-low-stock.html', icon: '⚠️' },
+                    { name: 'Cảnh báo hết hạn', url: '/src/pages/inventory/alerts-expiry.html', icon: '📅' },
+                    { name: 'Hủy hàng', url: '/src/pages/inventory/disposals-list.html', icon: '🗑️' }
                 ]
             },
             {
                 title: 'Danh mục',
                 icon: '📚',
                 items: [
-                    { name: 'Thuốc', url: '/src/pages/catalog/drugs/list.html', icon: '💊' },
-                    { name: 'Nhà cung cấp', url: '/src/pages/catalog/suppliers/list.html', icon: '🏢' },
-                    { name: 'Khách hàng', url: '/src/pages/catalog/customers/list.html', icon: '👥' },
-                    { name: 'Chi nhánh', url: '/src/pages/catalog/branches/list.html', icon: '🏪' },
-                    { name: 'Nhóm thuốc', url: '/src/pages/catalog/drug-groups.html', icon: '📂' },
-                    { name: 'Nhà sản xuất', url: '/src/pages/catalog/manufacturers.html', icon: '🏭' }
+                    { name: 'Thuốc', url: '/src/pages/catalog/drugs-list.html', icon: '💊' },
+                    { name: 'Nhà cung cấp', url: '/src/pages/catalog/suppliers-list.html', icon: '🏢' },
+                    { name: 'Khách hàng', url: '/src/pages/catalog/customers-list.html', icon: '👥' },
+                    { name: 'Chi nhánh', url: '/src/pages/catalog/branches-list.html', icon: '🏪' }
                 ]
             },
             {
                 title: 'Báo cáo',
                 icon: '📈',
                 items: [
-                    { name: 'Dashboard', url: '/src/pages/reports/dashboard.html', icon: '📊' },
                     { name: 'Doanh thu', url: '/src/pages/reports/revenue.html', icon: '💰' },
                     { name: 'Lợi nhuận', url: '/src/pages/reports/profit.html', icon: '📈' },
                     { name: 'Thuốc bán chạy', url: '/src/pages/reports/drug-sales.html', icon: '🔥' },
-                    { name: 'Báo cáo nhập hàng', url: '/src/pages/reports/purchase.html', icon: '📥' },
+                    { name: 'Báo cáo nhập hàng', url: '/src/pages/reports/purchase-report.html', icon: '📥' },
                     { name: 'Công nợ NCC', url: '/src/pages/reports/supplier-debt.html', icon: '💳' },
-                    { name: 'Báo cáo tồn kho', url: '/src/pages/reports/inventory.html', icon: '📦' },
-                    { name: 'Báo cáo hết hạn', url: '/src/pages/reports/expiry.html', icon: '📅' },
-                    { name: 'So sánh chi nhánh', url: '/src/pages/reports/branch-comparison.html', icon: '🏪' }
+                    { name: 'Báo cáo tồn kho', url: '/src/pages/reports/inventory-report.html', icon: '📦' }
                 ]
             },
             {
                 title: 'Quản trị',
                 icon: '⚙️',
                 items: [
-                    { name: 'Người dùng', url: '/src/pages/admin/users/list.html', icon: '👤' },
-                    { name: 'Vai trò & Quyền', url: '/src/pages/admin/roles/list.html', icon: '🔐' },
-                    { name: 'Nhật ký hệ thống', url: '/src/pages/admin/audit-logs.html', icon: '📋' }
+                    { name: 'Người dùng', url: '/src/pages/admin/users-list.html', icon: '👤' },
+                    { name: 'Vai trò & Quyền', url: '/src/pages/admin/roles-list.html', icon: '🔐' },
+                    { name: 'Nhật ký hệ thống', url: '/src/pages/admin/audit-logs-list.html', icon: '📋' }
                 ]
             }
         ];

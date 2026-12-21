@@ -29,29 +29,25 @@
 
 ## 🚀 Quick Start
 
-### Bắt Đầu Nhanh (5 phút)
+### Khởi động nhanh trên Windows
 
-```bash
-# 1. Clone repository
-git clone <repository-url>
-cd PharmacyManagementSOA
+Đảm bảo SQL Server và các dependency frontend đã sẵn sàng; file `.env` cần có cấu hình database và secret. Mở PowerShell tại thư mục dự án, chạy:
 
-# 2. Start Consul (Terminal 1)
-consul agent -dev
-
-# 3. Start API Gateway (Terminal 2)
-cd api-gateway
-sbt run
-
-# 4. Start Report Service (Terminal 3) - NEW
-cd report-service
-sbt run
-
-# 5. Test Report API
-curl http://localhost:9000/api/v1/reports/purchase?startDate=2026-01-01&endDate=2026-12-31
+```powershell
+.\scripts\start-all.ps1
 ```
 
-**Chi tiết đầy đủ**: Xem [DEPLOYMENT-CHECKLIST.md](./DEPLOYMENT-CHECKLIST.md)
+Script tự nạp `.env`, khởi động Consul nếu chưa chạy, rồi mở mỗi service một instance, API Gateway và frontend trong các cửa sổ PowerShell riêng. Các service được khởi động tuần tự sau khi cổng của service trước đã lắng nghe, tránh dồn tải biên dịch JVM cùng lúc. Danh sách service và cổng lấy từ [scripts/services.conf](./scripts/services.conf). Có thể yêu cầu chạy thêm instance thứ hai khi máy có đủ RAM bằng `.\scripts\start-all.ps1 -IncludeSecondInstances`. Có thể xem trước các lệnh mà không khởi động tiến trình bằng:
+
+```powershell
+.\scripts\start-all.ps1 -WhatIf
+```
+
+Giao diện đăng nhập ở `http://localhost:8080/`; sau khi đăng nhập thành công, dashboard và các trang bán hàng, nhập hàng, kho, danh mục, báo cáo, quản trị được phục vụ từ `frontend/src/pages/`. Frontend dùng `server.js` để phục vụ các trang này; menu và thao tác nhanh trỏ tới các tệp HTML hiện có. Đăng nhập và dữ liệu cần các backend, SQL Server và tài khoản hợp lệ.
+
+Các thay đổi frontend gồm entrypoint trong `frontend/package.json`, route trang đăng nhập trong `frontend/server.js`, đường dẫn trang ở `frontend/src/layouts/MainLayout.js` và `frontend/src/pages/dashboard/index.html`, cùng hợp đồng đăng nhập/lưu token ở `frontend/src/services/api.js` và `frontend/src/utils/auth.js`. Frontend gửi `usernameOrEmail` theo API Auth và lưu `accessToken`, `branchIds` theo response backend. Không đổi API backend, cấu hình cơ sở dữ liệu hay schema. Kiểm thử bằng cách chạy script, mở `/`, đăng nhập, rồi chọn trang từ menu; kiểm tra `/health` nếu cần xác nhận frontend hoạt động. Chất lượng hoàn thiện của từng luồng nghiệp vụ vẫn phụ thuộc API/backend và quyền tài khoản. SQL Server không được script tự khởi động; nếu service lỗi, xem log trong cửa sổ tương ứng. Để dừng, nhấn `Ctrl+C` trong từng cửa sổ service.
+
+**Chi tiết triển khai**: Xem [DEPLOYMENT-CHECKLIST.md](./DEPLOYMENT-CHECKLIST.md)
 
 ---
 

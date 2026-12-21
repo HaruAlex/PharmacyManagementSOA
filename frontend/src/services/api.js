@@ -181,7 +181,7 @@ const api = new APIClient();
  */
 const AuthAPI = {
     login: (username, password) => 
-        api.post('/api/auth/login', { username, password }),
+        api.post('/api/auth/login', { usernameOrEmail: username, password }),
     
     logout: () => 
         api.post('/api/auth/logout'),

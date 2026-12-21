@@ -85,7 +85,7 @@
                         <div class="bg-white rounded-lg shadow-sm p-6">
                             <div class="flex justify-between items-center mb-4">
                                 <h2 class="text-lg font-semibold">Hóa đơn gần đây</h2>
-                                <a href="/src/pages/sales/invoices/list.html" class="text-sm text-purple-600 hover:text-purple-700">
+                                <a href="/src/pages/sales/invoices-list.html" class="text-sm text-purple-600 hover:text-purple-700">
                                     Xem tất cả →
                                 </a>
                             </div>
@@ -101,7 +101,7 @@
                         <div class="bg-white rounded-lg shadow-sm p-6">
                             <div class="flex justify-between items-center mb-4">
                                 <h2 class="text-lg font-semibold">Cảnh báo tồn thấp</h2>
-                                <a href="/src/pages/inventory/alerts/low-stock.html" class="text-sm text-purple-600 hover:text-purple-700">
+                                <a href="/src/pages/inventory/alerts-low-stock.html" class="text-sm text-purple-600 hover:text-purple-700">
                                     Xem tất cả →
                                 </a>
                             </div>
@@ -119,11 +119,11 @@
                         <h2 class="text-lg font-semibold mb-4">Thao tác nhanh</h2>
                         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
                             ${this.renderQuickAction('🛒', 'Bán hàng', '/src/pages/sales/pos.html')}
-                            ${this.renderQuickAction('📥', 'Nhập hàng', '/src/pages/purchase/receipts/form.html')}
-                            ${this.renderQuickAction('🚚', 'Chuyển kho', '/src/pages/inventory/transfers/form.html')}
-                            ${this.renderQuickAction('📝', 'Kiểm kê', '/src/pages/inventory/stocktakes/form.html')}
-                            ${this.renderQuickAction('📊', 'Báo cáo', '/src/pages/reports/dashboard.html')}
-                            ${this.renderQuickAction('💊', 'Thuốc', '/src/pages/catalog/drugs/list.html')}
+                            ${this.renderQuickAction('📥', 'Nhập hàng', '/src/pages/purchase/receipts-form.html')}
+                            ${this.renderQuickAction('🚚', 'Chuyển kho', '/src/pages/inventory/transfers-form.html')}
+                            ${this.renderQuickAction('📝', 'Kiểm kê', '/src/pages/inventory/stocktakes-form.html')}
+                            ${this.renderQuickAction('📊', 'Báo cáo', '/src/pages/reports/revenue.html')}
+                            ${this.renderQuickAction('💊', 'Thuốc', '/src/pages/catalog/drugs-list.html')}
                         </div>
                     </div>
                 `;
