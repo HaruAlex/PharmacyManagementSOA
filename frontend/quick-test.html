@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Quick API Test</title>
+    <style>
+        body { font-family: monospace; padding: 20px; background: #1e1e1e; color: #d4d4d4; }
+        .log { margin: 5px 0; padding: 5px; }
+        .success { color: #4ec9b0; }
+        .error { color: #f48771; }
+        .info { color: #dcdcaa; }
+        button { margin: 5px; padding: 10px; cursor: pointer; }
+    </style>
+</head>
+<body>
+    <h1>Quick API Test</h1>
+    <div>
+        <button onclick="testLogin()">1. Test Login</button>
+        <button onclick="testDrugs()">2. Test GET /api/catalog/drugs</button>
+        <button onclick="testSuppliers()">3. Test GET /api/catalog/suppliers</button>
+        <button onclick="clearLogs()">Clear Logs</button>
+    </div>
+    <div id="logs"></div>
+
+    <script type="module">
+        import { API } from './src/services/api.js';
+        
+        window.API = API;
+        
+        window.log = function(message, type = 'info') {
+            const logs = document.getElementById('logs');
+            const div = document.createElement('div');
+            div.className = `log ${type}`;
+            div.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logs.insertBefore(div, logs.firstChild);
+        };
+        
+        window.clearLogs = function() {
+            document.getElementById('logs').innerHTML = '';
+        };
+        
+        window.testLogin = async function() {
+            log('Testing login...', 'info');
+            try {
+                const response = await API.Auth.login('admin', 'admin123');
+                console.log('Login response:', response);
+                
+                if (response.success) {
+                    log('✓ Login successful!', 'success');
+                    log(JSON.stringify(response.data, null, 2), 'info');
+                    
+                    if (response.data?.accessToken) {
+                        localStorage.setItem('pharmacy_token', response.data.accessToken);
+                        if (response.data.user) {
+                            localStorage.setItem('pharmacy_user', JSON.stringify(response.data.user));
+                        }
+                        log('✓ Token saved to localStorage', 'success');
+                    }
+                } else {
+                    log('✗ Login failed: ' + response.error, 'error');
+                }
+            } catch (error) {
+                log('✗ Login error: ' + error.message, 'error');
+                console.error(error);
+            }
+        };
+        
+        window.testDrugs = async function() {
+            log('Testing GET /api/catalog/drugs...', 'info');
+            try {
+                const response = await API.Catalog.getDrugs({ page: 1, pageSize: 5 });
+                console.log('Drugs response:', response);
+                
+                if (response.success) {
+                    log('✓ GET /api/catalog/drugs successful!', 'success');
+                    log(`  Items: ${response.data?.items?.length || 0}`, 'info');
+                    log(`  Total: ${response.data?.total || 0}`, 'info');
+                    log(JSON.stringify(response.data?.items?.[0] || {}, null, 2), 'info');
+                } else {
+                    log('✗ GET /api/catalog/drugs failed: ' + response.error, 'error');
+                }
+            } catch (error) {
+                log('✗ Error: ' + error.message, 'error');
+                console.error(error);
+            }
+        };
+        
+        window.testSuppliers = async function() {
+            log('Testing GET /api/catalog/suppliers...', 'info');
+            try {
+                const response = await API.Catalog.getSuppliers({ page: 1, pageSize: 5 });
+                console.log('Suppliers response:', response);
+                
+                if (response.success) {
+                    log('✓ GET /api/catalog/suppliers successful!', 'success');
+                    log(`  Items: ${response.data?.items?.length || 0}`, 'info');
+                    log(`  Total: ${response.data?.total || 0}`, 'info');
+                } else {
+                    log('✗ GET /api/catalog/suppliers failed: ' + response.error, 'error');
+                }
+            } catch (error) {
+                log('✗ Error: ' + error.message, 'error');
+                console.error(error);
+            }
+        };
+        
+        // Check if already logged in
+        const token = localStorage.getItem('pharmacy_token');
+        if (token) {
+            log('✓ Token found in localStorage', 'success');
+        } else {
+            log('⚠ No token found. Please login first.', 'info');
+        }
+    </script>
+</body>
+</html>

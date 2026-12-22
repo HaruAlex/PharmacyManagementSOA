@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Auto Test</title>
+    <style>
+        body {
+            font-family: 'Courier New', monospace;
+            padding: 20px;
+            background: #0d1117;
+            color: #c9d1d9;
+            line-height: 1.6;
+        }
+        h1 {
+            color: #58a6ff;
+            border-bottom: 2px solid #21262d;
+            padding-bottom: 10px;
+        }
+        .log {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 16px;
+            margin: 10px 0;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .success { color: #3fb950; }
+        .error { color: #f85149; }
+        .warning { color: #d29922; }
+        .info { color: #58a6ff; }
+        .step {
+            font-size: 18px;
+            font-weight: bold;
+            margin-top: 20px;
+            color: #58a6ff;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Auto API Test - Running...</h1>
+    <div id="output"></div>
+
+    <script type="module">
+        import { API } from './src/services/api.js';
+        
+        const output = document.getElementById('output');
+        
+        function log(msg, type = 'info') {
+            const div = document.createElement('div');
+            div.className = 'log ' + type;
+            div.textContent = msg;
+            output.appendChild(div);
+            console.log(msg);
+        }
+        
+        function logStep(msg) {
+            const div = document.createElement('div');
+            div.className = 'step';
+            div.textContent = msg;
+            output.appendChild(div);
+        }
+        
+        async function runTests() {
+            try {
+                // Step 1: Check localStorage
+                logStep('📦 STEP 1: Kiểm tra localStorage');
+                const token = localStorage.getItem('pharmacy_token');
+                const user = localStorage.getItem('pharmacy_user');
+                
+                if (token) {
+                    log('✓ Token found: ' + token.substring(0, 60) + '...', 'success');
+                } else {
+                    log('✗ No token - Chưa login!', 'error');
+                }
+                
+                if (user) {
+                    const userObj = JSON.parse(user);
+                    log('✓ User found: ' + userObj.username + ' (' + userObj.roleCode + ')', 'success');
+                } else {
+                    log('✗ No user data', 'error');
+                }
+                
+                // Step 2: Test Login (nếu chưa có token)
+                if (!token) {
+                    logStep('🔐 STEP 2: Test Login');
+                    log('Attempting login with admin/admin123...');
+                    
+                    const loginResponse = await API.Auth.login('admin', 'admin123');
+                    
+                    log('Login Response:');
+                    log(JSON.stringify(loginResponse, null, 2), 'info');
+                    
+                    if (loginResponse.success) {
+                        log('✓ Login SUCCESS!', 'success');
+                    } else {
+                        log('✗ Login FAILED: ' + loginResponse.error, 'error');
+                        return;
+                    }
+                }
+                
+                // Step 3: Test Get Drugs
+                logStep('📋 STEP 3: Test GET /api/catalog/drugs');
+                log('Calling API.Catalog.getDrugs({ page: 1, pageSize: 5 })...');
+                
+                const drugsResponse = await API.Catalog.getDrugs({ page: 1, pageSize: 5 });
+                
+                log('\n=== DRUGS API RESPONSE ===', 'info');
+                log('Success: ' + drugsResponse.success);
+                log('Status: ' + drugsResponse.status);
+                
+                if (drugsResponse.success) {
+                    log('✓ API call succeeded!', 'success');
+                    
+                    const data = drugsResponse.data;
+                    log('\n=== DATA STRUCTURE ===', 'info');
+                    log('Items array: ' + (Array.isArray(data?.items) ? 'YES' : 'NO'));
+                    log('Items count: ' + (data?.items?.length || 0));
+                    log('Total: ' + (data?.total || 0));
+                    log('Page: ' + (data?.page || 'N/A'));
+                    log('PageSize: ' + (data?.pageSize || 'N/A'));
+                    
+                    if (data?.items?.length > 0) {
+                        log('\n✓✓✓ DATABASE CÓ DỮ LIỆU! ✓✓✓', 'success');
+                        log('\n=== FIRST DRUG ===', 'info');
+                        log(JSON.stringify(data.items[0], null, 2));
+                        
+                        log('\n=== ALL DRUGS ===', 'info');
+                        data.items.forEach((drug, index) => {
+                            log(`[${index + 1}] ${drug.drugCode} - ${drug.drugName} - ${drug.sellingPrice} VND`);
+                        });
+                    } else {
+                        log('\n⚠️⚠️⚠️ DATABASE TRỐNG ⚠️⚠️⚠️', 'warning');
+                        log('Không có dữ liệu thuốc trong database!', 'warning');
+                        log('\nGiải pháp:', 'info');
+                        log('1. Chạy seed data: docs/database/02_seed_data.sql');
+                        log('2. Hoặc thêm thuốc thủ công qua trang "Thêm thuốc"');
+                        log('3. Hoặc import Excel file');
+                    }
+                    
+                    log('\n=== FULL RESPONSE ===', 'info');
+                    log(JSON.stringify(drugsResponse, null, 2));
+                    
+                } else {
+                    log('✗ API call failed!', 'error');
+                    log('Error: ' + drugsResponse.error, 'error');
+                    log('Status: ' + drugsResponse.status, 'error');
+                    
+                    log('\nFull error response:');
+                    log(JSON.stringify(drugsResponse, null, 2), 'error');
+                }
+                
+                // Step 4: Test other endpoints
+                logStep('🔍 STEP 4: Test other endpoints');
+                
+                try {
+                    log('Testing GET /api/catalog/branches...');
+                    const branchesResponse = await API.Catalog.getBranches({ page: 1, pageSize: 5 });
+                    log('✓ Branches: ' + (branchesResponse.success ? branchesResponse.data?.items?.length + ' items' : 'FAILED'), 
+                        branchesResponse.success ? 'success' : 'error');
+                } catch (err) {
+                    log('✗ Branches error: ' + err.message, 'error');
+                }
+                
+                try {
+                    log('Testing GET /api/catalog/suppliers...');
+                    const suppliersResponse = await API.Catalog.getSuppliers({ page: 1, pageSize: 5 });
+                    log('✓ Suppliers: ' + (suppliersResponse.success ? suppliersResponse.data?.items?.length + ' items' : 'FAILED'),
+                        suppliersResponse.success ? 'success' : 'error');
+                } catch (err) {
+                    log('✗ Suppliers error: ' + err.message, 'error');
+                }
+                
+                logStep('✅ TEST COMPLETED');
+                
+            } catch (error) {
+                log('\n❌ EXCEPTION OCCURRED ❌', 'error');
+                log('Error: ' + error.message, 'error');
+                log('Stack: ' + error.stack, 'error');
+            }
+        }
+        
+        // Run tests automatically
+        runTests();
+    </script>
+</body>
+</html>

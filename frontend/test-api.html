@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Test API</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-8">
+    <div class="max-w-4xl mx-auto bg-white rounded-lg shadow p-6">
+        <h1 class="text-2xl font-bold mb-6">API Testing Tool</h1>
+        
+        <!-- Login Section -->
+        <div class="mb-6 p-4 bg-blue-50 border border-blue-200 rounded">
+            <h2 class="text-lg font-semibold mb-3">1. Login First</h2>
+            <div class="flex gap-2">
+                <input type="text" id="username" value="admin" placeholder="Username" 
+                    class="px-3 py-2 border rounded flex-1">
+                <input type="password" id="password" value="admin123" placeholder="Password" 
+                    class="px-3 py-2 border rounded flex-1">
+                <button onclick="testLogin()" class="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700">
+                    Login
+                </button>
+            </div>
+            <div id="loginResult" class="mt-2 text-sm"></div>
+        </div>
+
+        <!-- Test API Section -->
+        <div class="mb-6 p-4 bg-green-50 border border-green-200 rounded">
+            <h2 class="text-lg font-semibold mb-3">2. Test API Endpoints</h2>
+            <div class="space-y-2">
+                <button onclick="testGetDrugs()" class="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 text-left">
+                    GET /api/catalog/drugs
+                </button>
+                <button onclick="testGetSuppliers()" class="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 text-left">
+                    GET /api/catalog/suppliers
+                </button>
+                <button onclick="testGetCustomers()" class="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 text-left">
+                    GET /api/catalog/customers
+                </button>
+                <button onclick="testGetBranches()" class="w-full px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 text-left">
+                    GET /api/catalog/branches
+                </button>
+                <button onclick="testGetPurchaseOrders()" class="w-full px-4 py-2 bg-purple-600 text-white rounded hover:bg-purple-700 text-left">
+                    GET /api/purchase/purchase-orders
+                </button>
+                <button onclick="testGetShifts()" class="w-full px-4 py-2 bg-orange-600 text-white rounded hover:bg-orange-700 text-left">
+                    GET /api/sales/shifts/current
+                </button>
+            </div>
+        </div>
+
+        <!-- Results -->
+        <div class="p-4 bg-gray-50 border border-gray-200 rounded">
+            <h2 class="text-lg font-semibold mb-3">Results</h2>
+            <div id="results" class="space-y-2 text-sm font-mono"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { API } from './src/services/api.js';
+        
+        window.API = API;
+
+        window.testLogin = async function() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const resultDiv = document.getElementById('loginResult');
+            
+            try {
+                resultDiv.innerHTML = '<span class="text-yellow-600">⏳ Logging in...</span>';
+                
+                const response = await API.Auth.login(username, password);
+                console.log('Login response:', response);
+                
+                if (response.success) {
+                    // Store token
+                    if (response.data?.accessToken || response.data?.token) {
+                        const token = response.data.accessToken || response.data.token;
+                        localStorage.setItem('pharmacy_token', token);
+                        
+                        if (response.data.user) {
+                            localStorage.setItem('pharmacy_user', JSON.stringify(response.data.user));
+                        }
+                        
+                        resultDiv.innerHTML = '<span class="text-green-600">✓ Login successful! Token saved.</span>';
+                        addResult('✓ LOGIN SUCCESS', response);
+                    } else {
+                        resultDiv.innerHTML = '<span class="text-red-600">✗ No token in response</span>';
+                        addResult('✗ LOGIN - NO TOKEN', response);
+                    }
+                } else {
+                    resultDiv.innerHTML = '<span class="text-red-600">✗ ' + (response.error || 'Login failed') + '</span>';
+                    addResult('✗ LOGIN FAILED', response);
+                }
+            } catch (error) {
+                resultDiv.innerHTML = '<span class="text-red-600">✗ Error: ' + error.message + '</span>';
+                addResult('✗ LOGIN ERROR', { error: error.message });
+            }
+        };
+
+        window.testGetDrugs = async function() {
+            await testAPI('GET /api/catalog/drugs', () => API.Catalog.getDrugs({ page: 1, pageSize: 5 }));
+        };
+
+        window.testGetSuppliers = async function() {
+            await testAPI('GET /api/catalog/suppliers', () => API.Catalog.getSuppliers({ page: 1, pageSize: 5 }));
+        };
+
+        window.testGetCustomers = async function() {
+            await testAPI('GET /api/catalog/customers', () => API.Catalog.getCustomers({ page: 1, pageSize: 5 }));
+        };
+
+        window.testGetBranches = async function() {
+            await testAPI('GET /api/catalog/branches', () => API.Catalog.getBranches({ page: 1, pageSize: 5 }));
+        };
+
+        window.testGetPurchaseOrders = async function() {
+            await testAPI('GET /api/purchase/purchase-orders', () => API.Purchase.getOrders({ page: 1, pageSize: 5 }));
+        };
+
+        window.testGetShifts = async function() {
+            await testAPI('GET /api/sales/shifts/current', () => API.Sales.getCurrentShift());
+        };
+
+        async function testAPI(name, apiCall) {
+            try {
+                addResult(`⏳ Testing: ${name}`, null);
+                const response = await apiCall();
+                console.log(`${name} response:`, response);
+                
+                if (response.success) {
+                    addResult(`✓ ${name}`, response.data);
+                } else {
+                    addResult(`✗ ${name} - ${response.error}`, response);
+                }
+            } catch (error) {
+                addResult(`✗ ${name} - ERROR: ${error.message}`, { error: error.message });
+            }
+        }
+
+        function addResult(title, data) {
+            const resultsDiv = document.getElementById('results');
+            const resultItem = document.createElement('div');
+            resultItem.className = 'p-3 bg-white border rounded';
+            
+            let statusColor = 'text-gray-600';
+            if (title.includes('✓')) statusColor = 'text-green-600';
+            if (title.includes('✗')) statusColor = 'text-red-600';
+            if (title.includes('⏳')) statusColor = 'text-yellow-600';
+            
+            resultItem.innerHTML = `
+                <div class="font-bold ${statusColor} mb-2">${title}</div>
+                ${data ? `<pre class="text-xs overflow-auto max-h-40 bg-gray-50 p-2 rounded">${JSON.stringify(data, null, 2)}</pre>` : ''}
+            `;
+            
+            resultsDiv.insertBefore(resultItem, resultsDiv.firstChild);
+            
+            // Keep only last 10 results
+            while (resultsDiv.children.length > 10) {
+                resultsDiv.removeChild(resultsDiv.lastChild);
+            }
+        }
+
+        // Check if already logged in
+        const token = localStorage.getItem('pharmacy_token');
+        if (token) {
+            document.getElementById('loginResult').innerHTML = '<span class="text-green-600">✓ Already logged in (token found)</span>';
+        }
+    </script>
+</body>
+</html>

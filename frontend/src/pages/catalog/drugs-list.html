@@ -108,6 +108,17 @@
                     const params = { page, pageSize, ...this.filters };
                     const response = await API.Catalog.getDrugs(params);
                     
+                    // Kiểm tra response có thành công không
+                    if (!response.success) {
+                        throw new Error(response.error || 'Không thể tải dữ liệu');
+                    }
+                    
+                    // Kiểm tra có data và items không
+                    if (!response.data || !Array.isArray(response.data.items)) {
+                        console.error('Invalid response structure:', response);
+                        throw new Error('Dữ liệu trả về không đúng định dạng');
+                    }
+                    
                     const columns = [
                         { key: 'drugCode', label: 'Mã thuốc' },
                         { key: 'drugName', label: 'Tên thuốc' },
@@ -158,9 +169,9 @@
                     this.table = new DataTable({
                         columns,
                         data: response.data.items,
-                        total: response.data.total,
-                        page: response.data.page,
-                        pageSize: response.data.pageSize,
+                        total: response.data.total || 0,
+                        page: response.data.page || page,
+                        pageSize: response.data.pageSize || pageSize,
                         actions,
                         onPageChange: (newPage) => this.loadData(newPage, pageSize),
                         onPageSizeChange: (newPageSize) => this.loadData(1, newPageSize)
@@ -170,7 +181,7 @@
 
                 } catch (error) {
                     console.error('Error loading data:', error);
-                    showToast('Lỗi khi tải dữ liệu', 'error');
+                    showToast('Lỗi khi tải dữ liệu: ' + (error.message || 'Unknown error'), 'error');
                 }
             }
 

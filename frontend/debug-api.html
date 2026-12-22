@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Debug API</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .section {
+            margin-bottom: 30px;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .section h3 {
+            margin-top: 0;
+            color: #333;
+        }
+        button {
+            padding: 10px 20px;
+            margin: 5px;
+            cursor: pointer;
+            border: none;
+            border-radius: 4px;
+            background: #007bff;
+            color: white;
+            font-size: 14px;
+        }
+        button:hover {
+            background: #0056b3;
+        }
+        .log {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f8f9fa;
+            border-left: 4px solid #007bff;
+            font-family: monospace;
+            font-size: 12px;
+            white-space: pre-wrap;
+            word-break: break-all;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { border-left-color: #28a745; }
+        .error { border-left-color: #dc3545; }
+        .info { border-left-color: #17a2b8; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔍 API Debugger</h1>
+        
+        <!-- Section 1: Check Storage -->
+        <div class="section">
+            <h3>1️⃣ Kiểm tra localStorage</h3>
+            <button onclick="checkStorage()">Check Storage</button>
+            <button onclick="clearStorage()">Clear Storage</button>
+            <div id="storageLog" class="log info"></div>
+        </div>
+
+        <!-- Section 2: Login -->
+        <div class="section">
+            <h3>2️⃣ Login</h3>
+            <input type="text" id="username" value="admin" placeholder="Username" style="padding: 8px; margin-right: 5px;">
+            <input type="password" id="password" value="admin123" placeholder="Password" style="padding: 8px; margin-right: 5px;">
+            <button onclick="testLogin()">Login</button>
+            <div id="loginLog" class="log"></div>
+        </div>
+
+        <!-- Section 3: Test API -->
+        <div class="section">
+            <h3>3️⃣ Test API Calls</h3>
+            <button onclick="testDrugs()">Get Drugs</button>
+            <button onclick="testSuppliers()">Get Suppliers</button>
+            <button onclick="testBranches()">Get Branches</button>
+            <button onclick="testCustomers()">Get Customers</button>
+            <div id="apiLog" class="log"></div>
+        </div>
+
+        <!-- Section 4: Raw Request -->
+        <div class="section">
+            <h3>4️⃣ Raw Request Test</h3>
+            <input type="text" id="rawUrl" value="/api/catalog/drugs?page=1&pageSize=5" style="width: 400px; padding: 8px; margin-right: 5px;">
+            <button onclick="testRawRequest()">Send Request</button>
+            <div id="rawLog" class="log"></div>
+        </div>
+    </div>
+
+    <script type="module">
+        import { API } from './src/services/api.js';
+        
+        window.API = API;
+
+        window.checkStorage = function() {
+            const token = localStorage.getItem('pharmacy_token');
+            const user = localStorage.getItem('pharmacy_user');
+            const branch = localStorage.getItem('pharmacy_branch');
+            
+            const log = document.getElementById('storageLog');
+            log.className = 'log ' + (token ? 'success' : 'error');
+            log.textContent = `Token: ${token ? '✓ ' + token.substring(0, 50) + '...' : '✗ Not found'}
+User: ${user ? '✓ ' + user : '✗ Not found'}
+Branch: ${branch ? '✓ ' + branch : '✗ Not found'}`;
+        };
+
+        window.clearStorage = function() {
+            localStorage.clear();
+            const log = document.getElementById('storageLog');
+            log.className = 'log info';
+            log.textContent = 'Storage cleared!';
+        };
+
+        window.testLogin = async function() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const log = document.getElementById('loginLog');
+            
+            log.className = 'log info';
+            log.textContent = 'Logging in...';
+            
+            try {
+                const response = await API.Auth.login(username, password);
+                
+                log.className = 'log ' + (response.success ? 'success' : 'error');
+                log.textContent = JSON.stringify(response, null, 2);
+                
+                if (response.success) {
+                    setTimeout(checkStorage, 100);
+                }
+            } catch (error) {
+                log.className = 'log error';
+                log.textContent = 'ERROR: ' + error.message + '\n\n' + error.stack;
+            }
+        };
+
+        window.testDrugs = async function() {
+            await testAPI('Drugs', () => API.Catalog.getDrugs({ page: 1, pageSize: 5 }));
+        };
+
+        window.testSuppliers = async function() {
+            await testAPI('Suppliers', () => API.Catalog.getSuppliers({ page: 1, pageSize: 5 }));
+        };
+
+        window.testBranches = async function() {
+            await testAPI('Branches', () => API.Catalog.getBranches({ page: 1, pageSize: 5 }));
+        };
+
+        window.testCustomers = async function() {
+            await testAPI('Customers', () => API.Catalog.getCustomers({ page: 1, pageSize: 5 }));
+        };
+
+        async function testAPI(name, apiCall) {
+            const log = document.getElementById('apiLog');
+            log.className = 'log info';
+            log.textContent = `Testing ${name}...`;
+            
+            try {
+                const response = await apiCall();
+                
+                log.className = 'log ' + (response.success ? 'success' : 'error');
+                log.textContent = `=== ${name} Response ===\n`;
+                log.textContent += `Success: ${response.success}\n`;
+                log.textContent += `Status: ${response.status}\n`;
+                
+                if (response.success) {
+                    log.textContent += `\nData structure:\n`;
+                    log.textContent += `  - items: ${response.data?.items?.length || 0} items\n`;
+                    log.textContent += `  - total: ${response.data?.total || 0}\n`;
+                    log.textContent += `  - page: ${response.data?.page || 'N/A'}\n`;
+                    log.textContent += `  - pageSize: ${response.data?.pageSize || 'N/A'}\n`;
+                    log.textContent += `\nFirst item:\n${JSON.stringify(response.data?.items?.[0] || null, null, 2)}`;
+                } else {
+                    log.textContent += `\nError: ${response.error}\n`;
+                    log.textContent += `\nFull response:\n${JSON.stringify(response, null, 2)}`;
+                }
+            } catch (error) {
+                log.className = 'log error';
+                log.textContent = `ERROR: ${error.message}\n\n${error.stack}`;
+            }
+        }
+
+        window.testRawRequest = async function() {
+            const url = document.getElementById('rawUrl').value;
+            const log = document.getElementById('rawLog');
+            
+            log.className = 'log info';
+            log.textContent = `Sending GET ${url}...`;
+            
+            try {
+                const token = localStorage.getItem('pharmacy_token');
+                const user = JSON.parse(localStorage.getItem('pharmacy_user') || '{}');
+                const branchId = localStorage.getItem('pharmacy_branch');
+                
+                const headers = {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                };
+                
+                if (token) headers['Authorization'] = `Bearer ${token}`;
+                if (user.userId) headers['X-User-Id'] = user.userId;
+                if (branchId) headers['X-Branch-Id'] = branchId;
+                
+                log.textContent += `\n\nHeaders:\n${JSON.stringify(headers, null, 2)}`;
+                
+                const response = await fetch(`http://localhost:9000${url}`, {
+                    method: 'GET',
+                    headers: headers
+                });
+                
+                const contentType = response.headers.get('content-type');
+                let data;
+                
+                if (contentType && contentType.includes('application/json')) {
+                    data = await response.json();
+                } else {
+                    data = await response.text();
+                }
+                
+                log.className = 'log ' + (response.ok ? 'success' : 'error');
+                log.textContent = `Status: ${response.status} ${response.statusText}\n\n`;
+                log.textContent += `Response:\n${JSON.stringify(data, null, 2)}`;
+                
+            } catch (error) {
+                log.className = 'log error';
+                log.textContent = `ERROR: ${error.message}\n\n${error.stack}`;
+            }
+        };
+
+        // Auto check storage on load
+        checkStorage();
+    </script>
+</body>
+</html>

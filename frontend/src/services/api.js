@@ -81,36 +81,45 @@ class APIClient {
                 throw new Error(data.message || data.error || `HTTP ${response.status}: ${response.statusText}`);
             }
 
+            // Normalize response structure to { items: [], total: X, page: X, pageSize: X }
             if (data && data.success === true && Array.isArray(data.data)
                     && !Array.isArray(data.items)) {
+                // Case: { success: true, data: [...] }
                 data = {
                     items: data.data,
                     total: data.total ?? data.totalItems ?? data.data.length,
                     page: data.page,
-                    pageSize: data.pageSize
+                    pageSize: data.pageSize ?? data.size
                 };
             } else if (data && Array.isArray(data.items)) {
+                // Case: { items: [...], total: X, page: X, size: X } - Backend trả về trực tiếp
                 data.total = data.total ?? data.totalItems ?? data.items.length;
+                data.pageSize = data.pageSize ?? data.size;
             } else if (data && data.success === true && data.data
                     && Array.isArray(data.data.items)) {
+                // Case: { success: true, data: { items: [...] } }
                 data = {
                     ...data.data,
                     total: data.data.total ?? data.data.totalItems
-                        ?? data.data.items.length
+                        ?? data.data.items.length,
+                    pageSize: data.data.pageSize ?? data.data.size
                 };
             } else if (data && Array.isArray(data.lots)) {
+                // Case: { lots: [...] } - inventory lots
                 data = {
                     ...data,
                     items: data.lots,
                     total: data.lotCount ?? data.lots.length
                 };
             } else if (data && data.data && Array.isArray(data.data.lots)) {
+                // Case: { data: { lots: [...] } }
                 data = {
                     ...data.data,
                     items: data.data.lots,
                     total: data.data.lotCount ?? data.data.lots.length
                 };
             } else if (Array.isArray(data)) {
+                // Case: [...] - direct array
                 data = { items: data, total: data.length };
             }
             
@@ -336,109 +345,109 @@ const AuthAPI = {
 const CatalogAPI = {
     // Drugs
     getDrugs: (params) => 
-        api.get('/api/catalog/api/v1/catalog/drugs', params),
+        api.get('/api/catalog/drugs', params),
     
     getDrug: (id) => 
-        api.get(`/api/catalog/api/v1/catalog/drugs/${id}`),
+        api.get(`/api/catalog/drugs/${id}`),
     
     getDrugByBarcode: (barcode) => 
-        api.get(`/api/catalog/api/v1/catalog/drugs/by-barcode/${barcode}`),
+        api.get(`/api/catalog/drugs/by-barcode/${barcode}`),
     
     createDrug: (drug) => 
-        api.post('/api/catalog/api/v1/catalog/drugs', drug),
+        api.post('/api/catalog/drugs', drug),
     
     updateDrug: (id, drug) => 
-        api.put(`/api/catalog/api/v1/catalog/drugs/${id}`, drug),
+        api.put(`/api/catalog/drugs/${id}`, drug),
     
     deleteDrug: (id) => 
-        api.delete(`/api/catalog/api/v1/catalog/drugs/${id}`),
+        api.delete(`/api/catalog/drugs/${id}`),
     
     // Suppliers
     getSuppliers: (params) => 
-        api.get('/api/catalog/api/v1/catalog/suppliers', params),
+        api.get('/api/catalog/suppliers', params),
     
     getSupplier: (id) => 
-        api.get(`/api/catalog/api/v1/catalog/suppliers/${id}`),
+        api.get(`/api/catalog/suppliers/${id}`),
     
     createSupplier: (supplier) => 
-        api.post('/api/catalog/api/v1/catalog/suppliers', supplier),
+        api.post('/api/catalog/suppliers', supplier),
     
     updateSupplier: (id, supplier) => 
-        api.put(`/api/catalog/api/v1/catalog/suppliers/${id}`, supplier),
+        api.put(`/api/catalog/suppliers/${id}`, supplier),
 
     deleteSupplier: (id) =>
-        api.delete(`/api/catalog/api/v1/catalog/suppliers/${id}`),
+        api.delete(`/api/catalog/suppliers/${id}`),
     
     // Customers
     getCustomers: (params) => 
-        api.get('/api/catalog/api/v1/catalog/customers', params),
+        api.get('/api/catalog/customers', params),
     
     getCustomer: (id) => 
-        api.get(`/api/catalog/api/v1/catalog/customers/${id}`),
+        api.get(`/api/catalog/customers/${id}`),
     
     createCustomer: (customer) => 
-        api.post('/api/catalog/api/v1/catalog/customers', customer),
+        api.post('/api/catalog/customers', customer),
     
     updateCustomer: (id, customer) => 
-        api.put(`/api/catalog/api/v1/catalog/customers/${id}`, customer),
+        api.put(`/api/catalog/customers/${id}`, customer),
 
     deleteCustomer: (id) =>
-        api.delete(`/api/catalog/api/v1/catalog/customers/${id}`),
+        api.delete(`/api/catalog/customers/${id}`),
     
     // Branches
     getBranches: (params) =>
-        api.get('/api/catalog/api/v1/catalog/branches', params),
+        api.get('/api/catalog/branches', params),
     
     getBranch: (id) => 
-        api.get(`/api/catalog/api/v1/catalog/branches/${id}`),
+        api.get(`/api/catalog/branches/${id}`),
 
     createBranch: (branch) =>
-        api.post('/api/catalog/api/v1/catalog/branches', branch),
+        api.post('/api/catalog/branches', branch),
 
     updateBranch: (id, branch) =>
-        api.put(`/api/catalog/api/v1/catalog/branches/${id}`, branch),
+        api.put(`/api/catalog/branches/${id}`, branch),
 
     deleteBranch: (id) =>
-        api.patch(`/api/catalog/api/v1/catalog/branches/${id}/status`, { status: 'INACTIVE' }),
+        api.patch(`/api/catalog/branches/${id}/status`, { status: 'INACTIVE' }),
     
     // Drug Groups
     getDrugGroups: () => 
-        api.get('/api/catalog/api/v1/catalog/drug-groups'),
+        api.get('/api/catalog/drug-groups'),
     
     // Manufacturers
     getManufacturers: () => 
-        api.get('/api/catalog/api/v1/catalog/manufacturers'),
+        api.get('/api/catalog/manufacturers'),
     
     // Units
     getUnits: () => 
-        api.get('/api/catalog/api/v1/catalog/units'),
+        api.get('/api/catalog/units'),
 
     getDrugGroup: (id) =>
-        api.get(`/api/catalog/api/v1/catalog/drug-groups/${id}`),
+        api.get(`/api/catalog/drug-groups/${id}`),
     createDrugGroup: (data) =>
-        api.post('/api/catalog/api/v1/catalog/drug-groups', data),
+        api.post('/api/catalog/drug-groups', data),
     updateDrugGroup: (id, data) =>
-        api.put(`/api/catalog/api/v1/catalog/drug-groups/${id}`, data),
+        api.put(`/api/catalog/drug-groups/${id}`, data),
     deleteDrugGroup: (id) =>
-        api.delete(`/api/catalog/api/v1/catalog/drug-groups/${id}`),
+        api.delete(`/api/catalog/drug-groups/${id}`),
 
     getManufacturer: (id) =>
-        api.get(`/api/catalog/api/v1/catalog/manufacturers/${id}`),
+        api.get(`/api/catalog/manufacturers/${id}`),
     createManufacturer: (data) =>
-        api.post('/api/catalog/api/v1/catalog/manufacturers', data),
+        api.post('/api/catalog/manufacturers', data),
     updateManufacturer: (id, data) =>
-        api.put(`/api/catalog/api/v1/catalog/manufacturers/${id}`, data),
+        api.put(`/api/catalog/manufacturers/${id}`, data),
     deleteManufacturer: (id) =>
-        api.delete(`/api/catalog/api/v1/catalog/manufacturers/${id}`),
+        api.delete(`/api/catalog/manufacturers/${id}`),
 
     getUnit: (id) =>
-        api.get(`/api/catalog/api/v1/catalog/units/${id}`),
+        api.get(`/api/catalog/units/${id}`),
     createUnit: (data) =>
-        api.post('/api/catalog/api/v1/catalog/units', data),
+        api.post('/api/catalog/units', data),
     updateUnit: (id, data) =>
-        api.put(`/api/catalog/api/v1/catalog/units/${id}`, data),
+        api.put(`/api/catalog/units/${id}`, data),
     deleteUnit: (id) =>
-        api.delete(`/api/catalog/api/v1/catalog/units/${id}`),
+        api.delete(`/api/catalog/units/${id}`),
 
     getDrugById: (id) => CatalogAPI.getDrug(id),
     getSupplierById: (id) => CatalogAPI.getSupplier(id),
@@ -492,14 +501,41 @@ const PurchaseAPI = {
     getPayments: (params) => 
         api.get('/api/purchase/supplier-payments', params),
     
+    getPayment: (id) =>
+        api.get(`/api/purchase/supplier-payments/${id}`),
+    
     createPayment: (payment) => 
         api.post('/api/purchase/supplier-payments', payment),
     
     getSupplierDebt: (supplierId) => 
         api.get(`/api/purchase/supplier-debt/${supplierId}`),
+    
+    // Supplier Returns
+    getSupplierReturns: (params) =>
+        api.get('/api/purchase/supplier-returns', params),
+    
+    getSupplierReturn: (id) =>
+        api.get(`/api/purchase/supplier-returns/${id}`),
+    
+    createSupplierReturn: (returnData) =>
+        api.post('/api/purchase/supplier-returns', returnData),
+    
+    confirmSupplierReturn: (id) =>
+        api.post(`/api/purchase/supplier-returns/${id}/confirm`),
+    
+    cancelSupplierReturn: (id) =>
+        api.post(`/api/purchase/supplier-returns/${id}/cancel`),
+    
+    shipSupplierReturn: (id) =>
+        api.post(`/api/purchase/supplier-returns/${id}/ship`),
+    
+    completeSupplierReturn: (id) =>
+        api.post(`/api/purchase/supplier-returns/${id}/complete`),
 
     getOrderById: (id) => PurchaseAPI.getOrder(id),
-    getReceiptById: (id) => PurchaseAPI.getReceipt(id)
+    getReceiptById: (id) => PurchaseAPI.getReceipt(id),
+    getPaymentById: (id) => PurchaseAPI.getPayment(id),
+    getSupplierReturnById: (id) => PurchaseAPI.getSupplierReturn(id)
 };
 
 /**
@@ -529,6 +565,9 @@ const SalesAPI = {
     getShift: (shiftId) => 
         api.get(`/api/sales/shifts/${shiftId}`),
     
+    getShifts: (params) =>
+        api.get('/api/sales/shifts', params),
+    
     // Invoices
     getDraftInvoices: () => 
         api.get('/api/sales/invoices/drafts'),
@@ -538,6 +577,14 @@ const SalesAPI = {
     
     getInvoice: (id) => 
         api.get(`/api/sales/invoices/${id}`),
+    
+    getInvoices: (params) => {
+        const status = params?.status;
+        if (status) {
+            return api.get(`/api/sales/invoices/status/${encodeURIComponent(status)}/list`, params);
+        }
+        return api.get('/api/sales/invoices', params);
+    },
     
     completeInvoice: (id, data) => 
         api.post(`/api/sales/invoices/${id}/complete`, data),
@@ -558,12 +605,33 @@ const SalesAPI = {
     getDrugByBarcode: (barcode) => 
         api.get(`/api/sales/drugs/by-barcode/${barcode}`),
     
+    getDrugDetails: (drugId) =>
+        api.get(`/api/sales/drugs/${drugId}`),
+    
     // Returns
     createReturn: (returnData) => 
         api.post('/api/sales/returns/create', returnData),
     
-    getReturns: (invoiceId) => 
-        api.get(`/api/sales/returns/by-invoice/${invoiceId}`),
+    getReturns: (params) => 
+        api.get('/api/sales/returns', params),
+    
+    getReturn: (id) =>
+        api.get(`/api/sales/returns/${id}`),
+    
+    updateReturn: (id, returnData) =>
+        api.put(`/api/sales/returns/${id}`, returnData),
+    
+    approveReturn: (id) =>
+        api.post(`/api/sales/returns/${id}/approve`),
+    
+    cancelReturn: (id) =>
+        api.post(`/api/sales/returns/${id}/cancel`),
+    
+    completeReturn: (id) =>
+        api.post(`/api/sales/returns/${id}/complete`),
+    
+    deleteReturn: (id) =>
+        api.delete(`/api/sales/returns/${id}`),
     
     // Prescriptions
     createPrescription: (prescription) => 
@@ -572,22 +640,43 @@ const SalesAPI = {
     getPrescriptions: (params) =>
         api.get('/api/sales/prescriptions', params),
     
+    getPrescription: (id) =>
+        api.get(`/api/sales/prescriptions/${id}`),
+    
+    updatePrescription: (id, prescription) =>
+        api.put(`/api/sales/prescriptions/${id}`, prescription),
+    
+    approvePrescription: (id) =>
+        api.post(`/api/sales/prescriptions/${id}/approve`),
+    
+    dispensePrescription: (id) =>
+        api.post(`/api/sales/prescriptions/${id}/dispense`),
+    
+    cancelPrescription: (id) =>
+        api.post(`/api/sales/prescriptions/${id}/cancel`),
+    
+    deletePrescription: (id) =>
+        api.delete(`/api/sales/prescriptions/${id}`),
+    
     // Revenue
     getDailyRevenue: (branchId, date) => 
         api.get(`/api/sales/revenue/daily/branch/${branchId}/date/${date}`),
+    
+    getDailyProfit: (branchId, date) =>
+        api.get(`/api/sales/revenue/daily-profit/branch/${branchId}/date/${date}`),
+    
+    getWeeklyRevenue: (branchId, startDate) =>
+        api.get(`/api/sales/revenue/weekly/branch/${branchId}/start-date/${startDate}`),
+    
+    getMonthlyRevenue: (branchId, year, month) =>
+        api.get(`/api/sales/revenue/monthly/branch/${branchId}/year/${year}/month/${month}`),
+    
+    getRevenueByDateRange: (branchId, startDate, endDate) =>
+        api.get(`/api/sales/revenue/range/branch/${branchId}/from/${startDate}/to/${endDate}`),
 
     getInvoiceById: (id) => SalesAPI.getInvoice(id),
-
-    getInvoices: (params) => {
-        const status = params?.status;
-        if (status) {
-            return api.get(`/api/sales/invoices/status/${encodeURIComponent(status)}/list`, params);
-        }
-        return api.get('/api/sales/invoices', params);
-    },
-
-    getShifts: (params) =>
-        api.get('/api/sales/shifts', params)
+    getReturnById: (id) => SalesAPI.getReturn(id),
+    getPrescriptionById: (id) => SalesAPI.getPrescription(id)
 };
 
 /**
@@ -792,45 +881,45 @@ const API = {
 Object.assign(api, {
     admin: {
         settings: {
-            getAll: () => api.get('/api/catalog/api/v1/catalog/config'),
-            get: () => api.get('/api/catalog/api/v1/catalog/config'),
-            update: (settings) => api.put('/api/catalog/api/v1/catalog/config', settings)
+            getAll: () => api.get('/api/catalog/config'),
+            get: () => api.get('/api/catalog/config'),
+            update: (settings) => api.put('/api/catalog/config', settings)
         }
     },
     catalog: {
         branches: {
-            list: (params) => api.get('/api/catalog/api/v1/catalog/branches', params)
+            list: (params) => api.get('/api/catalog/branches', params)
         },
         drugs: {
-            list: (params) => api.get('/api/catalog/api/v1/catalog/drugs', params)
+            list: (params) => api.get('/api/catalog/drugs', params)
         },
         suppliers: {
-            list: (params) => api.get('/api/catalog/api/v1/catalog/suppliers', params)
+            list: (params) => api.get('/api/catalog/suppliers', params)
         },
         drugGroups: {
-            list: () => api.get('/api/catalog/api/v1/catalog/drug-groups'),
-            create: (data) => api.post('/api/catalog/api/v1/catalog/drug-groups', data),
+            list: () => api.get('/api/catalog/drug-groups'),
+            create: (data) => api.post('/api/catalog/drug-groups', data),
             update: (id, data) =>
-                api.put(`/api/catalog/api/v1/catalog/drug-groups/${id}`, data),
+                api.put(`/api/catalog/drug-groups/${id}`, data),
             delete: (id) =>
-                api.delete(`/api/catalog/api/v1/catalog/drug-groups/${id}`)
+                api.delete(`/api/catalog/drug-groups/${id}`)
         },
         manufacturers: {
-            list: () => api.get('/api/catalog/api/v1/catalog/manufacturers'),
+            list: () => api.get('/api/catalog/manufacturers'),
             create: (data) =>
-                api.post('/api/catalog/api/v1/catalog/manufacturers', data),
+                api.post('/api/catalog/manufacturers', data),
             update: (id, data) =>
-                api.put(`/api/catalog/api/v1/catalog/manufacturers/${id}`, data),
+                api.put(`/api/catalog/manufacturers/${id}`, data),
             delete: (id) =>
-                api.delete(`/api/catalog/api/v1/catalog/manufacturers/${id}`)
+                api.delete(`/api/catalog/manufacturers/${id}`)
         },
         units: {
-            list: () => api.get('/api/catalog/api/v1/catalog/units'),
-            create: (data) => api.post('/api/catalog/api/v1/catalog/units', data),
+            list: () => api.get('/api/catalog/units'),
+            create: (data) => api.post('/api/catalog/units', data),
             update: (id, data) =>
-                api.put(`/api/catalog/api/v1/catalog/units/${id}`, data),
+                api.put(`/api/catalog/units/${id}`, data),
             delete: (id) =>
-                api.delete(`/api/catalog/api/v1/catalog/units/${id}`)
+                api.delete(`/api/catalog/units/${id}`)
         }
     },
     inventory: {

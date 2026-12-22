@@ -42,25 +42,32 @@ const Auth = {
     async login(username, password) {
         const response = await AuthAPI.login(username, password);
         
-        if (response.success && response.data && response.data.accessToken && response.data.user) {
-            // Store token and user info
-            const user = response.data.user;
-            localStorage.setItem(CONFIG.AUTH.TOKEN_KEY, response.data.accessToken);
-            localStorage.setItem(CONFIG.AUTH.USER_KEY, JSON.stringify(user));
+        if (response.success) {
+            // Backend trả về: { accessToken, refreshToken, expiresIn, user }
+            // API client wrap thành: { success: true, data: { accessToken, ... } }
+            const loginData = response.data;
             
-            const branchId = user.currentBranchId || (Array.isArray(user.branchIds) ? user.branchIds[0] : null);
-            if (branchId != null) {
-                localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, branchId);
+            if (loginData && loginData.accessToken && loginData.user) {
+                // Store token and user info
+                const user = loginData.user;
+                localStorage.setItem(CONFIG.AUTH.TOKEN_KEY, loginData.accessToken);
+                localStorage.setItem(CONFIG.AUTH.USER_KEY, JSON.stringify(user));
+                
+                const branchId = user.currentBranchId || (Array.isArray(user.branchIds) ? user.branchIds[0] : null);
+                if (branchId != null) {
+                    localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, branchId);
+                }
+                
+                return { success: true, user };
             }
             
-            return { success: true, user };
+            // Success but invalid response structure
+            console.error('Invalid login response:', loginData);
+            return { success: false, error: 'Phản hồi đăng nhập từ máy chủ không hợp lệ' };
         }
         
-        const error = response.error || (
-            response.success
-                ? 'Phản hồi đăng nhập từ máy chủ không hợp lệ'
-                : 'Đăng nhập thất bại'
-        );
+        // Login failed
+        const error = response.error || 'Đăng nhập thất bại';
         return { success: false, error };
     },
 
