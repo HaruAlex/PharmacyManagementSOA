@@ -3,6 +3,12 @@
  */
 import CONFIG from './config.js';
 import { AuthAPI } from '../services/api.js';
+import {
+    canAccess as canAccessRule,
+    canAccessUrl as canAccessUrlRule,
+    getUserPermissions,
+    getUserRoles
+} from './permissions.js';
 
 const Auth = {
     /**
@@ -98,18 +104,105 @@ const Auth = {
      * Check permissions
      */
     hasPermission(permission) {
-        const user = this.getCurrentUser();
-        if (!user || !user.permissions) return false;
-        return user.permissions.includes(permission);
+        if (!permission) return false;
+        return getUserPermissions(this.getCurrentUser()).has(String(permission).trim().toUpperCase());
+    },
+
+    /**
+     * Check if user has any of the given permissions
+     */
+    hasAnyPermission(permissions) {
+        if (!Array.isArray(permissions) || permissions.length === 0) return false;
+        const userPermissions = getUserPermissions(this.getCurrentUser());
+        return permissions.some((permission) =>
+            permission && userPermissions.has(String(permission).trim().toUpperCase()));
+    },
+
+    /**
+     * Check if user has all of the given permissions
+     */
+    hasAllPermissions(permissions) {
+        if (!Array.isArray(permissions) || permissions.length === 0) return false;
+        const userPermissions = getUserPermissions(this.getCurrentUser());
+        return permissions.every((permission) =>
+            permission && userPermissions.has(String(permission).trim().toUpperCase()));
     },
 
     /**
      * Check role
      */
     hasRole(role) {
-        const user = this.getCurrentUser();
-        if (!user || !user.roles) return false;
-        return user.roles.includes(role);
+        if (!role) return false;
+        return getUserRoles(this.getCurrentUser()).has(String(role).trim().toUpperCase());
+    },
+
+    /**
+     * Check if user has any of the given roles
+     */
+    hasAnyRole(roles) {
+        if (!Array.isArray(roles) || roles.length === 0) return false;
+        const userRoles = getUserRoles(this.getCurrentUser());
+        return roles.some((role) =>
+            role && userRoles.has(String(role).trim().toUpperCase()));
+    },
+
+    /**
+     * Check access rule against current user
+     */
+    canAccess(accessRule) {
+        return canAccessRule(this.getCurrentUser(), accessRule);
+    },
+
+    /**
+     * Check if current user can access a URL/route
+     */
+    canAccessUrl(urlOrPath, search = '') {
+        return canAccessUrlRule(this.getCurrentUser(), urlOrPath, search);
+    },
+
+    /**
+     * Refresh current user info & permissions from /api/auth/me
+     */
+    async refreshCurrentUser() {
+        if (!this.isLoggedIn()) {
+            return { updated: false, changed: false, user: null };
+        }
+
+        try {
+            const response = await AuthAPI.me();
+            if (!response?.success || !response.data || typeof response.data !== 'object') {
+                return { updated: false, changed: false, user: this.getCurrentUser() };
+            }
+
+            const prevUser = this.getCurrentUser() || {};
+            const incoming = response.data;
+            const nextUser = {
+                ...prevUser,
+                ...incoming,
+                permissions: Array.isArray(incoming.permissions)
+                    ? incoming.permissions
+                    : (Array.isArray(prevUser.permissions) ? prevUser.permissions : [])
+            };
+
+            const normalizePerms = (list) => Array.isArray(list)
+                ? [...new Set(list.map((p) => String(p).trim().toUpperCase()).filter(Boolean))].sort().join(',')
+                : '';
+
+            const changed = prevUser.roleCode !== nextUser.roleCode
+                || prevUser.roleName !== nextUser.roleName
+                || normalizePerms(prevUser.permissions) !== normalizePerms(nextUser.permissions);
+
+            localStorage.setItem(CONFIG.AUTH.USER_KEY, JSON.stringify(nextUser));
+
+            if (!this.getCurrentBranch() && nextUser.currentBranchId != null) {
+                this.setCurrentBranch(nextUser.currentBranchId);
+            }
+
+            return { updated: true, changed, user: nextUser };
+        } catch (error) {
+            console.error('Refresh current user error:', error);
+            return { updated: false, changed: false, user: this.getCurrentUser() };
+        }
     },
 
     /**
@@ -128,7 +221,7 @@ const Auth = {
      */
     requirePermission(permission) {
         if (!this.hasPermission(permission)) {
-            Utils.showToast('Bạn không có quyền truy cập chức năng này', 'error');
+            window.Utils?.showToast?.('Bạn không có quyền truy cập chức năng này', 'error');
             setTimeout(() => {
                 window.location.href = '/src/pages/dashboard/index.html';
             }, 2000);
@@ -146,6 +239,9 @@ if (typeof window !== 'undefined') {
 const requireAuth = Auth.requireAuth.bind(Auth);
 const getCurrentUser = Auth.getCurrentUser.bind(Auth);
 const getCurrentBranch = Auth.getCurrentBranch.bind(Auth);
+const hasPermission = Auth.hasPermission.bind(Auth);
+const hasRole = Auth.hasRole.bind(Auth);
+const canAccess = Auth.canAccess.bind(Auth);
 
-export { Auth, requireAuth, getCurrentUser, getCurrentBranch };
+export { Auth, requireAuth, getCurrentUser, getCurrentBranch, hasPermission, hasRole, canAccess };
 export default Auth;

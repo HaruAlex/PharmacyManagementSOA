@@ -1,5 +1,6 @@
 import Auth from '../utils/auth.js';
 import { CatalogAPI } from '../services/api.js';
+import { getVisibleMenuSections, canAccessUrl, isMenuItemActive } from '../utils/permissions.js';
 
 /**
  * Main Application Layout
@@ -7,11 +8,12 @@ import { CatalogAPI } from '../services/api.js';
  */
 
 class MainLayout {
-    constructor() {
-        this.currentUser = Auth.getCurrentUser();
+    constructor(user = null) {
+        this.currentUser = user || Auth.getCurrentUser();
         this.currentBranch = Auth.getCurrentBranch();
         this._eventsBound = false;
         this._branchesLoaded = false;
+        this._permissionsSynced = false;
         this.ensureGoogleIconsLoaded();
     }
 
@@ -173,11 +175,56 @@ class MainLayout {
     }
 
     /**
+     * Check whether current user can access the active page
+     */
+    hasPageAccess() {
+        if (typeof window === 'undefined' || !window.location?.pathname) {
+            return true;
+        }
+        if (!this.currentUser) {
+            return false;
+        }
+        if (!Array.isArray(this.currentUser.permissions) && !this._permissionsSynced) {
+            return true;
+        }
+        return canAccessUrl(
+            this.currentUser,
+            window.location.pathname,
+            window.location.search || ''
+        );
+    }
+
+    /**
+     * Render access denied card when user lacks permission for the current page
+     */
+    renderAccessDenied() {
+        return `
+            <div class="max-w-lg mx-auto my-12 bg-white rounded-xl shadow-sm p-8 text-center">
+                <div class="w-16 h-16 mx-auto mb-4 rounded-full bg-red-50 text-red-600 flex items-center justify-center">
+                    ${this.renderIcon('lock', 'g-icon-30 text-3xl')}
+                </div>
+                <h1 class="text-xl font-bold text-gray-900 mb-2">Không có quyền truy cập</h1>
+                <p class="text-sm text-gray-600 mb-6">
+                    Tài khoản của bạn chưa được cấp quyền sử dụng chức năng này. Vui lòng liên hệ quản trị viên nếu bạn cần được cấp quyền.
+                </p>
+                <a href="/src/pages/dashboard/index.html"
+                   class="inline-flex items-center gap-2 px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-sm font-medium rounded-lg transition-colors">
+                    ${this.renderIcon('dashboard', 'g-icon-18 text-lg')}
+                    <span>Quay về Dashboard</span>
+                </a>
+            </div>
+        `;
+    }
+
+    /**
      * Render the complete layout
      */
     render(content = '') {
         this.ensureGoogleIconsLoaded();
-        setTimeout(() => this.mount(), 0);
+        if (typeof document !== 'undefined') {
+            setTimeout(() => this.mount(), 0);
+        }
+        const allowed = this.hasPageAccess();
         return `
             <div class="min-h-screen bg-gray-100">
                 <!-- Sidebar -->
@@ -190,7 +237,8 @@ class MainLayout {
                     
                     <!-- Page Content -->
                     <main class="p-6">
-                        <div id="page-content">${content}</div>
+                        <div id="access-denied-view" class="${allowed ? 'hidden' : ''}">${allowed ? '' : this.renderAccessDenied()}</div>
+                        <div id="page-content" class="${allowed ? '' : 'hidden'}" ${allowed ? '' : 'aria-hidden="true"'}>${content}</div>
                     </main>
                 </div>
             </div>
@@ -198,97 +246,55 @@ class MainLayout {
     }
 
     /**
+     * Render permission-filtered sidebar navigation sections
+     */
+    renderSidebarNav() {
+        const visibleSections = getVisibleMenuSections(this.currentUser);
+        const currentPathname = typeof window !== 'undefined' ? (window.location?.pathname || '') : '';
+        const currentSearch = typeof window !== 'undefined' ? (window.location?.search || '') : '';
+
+        if (visibleSections.length === 0) {
+            return `
+                <div class="px-3 py-4 text-sm text-purple-200">
+                    Chưa có chức năng nào được cấp quyền.
+                </div>
+            `;
+        }
+
+        return visibleSections.map(section => `
+            <div class="mb-6">
+                <div class="flex items-center gap-2 text-purple-300 text-sm font-semibold mb-2 px-2">
+                    ${this.renderIcon(section.icon, 'g-icon-16 text-base shrink-0')}
+                    <span>${section.title}</span>
+                </div>
+                <ul class="space-y-1">
+                    ${section.items.map(item => {
+                        const active = isMenuItemActive(item.url, currentPathname, currentSearch);
+                        const externalAttrs = item.external ? ' target="_blank" rel="noopener noreferrer"' : '';
+                        return `
+                            <li>
+                                <a href="${item.url}"${externalAttrs}
+                                   class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-purple-700 transition-colors ${
+                                       active ? 'bg-purple-700' : ''
+                                   }">
+                                    ${this.renderIcon(item.icon, 'g-icon-20 text-[20px] shrink-0 text-purple-200')}
+                                    <span class="text-sm">${item.name}</span>
+                                </a>
+                            </li>
+                        `;
+                    }).join('')}
+                </ul>
+            </div>
+        `).join('');
+    }
+
+    /**
      * Render sidebar navigation
      */
     renderSidebar() {
-        const menuItems = [
-            {
-                title: 'Tổng quan',
-                icon: 'grid_view',
-                items: [
-                    { name: 'Dashboard', url: '/src/pages/dashboard/index.html', icon: 'dashboard' }
-                ]
-            },
-            {
-                title: 'Bán hàng',
-                icon: 'sell',
-                items: [
-                    { name: 'POS Bán hàng', url: '/src/pages/sales/pos.html', icon: 'point_of_sale' },
-                    { name: 'Hóa đơn', url: '/src/pages/sales/invoices-list.html', icon: 'receipt_long' },
-                    { name: 'Đơn thuốc', url: '/src/pages/sales/prescriptions-list.html', icon: 'prescriptions' },
-                    { name: 'Trả hàng', url: '/src/pages/sales/returns-list.html', icon: 'assignment_return' },
-                    { name: 'Ca làm việc', url: '/src/pages/sales/shifts-history.html', icon: 'schedule' }
-                ]
-            },
-            {
-                title: 'Nhập hàng',
-                icon: 'shopping_cart',
-                items: [
-                    { name: 'Đơn đặt hàng', url: '/src/pages/purchase/orders-list.html', icon: 'list_alt' },
-                    { name: 'Phiếu nhập', url: '/src/pages/purchase/receipts-list.html', icon: 'move_to_inbox' },
-                    { name: 'Trả hàng NCC', url: '/src/pages/purchase/supplier-returns-list.html', icon: 'undo' },
-                    { name: 'Thanh toán NCC', url: '/src/pages/purchase/supplier-payments-list.html', icon: 'payments' }
-                ]
-            },
-            {
-                title: 'Tồn kho',
-                icon: 'inventory_2',
-                items: [
-                    { name: 'Tồn kho', url: '/src/pages/inventory/stock-list.html', icon: 'warehouse' },
-                    { name: 'Lô thuốc', url: '/src/pages/inventory/lots-list.html', icon: 'label' },
-                    { name: 'Chuyển kho', url: '/src/pages/inventory/transfers-list.html', icon: 'local_shipping' },
-                    { name: 'Kiểm kê', url: '/src/pages/inventory/stocktakes-list.html', icon: 'fact_check' },
-                    { name: 'Điều chỉnh', url: '/src/pages/inventory/adjustments-list.html', icon: 'tune' },
-                    { name: 'Cảnh báo tồn thấp', url: '/src/pages/inventory/alerts-low-stock.html', icon: 'warning' },
-                    { name: 'Cảnh báo hết hạn', url: '/src/pages/inventory/alerts-expiry.html', icon: 'event_busy' },
-                    { name: 'Hủy hàng', url: '/src/pages/inventory/disposals-list.html', icon: 'delete' },
-                    { name: 'Thẻ kho', url: '/src/pages/inventory/ledger.html', icon: 'menu_book' },
-                    { name: 'Yêu cầu chuyển kho', url: '/src/pages/inventory/transfer-requests.html', icon: 'forward_to_inbox' }
-                ]
-            },
-            {
-                title: 'Danh mục',
-                icon: 'category',
-                items: [
-                    { name: 'Thuốc', url: '/src/pages/catalog/drugs-list.html', icon: 'medication' },
-                    { name: 'Nhà cung cấp', url: '/src/pages/catalog/suppliers-list.html', icon: 'business' },
-                    { name: 'Khách hàng', url: '/src/pages/catalog/customers-list.html', icon: 'group' },
-                    { name: 'Chi nhánh', url: '/src/pages/catalog/branches-list.html', icon: 'storefront' }
-                ]
-            },
-            {
-                title: 'Báo cáo',
-                icon: 'bar_chart',
-                items: [
-                    { name: 'Doanh thu', url: '/src/pages/reports/revenue.html', icon: 'monetization_on' },
-                    { name: 'Lợi nhuận', url: '/src/pages/reports/profit.html', icon: 'trending_up' },
-                    { name: 'Thuốc bán chạy', url: '/src/pages/reports/drug-sales.html', icon: 'local_fire_department' },
-                    { name: 'Báo cáo nhập hàng', url: '/src/pages/reports/purchase-report.html', icon: 'move_to_inbox' },
-                    { name: 'Công nợ NCC', url: '/src/pages/reports/supplier-debt.html', icon: 'credit_card' },
-                    { name: 'Báo cáo tồn kho', url: '/src/pages/reports/inventory-report.html', icon: 'inventory_2' },
-                    { name: 'Báo cáo hết hạn', url: '/src/pages/reports/extra.html?report=expiry', icon: 'event_busy' },
-                    { name: 'Báo cáo chuyển kho', url: '/src/pages/reports/extra.html?report=transfers', icon: 'local_shipping' },
-                    { name: 'So sánh chi nhánh', url: '/src/pages/reports/extra.html?report=comparison', icon: 'compare_arrows' },
-                    { name: 'Dashboard báo cáo', url: '/src/pages/reports/extra.html?report=dashboard', icon: 'analytics' },
-                    { name: 'Sổ đơn thuốc', url: '/src/pages/reports/extra.html?report=prescriptions', icon: 'prescriptions' }
-                ]
-            },
-            {
-                title: 'Quản trị',
-                icon: 'admin_panel_settings',
-                items: [
-                    { name: 'Người dùng', url: '/src/pages/admin/users-list.html', icon: 'person' },
-                    { name: 'Vai trò & Quyền', url: '/src/pages/admin/roles-list.html', icon: 'verified_user' },
-                    { name: 'Nhật ký hệ thống', url: '/src/pages/admin/audit-logs-list.html', icon: 'history' },
-                    { name: 'Nhóm thuốc / NSX / ĐVT', url: '/src/pages/catalog/references.html', icon: 'library_books' },
-                    { name: 'Cấu hình hệ thống', url: '/src/pages/admin/system-settings.html', icon: 'settings' },
-                    { name: 'Consul UI', url: 'http://localhost:8500/ui/', icon: 'explore' }
-                ]
-            }
-        ];
-
         return `
-            <aside class="fixed left-0 top-0 h-screen w-64 bg-gradient-to-b from-purple-800 to-purple-900 text-white overflow-y-auto z-40 hidden lg:block">
+            <div id="sidebar-backdrop" class="fixed inset-0 bg-black/50 z-30 hidden lg:hidden"></div>
+            <aside id="app-sidebar" class="fixed left-0 top-0 h-screen w-64 bg-gradient-to-b from-purple-800 to-purple-900 text-white overflow-y-auto z-40 hidden lg:block">
                 <!-- Logo -->
                 <div class="p-4 border-b border-purple-700">
                     <div class="flex items-center gap-3">
@@ -303,28 +309,8 @@ class MainLayout {
                 </div>
 
                 <!-- Navigation -->
-                <nav class="p-4">
-                    ${menuItems.map(section => `
-                        <div class="mb-6">
-                            <div class="flex items-center gap-2 text-purple-300 text-sm font-semibold mb-2 px-2">
-                                ${this.renderIcon(section.icon, 'g-icon-16 text-base shrink-0')}
-                                <span>${section.title}</span>
-                            </div>
-                            <ul class="space-y-1">
-                                ${section.items.map(item => `
-                                    <li>
-                                        <a href="${item.url}" 
-                                           class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-purple-700 transition-colors ${
-                                               window.location.pathname.includes(item.url) ? 'bg-purple-700' : ''
-                                           }">
-                                            ${this.renderIcon(item.icon, 'g-icon-20 text-[20px] shrink-0 text-purple-200')}
-                                            <span class="text-sm">${item.name}</span>
-                                        </a>
-                                    </li>
-                                `).join('')}
-                            </ul>
-                        </div>
-                    `).join('')}
+                <nav id="sidebar-nav" class="p-4">
+                    ${this.renderSidebarNav()}
                 </nav>
             </aside>
         `;
@@ -369,8 +355,8 @@ class MainLayout {
                                     ${this.currentUser?.username?.charAt(0).toUpperCase() || 'U'}
                                 </div>
                                 <div class="hidden md:block text-left">
-                                    <div class="text-sm font-semibold">${this.currentUser?.username || 'User'}</div>
-                                    <div class="text-xs text-gray-500">${this.currentUser?.role || 'Staff'}</div>
+                                    <div id="header-user-name" class="text-sm font-semibold">${this.currentUser?.username || 'User'}</div>
+                                    <div id="header-user-role" class="text-xs text-gray-500">${this.currentUser?.roleName || this.currentUser?.roleCode || this.currentUser?.role || 'Staff'}</div>
                                 </div>
                                 ${this.renderIcon('expand_more', 'g-icon-20 text-xl text-gray-600')}
                             </button>
@@ -412,11 +398,77 @@ class MainLayout {
     }
 
     async mount() {
+        if (typeof window !== 'undefined' && !Auth.isLoggedIn()) {
+            Auth.requireAuth();
+            return;
+        }
         if (!this._eventsBound) {
             this.setupEventListeners();
         }
+        const tasks = [];
+        if (!this._permissionsSynced) {
+            tasks.push(this.syncUserPermissions());
+        }
         if (!this._branchesLoaded) {
-            await this.loadBranches();
+            tasks.push(this.loadBranches());
+        }
+        await Promise.all(tasks);
+    }
+
+    /**
+     * Sync latest role & permissions from /api/auth/me and update menu/page guard
+     */
+    async syncUserPermissions() {
+        if (this._permissionsSynced) return;
+        this._permissionsSynced = true;
+
+        try {
+            const result = await Auth.refreshCurrentUser();
+            if (!result?.updated || !result.user) return;
+
+            this.currentUser = result.user;
+
+            const nav = document.getElementById('sidebar-nav');
+            if (nav) {
+                nav.innerHTML = this.renderSidebarNav();
+            }
+
+            const userNameEl = document.getElementById('header-user-name');
+            if (userNameEl) {
+                userNameEl.textContent = this.currentUser?.username || 'User';
+            }
+
+            const userRoleEl = document.getElementById('header-user-role');
+            if (userRoleEl) {
+                userRoleEl.textContent = this.currentUser?.roleName || this.currentUser?.roleCode || this.currentUser?.role || 'Staff';
+            }
+
+            this.applyPageAccessState();
+        } catch (error) {
+            console.error('Error syncing user permissions:', error);
+        }
+    }
+
+    /**
+     * Show/hide access denied card vs page content based on current user permissions
+     */
+    applyPageAccessState() {
+        const accessDeniedView = document.getElementById('access-denied-view');
+        const pageContent = document.getElementById('page-content');
+        if (!accessDeniedView || !pageContent) return;
+
+        const allowed = this.hasPageAccess();
+        if (allowed) {
+            accessDeniedView.classList.add('hidden');
+            pageContent.classList.remove('hidden');
+            pageContent.removeAttribute('aria-hidden');
+        } else {
+            if (!accessDeniedView.innerHTML.trim()) {
+                accessDeniedView.innerHTML = this.renderAccessDenied();
+            }
+            accessDeniedView.classList.remove('hidden');
+            pageContent.classList.add('hidden');
+            pageContent.setAttribute('aria-hidden', 'true');
         }
     }
 
@@ -427,8 +479,25 @@ class MainLayout {
         if (this._eventsBound) return;
         const userMenuBtn = document.getElementById('user-menu-btn');
         const userMenuDropdown = document.getElementById('user-menu-dropdown');
-        if (!userMenuBtn && !document.getElementById('branch-selector')) return;
+        const mobileMenuBtn = document.getElementById('mobile-menu-btn');
+        const sidebar = document.getElementById('app-sidebar');
+        const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+        if (!userMenuBtn && !document.getElementById('branch-selector') && !mobileMenuBtn) return;
         this._eventsBound = true;
+
+        if (mobileMenuBtn && sidebar) {
+            mobileMenuBtn.addEventListener('click', () => {
+                sidebar.classList.toggle('hidden');
+                sidebarBackdrop?.classList.toggle('hidden');
+            });
+        }
+
+        if (sidebarBackdrop && sidebar) {
+            sidebarBackdrop.addEventListener('click', () => {
+                sidebar.classList.add('hidden');
+                sidebarBackdrop.classList.add('hidden');
+            });
+        }
         
         if (userMenuBtn) {
             userMenuBtn.addEventListener('click', () => {
@@ -445,7 +514,12 @@ class MainLayout {
 
         // Logout button
         document.getElementById('logout-btn')?.addEventListener('click', async () => {
-            if (await Utils.confirm('Bạn có chắc muốn đăng xuất?', 'Đăng xuất')) {
+            const confirmed = typeof window !== 'undefined' && typeof window.Utils?.confirm === 'function'
+                ? await window.Utils.confirm('Bạn có chắc muốn đăng xuất?', 'Đăng xuất')
+                : (typeof window !== 'undefined' && typeof window.confirm === 'function'
+                    ? window.confirm('Bạn có chắc muốn đăng xuất?')
+                    : true);
+            if (confirmed) {
                 await Auth.logout();
             }
         });

@@ -58,6 +58,7 @@
         import Auth from '../../utils/auth.js';
         import Utils from '../../utils/utils.js';
         import { SalesAPI, InventoryAPI } from '../../services/api.js';
+        import { canAccessUrl, getFirstAccessibleReportUrl } from '../../utils/permissions.js';
 
         // Dashboard Page
         class Dashboard {
@@ -88,12 +89,25 @@
             }
 
             render() {
+                const user = Auth.getCurrentUser();
+                const canViewInvoices = canAccessUrl(user, '/src/pages/sales/invoices-list.html');
+                const canViewLowStock = canAccessUrl(user, '/src/pages/inventory/alerts-low-stock.html');
+                const reportUrl = getFirstAccessibleReportUrl(user);
+                const quickActions = [
+                    { icon: 'point_of_sale', title: 'Bán hàng', url: '/src/pages/sales/pos.html' },
+                    { icon: 'move_to_inbox', title: 'Nhập hàng', url: '/src/pages/purchase/receipts-form.html' },
+                    { icon: 'local_shipping', title: 'Chuyển kho', url: '/src/pages/inventory/transfers-form.html' },
+                    { icon: 'fact_check', title: 'Kiểm kê', url: '/src/pages/inventory/stocktakes-form.html' },
+                    { icon: 'bar_chart', title: 'Báo cáo', url: reportUrl },
+                    { icon: 'medication', title: 'Thuốc', url: '/src/pages/catalog/drugs-list.html' }
+                ].filter(action => action.url && canAccessUrl(user, action.url));
+
                 const content = document.getElementById('page-content');
                 content.innerHTML = `
                     <!-- Welcome Section -->
                     <div class="bg-white rounded-lg shadow-sm p-6 mb-6">
                         <h1 class="text-2xl font-bold text-gray-900 mb-2 flex items-center gap-2">
-                            <span>Xin chào, ${Auth.getCurrentUser()?.username || 'User'}!</span>
+                            <span>Xin chào, ${user?.username || 'User'}!</span>
                             <span class="material-symbols-outlined g-icon-30 text-3xl text-amber-500" aria-hidden="true">waving_hand</span>
                         </h1>
                         <p class="text-gray-600">Chào mừng bạn quay trở lại với Pharmacy Management System</p>
@@ -128,10 +142,11 @@
                         <div class="bg-white rounded-lg shadow-sm p-6">
                             <div class="flex justify-between items-center mb-4">
                                 <h2 class="text-lg font-semibold">Hóa đơn gần đây</h2>
+                                ${canViewInvoices ? `
                                 <a href="/src/pages/sales/invoices-list.html" class="inline-flex items-center gap-1 text-sm text-purple-600 hover:text-purple-700">
                                     <span>Xem tất cả</span>
                                     <span class="material-symbols-outlined g-icon-16 text-base" aria-hidden="true">arrow_forward</span>
-                                </a>
+                                </a>` : ''}
                             </div>
                             <div id="recent-invoices" class="space-y-3">
                                 <div class="text-center text-gray-500 py-8">
@@ -145,10 +160,11 @@
                         <div class="bg-white rounded-lg shadow-sm p-6">
                             <div class="flex justify-between items-center mb-4">
                                 <h2 class="text-lg font-semibold">Cảnh báo tồn thấp</h2>
+                                ${canViewLowStock ? `
                                 <a href="/src/pages/inventory/alerts-low-stock.html" class="inline-flex items-center gap-1 text-sm text-purple-600 hover:text-purple-700">
                                     <span>Xem tất cả</span>
                                     <span class="material-symbols-outlined g-icon-16 text-base" aria-hidden="true">arrow_forward</span>
-                                </a>
+                                </a>` : ''}
                             </div>
                             <div id="low-stock-alerts" class="space-y-3">
                                 <div class="text-center text-gray-500 py-8">
@@ -159,18 +175,14 @@
                         </div>
                     </div>
 
+                    ${quickActions.length > 0 ? `
                     <!-- Quick Actions -->
                     <div class="bg-white rounded-lg shadow-sm p-6 mt-6">
                         <h2 class="text-lg font-semibold mb-4">Thao tác nhanh</h2>
                         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
-                            ${this.renderQuickAction('point_of_sale', 'Bán hàng', '/src/pages/sales/pos.html')}
-                            ${this.renderQuickAction('move_to_inbox', 'Nhập hàng', '/src/pages/purchase/receipts-form.html')}
-                            ${this.renderQuickAction('local_shipping', 'Chuyển kho', '/src/pages/inventory/transfers-form.html')}
-                            ${this.renderQuickAction('fact_check', 'Kiểm kê', '/src/pages/inventory/stocktakes-form.html')}
-                            ${this.renderQuickAction('bar_chart', 'Báo cáo', '/src/pages/reports/revenue.html')}
-                            ${this.renderQuickAction('medication', 'Thuốc', '/src/pages/catalog/drugs-list.html')}
+                            ${quickActions.map(action => this.renderQuickAction(action.icon, action.title, action.url)).join('')}
                         </div>
-                    </div>
+                    </div>` : ''}
                 `;
             }
 
@@ -207,21 +219,29 @@
                 const branchId = Auth.getCurrentBranch();
                 const today = Utils.getTodayForAPI();
                 const revenueBranchId = branchId || 1;
+                const canViewRevenue = Auth.hasRole('AD');
+                const canViewInvoices = Auth.hasPermission('SALE_CREATE');
+                const canViewInventory = Auth.hasPermission('INVENTORY_MANAGE');
 
                 try {
                     const [revenueRes, alertsRes, expiryRes, invoicesRes] = await Promise.all([
-                        SalesAPI.getDailyRevenue(revenueBranchId, today),
-                        InventoryAPI.getLowStockAlerts(branchId ? { branchId, status: 'OPEN' } : { status: 'OPEN' }),
-                        InventoryAPI.getExpiryAlerts(branchId ? { branchId } : {}),
-                        SalesAPI.getInvoices({ page: 1, pageSize: 5 })
+                        canViewRevenue ? SalesAPI.getDailyRevenue(revenueBranchId, today) : Promise.resolve(null),
+                        canViewInventory ? InventoryAPI.getLowStockAlerts(branchId ? { branchId, status: 'OPEN' } : { status: 'OPEN' }) : Promise.resolve(null),
+                        canViewInventory ? InventoryAPI.getExpiryAlerts(branchId ? { branchId } : {}) : Promise.resolve(null),
+                        canViewInvoices ? SalesAPI.getInvoices({ page: 1, pageSize: 5 }) : Promise.resolve(null)
                     ]);
 
-                    if (revenueRes.success) {
+                    if (canViewRevenue && revenueRes?.success) {
                         this.stats.todayRevenue = Number(revenueRes.data?.revenue ?? revenueRes.data?.totalRevenue ?? 0);
                         document.getElementById('stat-todayRevenue').textContent = Utils.formatCurrency(this.stats.todayRevenue);
                     }
 
-                    if (invoicesRes.success) {
+                    if (!canViewInvoices) {
+                        const container = document.getElementById('recent-invoices');
+                        if (container) {
+                            container.innerHTML = '<p class="text-center text-gray-500 py-8">Không thuộc phạm vi quyền của bạn</p>';
+                        }
+                    } else if (invoicesRes?.success) {
                         const invoices = Array.isArray(invoicesRes.data)
                             ? invoicesRes.data
                             : (invoicesRes.data?.items || []);
@@ -232,21 +252,30 @@
                         this.renderRecentInvoices([]);
                     }
 
-                    if (alertsRes.success) {
-                        const alerts = Array.isArray(alertsRes.data)
-                            ? alertsRes.data
-                            : (alertsRes.data?.items || []);
-                        this.stats.lowStockItems = alerts.length;
-                        document.getElementById('stat-lowStockItems').textContent = this.stats.lowStockItems;
-                        this.renderLowStockAlerts(alerts);
-                    }
+                    if (!canViewInventory) {
+                        const container = document.getElementById('low-stock-alerts');
+                        if (container) {
+                            container.innerHTML = '<p class="text-center text-gray-500 py-8">Không thuộc phạm vi quyền của bạn</p>';
+                        }
+                    } else {
+                        if (alertsRes?.success) {
+                            const alerts = Array.isArray(alertsRes.data)
+                                ? alertsRes.data
+                                : (alertsRes.data?.items || []);
+                            this.stats.lowStockItems = alerts.length;
+                            document.getElementById('stat-lowStockItems').textContent = this.stats.lowStockItems;
+                            this.renderLowStockAlerts(alerts);
+                        } else {
+                            this.renderLowStockAlerts([]);
+                        }
 
-                    if (expiryRes.success) {
-                        const expiryAlerts = Array.isArray(expiryRes.data)
-                            ? expiryRes.data
-                            : (expiryRes.data?.items || []);
-                        this.stats.expiringItems = expiryAlerts.length;
-                        document.getElementById('stat-expiringItems').textContent = this.stats.expiringItems;
+                        if (expiryRes?.success) {
+                            const expiryAlerts = Array.isArray(expiryRes.data)
+                                ? expiryRes.data
+                                : (expiryRes.data?.items || []);
+                            this.stats.expiringItems = expiryAlerts.length;
+                            document.getElementById('stat-expiringItems').textContent = this.stats.expiringItems;
+                        }
                     }
 
                     // Load charts
