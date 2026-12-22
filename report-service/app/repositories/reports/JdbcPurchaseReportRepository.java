@@ -51,21 +51,25 @@ public class JdbcPurchaseReportRepository implements PurchaseReportRepository {
         StringBuilder sql = new StringBuilder("""
             SELECT 
                 po.PurchaseOrderId,
-                po.PurchaseOrderCode,
+                po.OrderCode AS PurchaseOrderCode,
                 po.OrderDate,
                 po.SupplierId,
                 s.SupplierName,
                 po.BranchId,
                 b.BranchName,
                 po.Status,
-                po.TotalAmount,
-                COALESCE(po.PaidAmount, 0) AS PaidAmount,
-                (po.TotalAmount - COALESCE(po.PaidAmount, 0)) AS DebtAmount,
+                COALESCE((SELECT SUM(pod.QuantityBase * pod.ExpectedUnitCost)
+                          FROM purchase.PurchaseOrderDetails pod
+                          WHERE pod.PurchaseOrderId = po.PurchaseOrderId), 0) AS TotalAmount,
+                CAST(0 AS DECIMAL(18,2)) AS PaidAmount,
+                COALESCE((SELECT SUM(pod.QuantityBase * pod.ExpectedUnitCost)
+                          FROM purchase.PurchaseOrderDetails pod
+                          WHERE pod.PurchaseOrderId = po.PurchaseOrderId), 0) AS DebtAmount,
                 (SELECT COUNT(*) FROM purchase.PurchaseOrderDetails pod 
                  WHERE pod.PurchaseOrderId = po.PurchaseOrderId) AS ItemCount,
-                po.CreatedAt
+                po.OrderDate AS CreatedAt
             FROM purchase.PurchaseOrders po
-            INNER JOIN purchase.Suppliers s ON s.SupplierId = po.SupplierId
+            INNER JOIN catalog.Suppliers s ON s.SupplierId = po.SupplierId
             INNER JOIN catalog.Branches b ON b.BranchId = po.BranchId
             WHERE 1=1
         """);
@@ -129,10 +133,14 @@ public class JdbcPurchaseReportRepository implements PurchaseReportRepository {
      * Map ResultSet row to PurchaseReportItem model
      */
     private PurchaseReportItem mapResultSetToItem(ResultSet rs) throws SQLException {
+        Timestamp orderDateTs = rs.getTimestamp("OrderDate");
+        Instant orderDate = orderDateTs != null ? orderDateTs.toInstant() : Instant.now();
+        Timestamp createdAtTs = rs.getTimestamp("CreatedAt");
+        Instant createdAt = createdAtTs != null ? createdAtTs.toInstant() : orderDate;
         return new PurchaseReportItem(
                 rs.getLong("PurchaseOrderId"),
                 rs.getString("PurchaseOrderCode"),
-                rs.getTimestamp("OrderDate").toInstant(),
+                orderDate,
                 rs.getLong("SupplierId"),
                 rs.getString("SupplierName"),
                 rs.getInt("BranchId"),
@@ -142,7 +150,7 @@ public class JdbcPurchaseReportRepository implements PurchaseReportRepository {
                 rs.getBigDecimal("PaidAmount"),
                 rs.getBigDecimal("DebtAmount"),
                 rs.getInt("ItemCount"),
-                rs.getTimestamp("CreatedAt").toInstant()
+                createdAt
         );
     }
 }

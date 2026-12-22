@@ -158,12 +158,12 @@
             async loadBranches() {
                 try {
                     const response = await api.catalog.branches.list('page=1&limit=1000&status=ACTIVE');
-                    const branches = response.data || [];
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('branchFilter');
                     branches.forEach(branch => {
                         const option = document.createElement('option');
-                        option.value = branch.id;
-                        option.textContent = branch.name;
+                        option.value = branch.id ?? branch.branchId;
+                        option.textContent = branch.name ?? branch.branchName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -184,9 +184,17 @@
                     params.append('limit', this.filters.limit);
 
                     const response = await api.inventory.adjustments.list(params.toString());
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
+                    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const stats = response.data?.stats || {
+                        total: items.length,
+                        pending: items.filter(i => i.status === 'PENDING' || i.status === 'DRAFT' || i.status === 'CHO_DUYET').length,
+                        approved: items.filter(i => i.status === 'APPROVED' || i.status === 'DA_DUYET').length,
+                        rejected: items.filter(i => i.status === 'REJECTED' || i.status === 'CANCELLED' || i.status === 'DA_HUY').length
+                    };
                     
-                    this.updateStats(response.stats || {});
-                    this.renderTable(response.data || [], response.pagination || {});
+                    this.updateStats(stats);
+                    this.renderTable(items, response.data?.pagination || { total: response.data?.total ?? items.length });
                 } catch (error) {
                     console.error('Load adjustments error:', error);
                     showToast('Không thể tải danh sách điều chỉnh', 'error');
@@ -241,7 +249,7 @@
                     { 
                         key: 'itemCount', 
                         label: 'Số lượng',
-                        render: (value) => `<span class="font-medium">${value} món</span>`
+                        render: (value) => `<span class="font-medium">${value ?? 0} món</span>`
                     },
                     { 
                         key: 'reason', 
@@ -304,16 +312,20 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'tableContainer',
                     columns,
                     data,
-                    pagination,
+                    total: pagination?.total ?? data.length,
+                    page: this.filters.page,
+                    pageSize: this.filters.limit,
+                    searchable: false,
                     onPageChange: (page) => {
                         this.filters.page = page;
                         this.loadAdjustments();
                     }
                 });
 
-                document.getElementById('tableContainer').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {

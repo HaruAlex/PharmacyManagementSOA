@@ -8,17 +8,23 @@ const Utils = {
      * Format number as currency (VND)
      */
     formatCurrency(amount) {
+        if (amount === null || amount === undefined || amount === '' || Number.isNaN(Number(amount))) {
+            return '0 ₫';
+        }
         return new Intl.NumberFormat('vi-VN', {
             style: 'currency',
             currency: 'VND'
-        }).format(amount);
+        }).format(Number(amount));
     },
 
     /**
      * Format number with thousand separators
      */
     formatNumber(number) {
-        return new Intl.NumberFormat('vi-VN').format(number);
+        if (number === null || number === undefined || number === '' || Number.isNaN(Number(number))) {
+            return '0';
+        }
+        return new Intl.NumberFormat('vi-VN').format(Number(number));
     },
 
     /**

@@ -156,12 +156,12 @@
             async loadSuppliers() {
                 try {
                     const response = await api.catalog.suppliers.list('page=1&limit=1000&status=ACTIVE');
-                    const suppliers = response.data || [];
+                    const suppliers = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('supplierFilter');
                     suppliers.forEach(supplier => {
                         const option = document.createElement('option');
-                        option.value = supplier.id;
-                        option.textContent = supplier.name;
+                        option.value = supplier.id ?? supplier.supplierId;
+                        option.textContent = supplier.name ?? supplier.supplierName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -181,9 +181,17 @@
                     params.append('limit', this.filters.limit);
 
                     const response = await api.purchase.supplierReturns.list(params.toString());
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
+                    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const stats = response.data?.stats || {
+                        total: items.length,
+                        pending: items.filter(i => i.status === 'PENDING' || i.status === 'DRAFT').length,
+                        completed: items.filter(i => i.status === 'COMPLETED').length,
+                        totalAmount: items.reduce((s, i) => s + Number(i.totalAmount ?? 0), 0)
+                    };
                     
-                    this.updateStats(response.stats || {});
-                    this.renderTable(response.data || [], response.pagination || {});
+                    this.updateStats(stats);
+                    this.renderTable(items, response.data?.pagination || { total: response.data?.total ?? items.length });
                 } catch (error) {
                     console.error('Load supplier returns error:', error);
                     showToast('Không thể tải danh sách trả hàng NCC', 'error');
@@ -235,12 +243,12 @@
                     { 
                         key: 'itemCount', 
                         label: 'Số lượng',
-                        render: (value) => `<span class="font-medium">${value} món</span>`
+                        render: (value) => `<span class="font-medium">${value ?? 0} món</span>`
                     },
                     { 
                         key: 'totalAmount', 
                         label: 'Tổng tiền',
-                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value)}</span>`
+                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value ?? 0)}</span>`
                     },
                     { 
                         key: 'status', 
@@ -303,16 +311,20 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'tableContainer',
                     columns,
                     data,
-                    pagination,
+                    total: pagination?.total ?? data.length,
+                    page: this.filters.page,
+                    pageSize: this.filters.limit,
+                    searchable: false,
                     onPageChange: (page) => {
                         this.filters.page = page;
                         this.loadSupplierReturns();
                     }
                 });
 
-                document.getElementById('tableContainer').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {

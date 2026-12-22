@@ -47,40 +47,38 @@ public class JdbcStockTransferReportRepository implements StockTransferReportRep
     public List<StockTransferRecord> findAllTransfers() {
         String sql = """
             SELECT 
-                st.StockTransferId,
+                st.TransferId,
                 st.TransferCode,
-                st.SourceBranchId,
+                st.FromBranchId,
                 sb.BranchName AS SourceBranchName,
-                st.DestinationBranchId,
+                st.ToBranchId,
                 db.BranchName AS DestinationBranchName,
-                std.DrugId,
+                dl.DrugId,
                 d.DrugCode,
                 d.DrugName,
                 u.UnitName,
                 dl.LotNumber,
-                std.QuantityBase AS ShippedQuantity,
-                COALESCE(str.ReceivedQuantityBase, 0) AS ReceivedQuantity,
-                dl.PurchaseCostBase AS UnitCost,
-                st.ShippedDate,
-                st.ReceivedDate,
+                std.QuantitySent AS ShippedQuantity,
+                COALESCE(std.QuantityReceived, 0) AS ReceivedQuantity,
+                dl.UnitCostBase AS UnitCost,
+                st.SentAt,
+                st.ReceivedAt,
                 st.Note
             FROM inventory.StockTransfers st
             INNER JOIN inventory.StockTransferDetails std 
-                ON std.StockTransferId = st.StockTransferId
-            LEFT JOIN inventory.StockTransferReceives str 
-                ON str.StockTransferDetailId = std.StockTransferDetailId
+                ON std.TransferId = st.TransferId
             INNER JOIN inventory.DrugLots dl 
-                ON dl.LotId = std.LotId
+                ON dl.LotId = std.FromLotId
             INNER JOIN catalog.Drugs d 
-                ON d.DrugId = std.DrugId
+                ON d.DrugId = dl.DrugId
             INNER JOIN catalog.Units u 
                 ON u.UnitId = d.BaseUnitId
             INNER JOIN catalog.Branches sb 
-                ON sb.BranchId = st.SourceBranchId
+                ON sb.BranchId = st.FromBranchId
             INNER JOIN catalog.Branches db 
-                ON db.BranchId = st.DestinationBranchId
+                ON db.BranchId = st.ToBranchId
             WHERE st.Status NOT IN ('CANCELLED', 'REJECTED')
-            ORDER BY st.RequestedDate DESC, st.StockTransferId, std.StockTransferDetailId
+            ORDER BY COALESCE(st.SentAt, st.ReceivedAt) DESC, st.TransferId, std.TransferDetailId
         """;
         
         return database.withConnection(connection -> {
@@ -104,11 +102,11 @@ public class JdbcStockTransferReportRepository implements StockTransferReportRep
      * Map ResultSet row to StockTransferRecord model (detail level)
      */
     private StockTransferRecord mapResultSetToTransfer(ResultSet rs) throws SQLException {
-        String transferId = "TRF-" + rs.getLong("StockTransferId");
+        String transferId = "TRF-" + rs.getLong("TransferId");
         String transferCode = rs.getString("TransferCode");
-        int sourceBranchId = rs.getInt("SourceBranchId");
+        int sourceBranchId = rs.getInt("FromBranchId");
         String sourceBranchName = rs.getString("SourceBranchName");
-        int targetBranchId = rs.getInt("DestinationBranchId");
+        int targetBranchId = rs.getInt("ToBranchId");
         String targetBranchName = rs.getString("DestinationBranchName");
         
         long drugId = rs.getLong("DrugId");
@@ -124,10 +122,10 @@ public class JdbcStockTransferReportRepository implements StockTransferReportRep
         java.math.BigDecimal unitCostBD = java.math.BigDecimal.valueOf(unitCost);
         
         // Convert SQL Timestamp to Instant
-        java.sql.Timestamp shippedTs = rs.getTimestamp("ShippedDate");
+        java.sql.Timestamp shippedTs = rs.getTimestamp("SentAt");
         java.time.Instant shippedAt = shippedTs != null ? shippedTs.toInstant() : null;
         
-        java.sql.Timestamp receivedTs = rs.getTimestamp("ReceivedDate");
+        java.sql.Timestamp receivedTs = rs.getTimestamp("ReceivedAt");
         java.time.Instant receivedAt = receivedTs != null ? receivedTs.toInstant() : null;
         
         String note = rs.getString("Note");

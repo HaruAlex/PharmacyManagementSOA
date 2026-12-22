@@ -33,7 +33,7 @@ import services.ReportExportService;
 public class InventoryReportController extends Controller {
 
     private static final Set<String> ALLOWED_ROLES = Set.of(
-            "WH", "AD", "PH", "MANAGER", "ADMIN", "WAREHOUSE", "PHARMACIST"
+            "WH", "SP", "AD", "PH", "MANAGER", "ADMIN", "WAREHOUSE", "PHARMACIST"
     );
 
     private final InventoryReportService reportService;

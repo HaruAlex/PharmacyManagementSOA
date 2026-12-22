@@ -100,12 +100,12 @@
             async loadSuppliers() {
                 try {
                     const response = await api.catalog.suppliers.list('page=1&limit=1000&status=ACTIVE');
-                    const suppliers = response.data || [];
+                    const suppliers = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('supplierFilter');
                     suppliers.forEach(supplier => {
                         const option = document.createElement('option');
-                        option.value = supplier.id;
-                        option.textContent = supplier.name;
+                        option.value = supplier.id ?? supplier.supplierId;
+                        option.textContent = supplier.name ?? supplier.supplierName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -117,17 +117,54 @@
                 try {
                     const params = new URLSearchParams();
                     if (this.filters.supplierId) params.append('supplierId', this.filters.supplierId);
-                    if (this.filters.debtStatus) params.append('debtStatus', this.filters.debtStatus);
+                    if (this.filters.debtStatus === 'HAS_DEBT') params.append('onlyWithDebt', 'true');
 
                     const response = await api.reports.supplierDebt.getSummary(params.toString());
+                    if (!response.success) {
+                        throw new Error(response.error || 'Không thể tải báo cáo công nợ');
+                    }
+                    const payload = response.data || {};
+                    let items = Array.isArray(payload.items) ? payload.items : [];
+                    if (this.filters.debtStatus === 'NO_DEBT') {
+                        items = items.filter(i => Number(i.currentDebt ?? 0) <= 0);
+                    }
+                    const summary = payload.summary || {
+                        totalSuppliers: items.length,
+                        totalPurchased: items.reduce((s, i) => s + Number(i.totalPurchased ?? 0), 0),
+                        totalPaid: items.reduce((s, i) => s + Number(i.totalPaid ?? 0), 0),
+                        totalDebt: items.reduce((s, i) => s + Number(i.currentDebt ?? 0), 0)
+                    };
+
+                    const details = items.map(item => ({
+                        ...item,
+                        totalPurchase: Number(item.totalPurchased ?? item.totalPurchase ?? 0),
+                        totalPaid: Number(item.totalPaid ?? 0),
+                        debtAmount: Number(item.currentDebt ?? item.debtAmount ?? 0),
+                        overdueAmount: Number(item.overdueAmount ?? 0)
+                    }));
+                    const topDebtors = [...details].sort((a, b) => b.debtAmount - a.debtAmount).slice(0, 10);
+                    const alerts = details
+                        .filter(d => d.debtAmount > 0)
+                        .map(d => ({
+                            severity: d.pendingOrdersCount > 0 ? 'MEDIUM' : 'LOW',
+                            supplierName: d.supplierName,
+                            message: `${d.pendingOrdersCount || 0} đơn đặt hàng đang chờ xử lý`,
+                            debtAmount: d.debtAmount,
+                            overdueDays: 0
+                        }));
                     
-                    this.renderSummaryStats(response.summary || {});
-                    this.renderDebtChart(response.topDebtors || []);
-                    this.renderDebtAlerts(response.alerts || []);
-                    this.renderDebtTable(response.details || []);
+                    this.renderSummaryStats({
+                        totalDebt: summary.totalDebt ?? 0,
+                        totalPaid: summary.totalPaid ?? 0,
+                        overdueDebt: 0,
+                        supplierCount: details.filter(d => d.debtAmount > 0).length
+                    });
+                    this.renderDebtChart(topDebtors);
+                    this.renderDebtAlerts(alerts);
+                    this.renderDebtTable(details);
                 } catch (error) {
                     console.error('Load supplier debt report error:', error);
-                    showToast('Không thể tải báo cáo công nợ', 'error');
+                    showToast('Không thể tải báo cáo công nợ: ' + (error.message || ''), 'error');
                 }
             }
 
@@ -269,9 +306,9 @@
                         render: (value) => value ? formatDate(value) : '-'
                     },
                     { 
-                        key: 'paymentTermDays', 
-                        label: 'Hạn TT',
-                        render: (value) => `${value || 0} ngày`
+                        key: 'pendingOrdersCount', 
+                        label: 'Đơn chờ',
+                        render: (value) => `${value ?? 0}`
                     },
                     {
                         key: 'actions',
@@ -294,12 +331,14 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'debtTable',
                     columns,
                     data,
+                    searchable: false,
                     pagination: null
                 });
 
-                document.getElementById('debtTable').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {

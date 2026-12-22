@@ -124,9 +124,10 @@
             async loadBranches() {
                 try {
                     const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('branchFilter');
                     select.innerHTML = '<option value="">Tất cả chi nhánh</option>' +
-                        response.data.items.map(b => `<option value="${b.branchId}">${b.branchName}</option>`).join('');
+                        branches.map(b => `<option value="${b.id ?? b.branchId}">${b.name ?? b.branchName}</option>`).join('');
                 } catch (error) {
                     console.error('Error:', error);
                 }
@@ -142,15 +143,25 @@
 
             async loadReport() {
                 try {
-                    const response = await API.Report.getDrugSalesReport(this.filters);
-                    const data = response.data;
+                    const params = {
+                        from: this.filters.startDate,
+                        to: this.filters.endDate,
+                        branchId: this.filters.branchId,
+                        limit: this.filters.top,
+                        sort: 'fast'
+                    };
+                    const response = await API.Report.getDrugSalesReport(params);
+                    if (!response.success) {
+                        throw new Error(response.error || 'Không thể tải báo cáo thuốc bán chạy');
+                    }
+                    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
 
-                    this.renderCharts(data.items || []);
-                    this.renderTable(data.items || []);
+                    this.renderCharts(items);
+                    this.renderTable(items);
 
                 } catch (error) {
                     console.error('Error:', error);
-                    showToast('Lỗi khi tải báo cáo', 'error');
+                    showToast('Lỗi khi tải báo cáo: ' + (error.message || ''), 'error');
                 }
             }
 
@@ -223,31 +234,37 @@
                     { 
                         key: 'quantitySold', 
                         label: 'SL bán',
-                        render: (value) => `<span class="font-semibold">${value.toLocaleString()}</span>`
+                        render: (value) => `<span class="font-semibold">${Number(value ?? 0).toLocaleString()}</span>`
                     },
                     { 
                         key: 'revenue', 
                         label: 'Doanh thu',
-                        render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value)}</span>`
+                        render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value ?? 0)}</span>`
                     },
                     { 
                         key: 'profit', 
                         label: 'Lợi nhuận',
-                        render: (value) => `<span class="font-semibold text-blue-600">${formatCurrency(value)}</span>`
+                        render: (value) => `<span class="font-semibold text-blue-600">${formatCurrency(value ?? 0)}</span>`
                     },
-                    { key: 'orderCount', label: 'Số đơn' }
+                    { 
+                        key: 'orderCount', 
+                        label: 'Số đơn',
+                        render: (value) => value ?? 0
+                    }
                 ];
 
                 this.table = new DataTable({
+                    containerId: 'tableContainer',
                     columns,
                     data: items,
                     total: items.length,
                     page: 1,
-                    pageSize: items.length,
+                    pageSize: Math.max(1, items.length),
+                    searchable: false,
                     showPagination: false
                 });
 
-                document.getElementById('tableContainer').innerHTML = this.table.render();
+                this.table.render();
             }
 
             async exportReport() {

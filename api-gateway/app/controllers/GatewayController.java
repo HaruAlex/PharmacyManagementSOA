@@ -40,7 +40,7 @@ public class GatewayController extends Controller {
 
     private static final Set<String> HOP_BY_HOP_HEADERS = Set.of(
             "connection", "keep-alive", "proxy-authenticate", "proxy-authorization",
-            "te", "trailer", "transfer-encoding", "upgrade", "content-length");
+            "te", "trailer", "transfer-encoding", "upgrade", "content-length", "content-type");
 
     private final ServiceResolver resolver;
     private final WSClient wsClient;

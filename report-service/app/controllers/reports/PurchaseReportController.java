@@ -32,7 +32,7 @@ import java.util.concurrent.CompletionStage;
 public class PurchaseReportController extends Controller {
 
     private static final Set<String> ALLOWED_ROLES = Set.of(
-            "PU", "AD", "MANAGER", "ADMIN", "PURCHASER"
+            "PU", "WH", "AD", "MANAGER", "ADMIN", "PURCHASER"
     );
 
     private final PurchaseReportService reportService;

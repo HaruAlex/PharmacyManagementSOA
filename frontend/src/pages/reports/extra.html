@@ -32,6 +32,11 @@
             </div>
         </div>`);
 
+    const today = new Date();
+    const monthAgo = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+    document.getElementById('from').value = monthAgo.toISOString().split('T')[0];
+    document.getElementById('to').value = today.toISOString().split('T')[0];
+
     async function load() {
         try {
             const params = {};
@@ -55,17 +60,23 @@
             else if (report === 'comparison') response = await API.Report.getBranchComparison(params);
             else if (report === 'dashboard') response = await API.Report.getDashboard(params);
             else response = await API.Report.getPrescriptionJournal(params);
-            const payload = response.data?.items || response.data?.data || response.data || [];
+            if (!response.success) {
+                throw new Error(response.error || 'Không thể tải báo cáo');
+            }
+            const payload = response.data?.items || response.data?.branches || response.data?.data || response.data || [];
             const rows = Array.isArray(payload) ? payload : [payload];
-            const keys = rows.length ? Object.keys(rows[0]).filter(k => typeof rows[0][k] !== 'object') : [];
+            const keys = rows.length ? Object.keys(rows[0]).filter(k => rows[0][k] === null || typeof rows[0][k] !== 'object') : [];
             document.getElementById('head').innerHTML = keys.length
                 ? `<tr>${keys.map(k => `<th class="px-4 py-3 text-left">${k}</th>`).join('')}</tr>`
                 : '';
-            document.getElementById('body').innerHTML = rows.map(row =>
-                `<tr class="border-t">${keys.map(k => `<td class="px-4 py-3">${row[k] ?? '-'}</td>`).join('')}</tr>`
-            ).join('');
+            document.getElementById('body').innerHTML = rows.length && keys.length
+                ? rows.map(row =>
+                    `<tr class="border-t">${keys.map(k => `<td class="px-4 py-3">${row[k] ?? '-'}</td>`).join('')}</tr>`
+                ).join('')
+                : '<tr><td class="px-4 py-8 text-center text-gray-500">Không có dữ liệu</td></tr>';
         } catch (error) {
-            showToast('Không thể tải báo cáo', 'error');
+            console.error('Report error:', error);
+            showToast('Không thể tải báo cáo: ' + (error.message || ''), 'error');
         }
     }
     document.getElementById('load').addEventListener('click', load);

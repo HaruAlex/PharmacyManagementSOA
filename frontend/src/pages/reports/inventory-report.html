@@ -102,12 +102,12 @@
             async loadBranches() {
                 try {
                     const response = await api.catalog.branches.list('page=1&limit=1000&status=ACTIVE');
-                    const branches = response.data || [];
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('branchFilter');
                     branches.forEach(branch => {
                         const option = document.createElement('option');
-                        option.value = branch.id;
-                        option.textContent = branch.name;
+                        option.value = branch.id ?? branch.branchId;
+                        option.textContent = branch.name ?? branch.branchName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -122,14 +122,36 @@
                     if (this.filters.status) params.append('status', this.filters.status);
 
                     const response = await api.reports.inventory.getSummary(params.toString());
+                    if (!response.success) {
+                        throw new Error(response.error || 'Không thể tải báo cáo tồn kho');
+                    }
+                    const payload = response.data || {};
+                    const items = Array.isArray(payload.items) ? payload.items : [];
+                    const summary = payload.summary || {
+                        totalItems: items.length,
+                        totalOpeningStock: items.reduce((s, i) => s + Number(i.openingStock || 0), 0),
+                        totalInboundStock: items.reduce((s, i) => s + Number(i.inboundStock || 0), 0),
+                        totalOutboundStock: items.reduce((s, i) => s + Number(i.outboundStock || 0), 0),
+                        totalClosingStock: items.reduce((s, i) => s + Number(i.closingStock || 0), 0)
+                    };
+
+                    const branchMap = new Map();
+                    for (const item of items) {
+                        const name = item.branchName || `CN #${item.branchId}`;
+                        branchMap.set(name, (branchMap.get(name) || 0) + Number(item.closingStock || 0));
+                    }
+                    const byBranch = Array.from(branchMap.entries()).map(([branchName, totalValue]) => ({
+                        branchName,
+                        totalValue
+                    }));
                     
-                    this.renderSummaryStats(response.summary || {});
-                    this.renderValueChart(response.byBranch || []);
-                    this.renderStatusChart(response.byStatus || {});
-                    this.renderInventoryTable(response.details || []);
+                    this.renderSummaryStats(summary);
+                    this.renderValueChart(byBranch);
+                    this.renderStatusChart(summary);
+                    this.renderInventoryTable(items);
                 } catch (error) {
                     console.error('Load inventory report error:', error);
-                    showToast('Không thể tải báo cáo tồn kho', 'error');
+                    showToast('Không thể tải báo cáo tồn kho: ' + (error.message || ''), 'error');
                 }
             }
 
@@ -137,23 +159,23 @@
                 document.getElementById('summaryStats').innerHTML = `
                     <div class="bg-gradient-to-br from-blue-500 to-blue-600 rounded-lg shadow p-6 text-white">
                         <i class="fas fa-box text-3xl opacity-80 mb-2"></i>
-                        <p class="text-3xl font-bold">${summary.totalItems || 0}</p>
-                        <p class="text-sm opacity-80">Tổng sản phẩm</p>
+                        <p class="text-3xl font-bold">${summary.totalItems ?? 0}</p>
+                        <p class="text-sm opacity-80">Tổng mặt hàng</p>
                     </div>
                     <div class="bg-gradient-to-br from-green-500 to-green-600 rounded-lg shadow p-6 text-white">
-                        <i class="fas fa-dollar-sign text-3xl opacity-80 mb-2"></i>
-                        <p class="text-2xl font-bold">${formatCurrency(summary.totalValue || 0)}</p>
-                        <p class="text-sm opacity-80">Tổng giá trị</p>
+                        <i class="fas fa-arrow-down text-3xl opacity-80 mb-2"></i>
+                        <p class="text-3xl font-bold">${Number(summary.totalInboundStock ?? 0).toLocaleString('vi-VN')}</p>
+                        <p class="text-sm opacity-80">Tổng nhập</p>
                     </div>
                     <div class="bg-gradient-to-br from-yellow-500 to-yellow-600 rounded-lg shadow p-6 text-white">
-                        <i class="fas fa-exclamation-triangle text-3xl opacity-80 mb-2"></i>
-                        <p class="text-3xl font-bold">${summary.lowStockCount || 0}</p>
-                        <p class="text-sm opacity-80">Sắp hết hàng</p>
+                        <i class="fas fa-arrow-up text-3xl opacity-80 mb-2"></i>
+                        <p class="text-3xl font-bold">${Number(summary.totalOutboundStock ?? 0).toLocaleString('vi-VN')}</p>
+                        <p class="text-sm opacity-80">Tổng xuất</p>
                     </div>
-                    <div class="bg-gradient-to-br from-red-500 to-red-600 rounded-lg shadow p-6 text-white">
-                        <i class="fas fa-calendar-times text-3xl opacity-80 mb-2"></i>
-                        <p class="text-3xl font-bold">${summary.nearExpiryCount || 0}</p>
-                        <p class="text-sm opacity-80">Gần hết hạn</p>
+                    <div class="bg-gradient-to-br from-purple-500 to-purple-600 rounded-lg shadow p-6 text-white">
+                        <i class="fas fa-warehouse text-3xl opacity-80 mb-2"></i>
+                        <p class="text-3xl font-bold">${Number(summary.totalClosingStock ?? 0).toLocaleString('vi-VN')}</p>
+                        <p class="text-sm opacity-80">Tồn cuối kỳ</p>
                     </div>
                 `;
             }
@@ -176,7 +198,7 @@
                         plugins: {
                             tooltip: {
                                 callbacks: {
-                                    label: (context) => formatCurrency(context.parsed)
+                                    label: (context) => `${context.label}: ${Number(context.parsed || 0).toLocaleString('vi-VN')}`
                                 }
                             }
                         }
@@ -184,22 +206,22 @@
                 });
             }
 
-            renderStatusChart(statusData) {
+            renderStatusChart(summary) {
                 if (this.charts.status) this.charts.status.destroy();
 
                 const ctx = document.getElementById('statusChart');
                 this.charts.status = new Chart(ctx, {
                     type: 'doughnut',
                     data: {
-                        labels: ['Còn hàng', 'Sắp hết', 'Hết hàng', 'Gần hết hạn'],
+                        labels: ['Tồn đầu kỳ', 'Nhập trong kỳ', 'Xuất trong kỳ', 'Tồn cuối kỳ'],
                         datasets: [{
                             data: [
-                                statusData.inStock || 0,
-                                statusData.lowStock || 0,
-                                statusData.outOfStock || 0,
-                                statusData.nearExpiry || 0
+                                Number(summary.totalOpeningStock ?? 0),
+                                Number(summary.totalInboundStock ?? 0),
+                                Number(summary.totalOutboundStock ?? 0),
+                                Number(summary.totalClosingStock ?? 0)
                             ],
-                            backgroundColor: ['#10b981', '#f59e0b', '#ef4444', '#f97316']
+                            backgroundColor: ['#6366f1', '#10b981', '#f59e0b', '#3b82f6']
                         }]
                     }
                 });
@@ -210,49 +232,22 @@
                     { key: 'drugName', label: 'Tên thuốc' },
                     { key: 'drugCode', label: 'Mã thuốc' },
                     { key: 'branchName', label: 'Chi nhánh' },
-                    { 
-                        key: 'quantity', 
-                        label: 'Số lượng',
-                        render: (value, row) => {
-                            let colorClass = 'text-green-600';
-                            if (value <= row.minStock) colorClass = 'text-red-600';
-                            else if (value <= row.minStock * 1.5) colorClass = 'text-yellow-600';
-                            return `<span class="font-semibold ${colorClass}">${value}</span>`;
-                        }
-                    },
-                    { 
-                        key: 'unitPrice', 
-                        label: 'Đơn giá',
-                        render: (value) => formatCurrency(value)
-                    },
-                    { 
-                        key: 'totalValue', 
-                        label: 'Giá trị',
-                        render: (value) => `<span class="font-semibold text-blue-600">${formatCurrency(value)}</span>`
-                    },
-                    { 
-                        key: 'status', 
-                        label: 'Trạng thái',
-                        render: (value) => {
-                            const config = {
-                                'IN_STOCK': { class: 'bg-green-100 text-green-800', text: 'Còn hàng' },
-                                'LOW_STOCK': { class: 'bg-yellow-100 text-yellow-800', text: 'Sắp hết' },
-                                'OUT_OF_STOCK': { class: 'bg-red-100 text-red-800', text: 'Hết hàng' },
-                                'NEAR_EXPIRY': { class: 'bg-orange-100 text-orange-800', text: 'Gần hết hạn' }
-                            };
-                            const c = config[value] || config['IN_STOCK'];
-                            return `<span class="px-2 py-1 rounded text-xs font-medium ${c.class}">${c.text}</span>`;
-                        }
-                    }
+                    { key: 'unit', label: 'Đơn vị' },
+                    { key: 'openingStock', label: 'Đầu kỳ', render: (v) => Number(v ?? 0).toLocaleString('vi-VN') },
+                    { key: 'inboundStock', label: 'Nhập', render: (v) => `<span class="text-green-600 font-medium">${Number(v ?? 0).toLocaleString('vi-VN')}</span>` },
+                    { key: 'outboundStock', label: 'Xuất', render: (v) => `<span class="text-orange-600 font-medium">${Number(v ?? 0).toLocaleString('vi-VN')}</span>` },
+                    { key: 'closingStock', label: 'Cuối kỳ', render: (v) => `<span class="font-semibold text-blue-600">${Number(v ?? 0).toLocaleString('vi-VN')}</span>` }
                 ];
 
                 const table = new DataTable({
+                    containerId: 'inventoryTable',
                     columns,
                     data,
+                    searchable: false,
                     pagination: null
                 });
 
-                document.getElementById('inventoryTable').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {

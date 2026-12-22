@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
@@ -154,6 +154,7 @@
                     };
 
                     const response = await API.Sales.getInvoices(params);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
                     
                     const columns = [
                         { 
@@ -260,7 +261,7 @@
                         onPageSizeChange: (newPageSize) => this.loadInvoices(1, newPageSize)
                     });
 
-                    document.getElementById('tableContainer').innerHTML = this.table.render();
+                    this.table.render();
 
                 } catch (error) {
                     console.error('Error loading invoices:', error);

@@ -258,14 +258,14 @@
             async loadSuppliers() {
                 try {
                     const response = await api.catalog.suppliers.list('page=1&limit=1000&status=ACTIVE');
-                    const suppliers = response.data || [];
+                    const suppliers = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     
                     // Populate filter
                     const filterSelect = document.getElementById('supplierFilter');
                     suppliers.forEach(supplier => {
                         const option = document.createElement('option');
-                        option.value = supplier.id;
-                        option.textContent = supplier.name;
+                        option.value = supplier.id ?? supplier.supplierId;
+                        option.textContent = supplier.name ?? supplier.supplierName;
                         filterSelect.appendChild(option);
                     });
                     
@@ -273,8 +273,8 @@
                     const paymentSelect = document.getElementById('paymentSupplier');
                     suppliers.forEach(supplier => {
                         const option = document.createElement('option');
-                        option.value = supplier.id;
-                        option.textContent = `${supplier.name} (${supplier.code})`;
+                        option.value = supplier.id ?? supplier.supplierId;
+                        option.textContent = `${supplier.name ?? supplier.supplierName} (${supplier.code ?? supplier.supplierCode ?? ''})`;
                         paymentSelect.appendChild(option);
                     });
                 } catch (error) {
@@ -289,8 +289,9 @@
                 }
 
                 try {
-                    const debt = await api.purchase.suppliers.getDebt(supplierId);
-                    document.getElementById('currentDebt').textContent = formatCurrency(debt.totalDebt || 0);
+                    const res = await api.purchase.suppliers.getDebt(supplierId);
+                    const debt = res?.data || {};
+                    document.getElementById('currentDebt').textContent = formatCurrency(debt.totalDebt ?? debt.currentDebt ?? debt.debt ?? 0);
                     document.getElementById('debtInfo').classList.remove('hidden');
                 } catch (error) {
                     console.error('Load supplier debt error:', error);
@@ -310,9 +311,18 @@
                     params.append('limit', this.filters.limit);
 
                     const response = await api.purchase.supplierPayments.list(params.toString());
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
+                    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const stats = response.data?.stats || {
+                        total: items.length,
+                        pending: items.filter(i => i.status === 'PENDING' || i.status === 'DRAFT').length,
+                        paid: items.filter(i => i.status === 'PAID').length,
+                        totalPaid: items.filter(i => i.status === 'PAID').reduce((s, i) => s + Number(i.amount ?? 0), 0),
+                        totalDebt: 0
+                    };
                     
-                    this.updateStats(response.stats || {});
-                    this.renderTable(response.data || [], response.pagination || {});
+                    this.updateStats(stats);
+                    this.renderTable(items, response.data?.pagination || { total: response.data?.total ?? items.length });
                 } catch (error) {
                     console.error('Load payments error:', error);
                     showToast('Không thể tải danh sách thanh toán', 'error');
@@ -427,16 +437,20 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'tableContainer',
                     columns,
                     data,
-                    pagination,
+                    total: pagination?.total ?? data.length,
+                    page: this.filters.page,
+                    pageSize: this.filters.limit,
+                    searchable: false,
                     onPageChange: (page) => {
                         this.filters.page = page;
                         this.loadPayments();
                     }
                 });
 
-                document.getElementById('tableContainer').innerHTML = table.render();
+                table.render();
             }
 
             showPaymentModal() {
@@ -504,7 +518,8 @@
 
             async viewPayment(id) {
                 try {
-                    const payment = await api.purchase.supplierPayments.getById(id);
+                    const response = await api.purchase.supplierPayments.getById(id);
+                    const payment = response?.data ?? response;
                     // Show payment details modal or navigate to detail page
                     alert(JSON.stringify(payment, null, 2));
                 } catch (error) {

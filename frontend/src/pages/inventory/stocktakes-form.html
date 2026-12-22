@@ -38,7 +38,7 @@
             async loadBranches() {
                 try {
                     const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
-                    this.branches = response.data.items;
+                    this.branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                 } catch (error) {
                     console.error('Error:', error);
                 }
@@ -75,7 +75,7 @@
                                                 class="w-full px-4 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                                                 <option value="">Chọn chi nhánh</option>
                                                 ${this.branches.map(b => `
-                                                    <option value="${b.branchId}">${b.branchName}</option>
+                                                    <option value="${b.id ?? b.branchId}">${b.name ?? b.branchName}</option>
                                                 `).join('')}
                                             </select>
                                         </div>

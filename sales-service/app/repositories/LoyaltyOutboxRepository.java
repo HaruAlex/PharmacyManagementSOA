@@ -22,7 +22,7 @@ public class LoyaltyOutboxRepository {
 	public List<Event> claimBatch(int size) {
 		return database.withConnection(connection -> {
 			String sql = "WITH ready AS (" +
-					"SELECT TOP (?) o.OutboxId, o.EventId, o.EventType, o.CustomerId, o.InvoiceId, o.AmountPaid, o.RequestId " +
+					"SELECT TOP (?) o.OutboxId, o.EventId, o.EventType, o.CustomerId, o.InvoiceId, o.AmountPaid, o.RequestId, o.Status, o.LockedUntil " +
 					"FROM sales.LoyaltyOutbox o WITH (UPDLOCK, READPAST, ROWLOCK) " +
 					"WHERE ((o.Status = 'PENDING' AND o.NextAttemptAt <= SYSUTCDATETIME()) " +
 					"OR (o.Status = 'PROCESSING' AND o.LockedUntil < SYSUTCDATETIME())) " +

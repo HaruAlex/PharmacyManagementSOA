@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
@@ -107,6 +107,7 @@
                 try {
                     const params = { page, pageSize, ...this.filters };
                     const response = await API.Inventory.getStocktakes(params);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
                     
                     const columns = [
                         { key: 'stocktakeCode', label: 'Mã phiếu' },
@@ -157,7 +158,7 @@
                         onPageSizeChange: (newPageSize) => this.loadData(1, newPageSize)
                     });
 
-                    document.getElementById('tableContainer').innerHTML = this.table.render();
+                    this.table.render();
 
                 } catch (error) {
                     console.error('Error loading data:', error);

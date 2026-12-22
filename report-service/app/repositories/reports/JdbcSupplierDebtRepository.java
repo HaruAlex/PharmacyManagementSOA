@@ -50,22 +50,28 @@ public class JdbcSupplierDebtRepository implements SupplierDebtRepository {
     @Override
     public List<SupplierDebtItem> findSupplierDebt(SupplierDebtQuery query) {
         StringBuilder sql = new StringBuilder("""
-            SELECT 
-                s.SupplierId,
-                s.SupplierCode,
-                s.SupplierName,
-                s.ContactPerson,
-                s.Phone,
-                COALESCE(SUM(po.TotalAmount), 0) AS TotalPurchased,
-                COALESCE(SUM(po.PaidAmount), 0) AS TotalPaid,
-                COALESCE(SUM(po.TotalAmount - COALESCE(po.PaidAmount, 0)), 0) AS CurrentDebt,
-                COALESCE(SUM(CASE 
-                    WHEN po.Status NOT IN ('COMPLETED', 'CANCELLED') THEN 1 
-                    ELSE 0 
-                END), 0) AS PendingOrdersCount
-            FROM purchase.Suppliers s
-            LEFT JOIN purchase.PurchaseOrders po ON po.SupplierId = s.SupplierId
-            WHERE 1=1
+            WITH SupplierDebt AS (
+                SELECT 
+                    s.SupplierId,
+                    s.SupplierCode,
+                    s.SupplierName,
+                    s.ContactPerson,
+                    s.Phone,
+                    COALESCE((SELECT SUM(pr.TotalAmount)
+                              FROM purchase.PurchaseReceipts pr
+                              WHERE pr.SupplierId = s.SupplierId AND pr.Status = 'APPROVED'), 0) AS TotalPurchased,
+                    COALESCE((SELECT SUM(sp.Amount)
+                              FROM purchase.SupplierPayments sp
+                              WHERE sp.SupplierId = s.SupplierId AND sp.Status <> 'CANCELLED'), 0) AS TotalPaid,
+                    COALESCE((SELECT SUM(srd.QuantityBase * srd.UnitCostBase)
+                              FROM purchase.SupplierReturns sr
+                              INNER JOIN purchase.SupplierReturnDetails srd ON srd.SupplierReturnId = sr.SupplierReturnId
+                              WHERE sr.SupplierId = s.SupplierId AND sr.Status IN ('APPROVED','SHIPPED','COMPLETED')), 0) AS TotalReturned,
+                    COALESCE((SELECT COUNT(*)
+                              FROM purchase.PurchaseOrders po
+                              WHERE po.SupplierId = s.SupplierId AND po.Status NOT IN ('COMPLETED','CANCELLED')), 0) AS PendingOrdersCount
+                FROM catalog.Suppliers s
+                WHERE 1=1
         """);
         
         // Add filters
@@ -76,16 +82,30 @@ public class JdbcSupplierDebtRepository implements SupplierDebtRepository {
             sql.append(" AND (s.SupplierName LIKE ? OR s.SupplierCode LIKE ? OR s.ContactPerson LIKE ?)");
         }
         
-        sql.append(" GROUP BY s.SupplierId, s.SupplierCode, s.SupplierName, s.ContactPerson, s.Phone");
+        sql.append("""
+            )
+            SELECT
+                SupplierId,
+                SupplierCode,
+                SupplierName,
+                ContactPerson,
+                Phone,
+                TotalPurchased,
+                TotalPaid,
+                (TotalPurchased - TotalPaid - TotalReturned) AS CurrentDebt,
+                PendingOrdersCount
+            FROM SupplierDebt
+            WHERE 1=1
+        """);
         
-        // Having clause for minDebt and onlyWithDebt
+        // Debt filters
         if (query.getMinDebt() != null) {
-            sql.append(" HAVING COALESCE(SUM(po.TotalAmount - COALESCE(po.PaidAmount, 0)), 0) >= ?");
+            sql.append(" AND (TotalPurchased - TotalPaid - TotalReturned) >= ?");
         } else if (query.isOnlyWithDebt()) {
-            sql.append(" HAVING COALESCE(SUM(po.TotalAmount - COALESCE(po.PaidAmount, 0)), 0) > 0");
+            sql.append(" AND (TotalPurchased - TotalPaid - TotalReturned) > 0");
         }
         
-        sql.append(" ORDER BY CurrentDebt DESC, s.SupplierName");
+        sql.append(" ORDER BY CurrentDebt DESC, SupplierName");
         
         return database.withConnection(connection -> {
             List<SupplierDebtItem> items = new ArrayList<>();

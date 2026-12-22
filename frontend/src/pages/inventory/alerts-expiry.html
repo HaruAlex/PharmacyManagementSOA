@@ -92,9 +92,10 @@
             async loadBranches() {
                 try {
                     const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('branchFilter');
                     select.innerHTML = '<option value="">Tất cả chi nhánh</option>' +
-                        response.data.items.map(b => `<option value="${b.branchId}">${b.branchName}</option>`).join('');
+                        branches.map(b => `<option value="${b.id ?? b.branchId}">${b.name ?? b.branchName}</option>`).join('');
                 } catch (error) {
                     console.error('Error:', error);
                 }
@@ -104,6 +105,7 @@
                 try {
                     const params = { page, pageSize, ...this.filters };
                     const response = await API.Inventory.getExpiryAlerts(params);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
                     
                     const columns = [
                         { key: 'drugCode', label: 'Mã thuốc' },
@@ -181,7 +183,7 @@
                         onPageSizeChange: (newPageSize) => this.loadAlerts(1, newPageSize)
                     });
 
-                    document.getElementById('tableContainer').innerHTML = this.table.render();
+                    this.table.render();
 
                 } catch (error) {
                     console.error('Error:', error);

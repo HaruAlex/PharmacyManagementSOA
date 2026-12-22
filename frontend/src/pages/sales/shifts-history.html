@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="vi">
 <head>
     <meta charset="UTF-8">
@@ -148,6 +148,7 @@
                 try {
                     const params = { page, pageSize, ...this.filters };
                     const response = await API.Sales.getShifts(params);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
                     
                     const columns = [
                         { 
@@ -226,7 +227,7 @@
                         onPageSizeChange: (newPageSize) => this.loadShifts(1, newPageSize)
                     });
 
-                    document.getElementById('tableContainer').innerHTML = this.table.render();
+                    this.table.render();
 
                 } catch (error) {
                     console.error('Error loading shifts:', error);

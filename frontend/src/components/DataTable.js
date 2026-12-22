@@ -4,19 +4,34 @@
  */
 
 class DataTable {
-    constructor(options) {
+    constructor(options = {}) {
         this.containerId = options.containerId || 'tableContainer';
         this.columns = options.columns || [];
-        this.data = options.data || [];
+        this.data = Array.isArray(options.data)
+            ? options.data
+            : (Array.isArray(options.data?.items) ? options.data.items : []);
         this.actions = options.actions || [];
         this.total = options.total ?? this.data.length;
         this.searchable = options.searchable !== false;
-        this.pagination = options.pagination !== false;
+        this.pagination = options.pagination !== false
+            && options.showPagination !== false
+            && options.pagination !== null;
         this.pageSize = options.pageSize || 20;
         this.currentPage = options.page || 1;
         this.onRowClick = options.onRowClick;
         this.onPageChange = options.onPageChange;
         this.onPageSizeChange = options.onPageSizeChange;
+    }
+
+    getRowId(row) {
+        if (!row || typeof row !== 'object') return undefined;
+        return row.id ?? row.userId ?? row.roleId ?? row.branchId ?? row.drugId
+            ?? row.supplierId ?? row.customerId ?? row.orderId ?? row.purchaseOrderId
+            ?? row.receiptId ?? row.purchaseReceiptId ?? row.invoiceId
+            ?? row.transferId ?? row.lotId ?? row.stocktakeId ?? row.adjustmentId
+            ?? row.disposalId ?? row.prescriptionId ?? row.returnId
+            ?? row.salesReturnId ?? row.supplierPaymentId ?? row.supplierReturnId
+            ?? row.auditLogId ?? row.alertId;
     }
 
     /**
@@ -80,7 +95,7 @@ class DataTable {
                     </tr>
                 </thead>
                 <tbody class="bg-white divide-y divide-gray-200">
-                    ${this.data.length === 0 ? this.renderEmptyState() : this.data.map(row => this.renderRow(row)).join('')}
+                    ${this.data.length === 0 ? this.renderEmptyState() : this.data.map((row, index) => this.renderRow(row, index)).join('')}
                 </tbody>
             </table>
         `;
@@ -89,14 +104,14 @@ class DataTable {
     /**
      * Render table row
      */
-    renderRow(row) {
+    renderRow(row, index = 0) {
         row = this.normalizeRow(row);
-        const rowId = row.id ?? row.transferId ?? row.lotId ?? row.invoiceId;
+        const rowId = this.getRowId(row);
         return `
             <tr class="hover:bg-gray-50 ${this.onRowClick ? 'cursor-pointer' : ''}" data-row-id="${rowId ?? ''}">
                 ${this.columns.map(col => `
                     <td class="px-6 py-4 whitespace-nowrap text-sm">
-                        ${this.renderCell(row, col)}
+                        ${this.renderCell(row, col, index)}
                     </td>
                 `).join('')}
                 ${this.actions.length > 0 ? `
@@ -111,12 +126,12 @@ class DataTable {
     /**
      * Render cell content
      */
-    renderCell(row, col) {
+    renderCell(row, col, index = 0) {
         row = this.normalizeRow(row);
         const value = row[col.field ?? col.key];
         
         if (col.render) {
-            return col.render(value, row);
+            return col.render(value, row, index);
         }
 
         if (col.type === 'currency') {
@@ -139,7 +154,7 @@ class DataTable {
             return Utils.getStatusBadge(value);
         }
 
-        return value || '-';
+        return value !== null && value !== undefined && value !== '' ? value : '-';
     }
 
     /**
@@ -147,15 +162,26 @@ class DataTable {
      */
     renderActions(row) {
         row = this.normalizeRow(row);
-        const rowId = row.id ?? row.transferId ?? row.lotId ?? row.invoiceId;
-        return this.actions.map(action => `
+        const rowId = this.getRowId(row);
+        return this.actions
+            .filter(action => !action.condition || action.condition(row))
+            .map(action => {
+                const iconHtml = action.icon
+                    ? (action.icon.startsWith('fa-')
+                        ? `<i class="fas ${action.icon} mr-1"></i>`
+                        : action.icon)
+                    : '';
+                const btnClass = action.class
+                    || `text-${action.color || 'blue'}-600 hover:text-${action.color || 'blue'}-800`;
+                return `
             <button 
-                class="text-${action.color || 'blue'}-600 hover:text-${action.color || 'blue'}-800 mx-1"
+                class="${btnClass} mx-1"
                 data-action="${action.name || action.label}"
-                data-row-id="${rowId}">
-                ${action.icon} ${action.label || ''}
+                data-row-id="${rowId ?? ''}">
+                ${iconHtml} ${action.label || ''}
             </button>
-        `).join('');
+        `;
+            }).join('');
     }
 
     /**
@@ -176,24 +202,28 @@ class DataTable {
      * Render pagination
      */
     renderPagination() {
-        const totalPages = Math.max(1, Math.ceil(this.total / this.pageSize));
+        const totalItems = this.total ?? this.data.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / this.pageSize));
+        const startItem = totalItems === 0 ? 0 : (this.currentPage - 1) * this.pageSize + 1;
+        const endItem = totalItems === 0 ? 0 : Math.min(this.currentPage * this.pageSize, totalItems);
         
         return `
             <div class="bg-white px-4 py-3 flex items-center justify-between border-t border-gray-200 sm:px-6 mt-4 rounded-lg">
                 <div class="flex-1 flex justify-between sm:hidden">
-                    <button class="relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50">
+                    <button class="relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50" ${this.currentPage <= 1 ? 'disabled' : ''} data-page="${Math.max(1, this.currentPage - 1)}">
                         Trước
                     </button>
-                    <button class="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50">
+                    <button class="ml-3 relative inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50" ${this.currentPage >= totalPages ? 'disabled' : ''} data-page="${Math.min(totalPages, this.currentPage + 1)}">
                         Sau
                     </button>
                 </div>
                 <div class="hidden sm:flex-1 sm:flex sm:items-center sm:justify-between">
                     <div>
                         <p class="text-sm text-gray-700">
-                            Hiển thị <span class="font-medium">${(this.currentPage - 1) * this.pageSize + 1}</span> đến 
-                            <span class="font-medium">${Math.min(this.currentPage * this.pageSize, this.data.length)}</span> trong tổng số 
-                            <span class="font-medium">${this.data.length}</span> kết quả
+                            ${totalItems === 0
+                                ? 'Hiển thị <span class="font-medium">0</span> kết quả'
+                                : `Hiển thị <span class="font-medium">${startItem}</span> đến <span class="font-medium">${endItem}</span> trong tổng số <span class="font-medium">${totalItems}</span> kết quả`
+                            }
                         </p>
                     </div>
                     <div>
@@ -273,8 +303,8 @@ class DataTable {
                 row.addEventListener('click', (e) => {
                     if (!e.target.closest('button')) {
                         const rowId = row.dataset.rowId;
-                        const rowData = this.data.find(d => d.id == rowId);
-                        this.onRowClick(rowData);
+                        const rowData = this.data.find(d => String(this.getRowId(d)) === String(rowId));
+                        this.onRowClick(this.normalizeRow(rowData));
                     }
                 });
             });
@@ -286,8 +316,7 @@ class DataTable {
                 e.stopPropagation();
                 const action = btn.dataset.action;
                 const rowId = btn.dataset.rowId;
-                const rowData = this.data.find(d =>
-                    (d.id ?? d.transferId ?? d.lotId ?? d.invoiceId) == rowId);
+                const rowData = this.data.find(d => String(this.getRowId(d)) === String(rowId));
                 const actionConfig = this.actions.find(
                     a => a.name === action || a.label === action);
                 if (actionConfig && actionConfig.onClick) {
@@ -350,12 +379,10 @@ class DataTable {
     normalizeRow(row) {
         if (!row || typeof row !== 'object') return row;
         const normalized = { ...row };
-        const id = row.id ?? row.branchId ?? row.drugId ?? row.supplierId
-            ?? row.customerId ?? row.orderId ?? row.purchaseOrderId
-            ?? row.receiptId ?? row.purchaseReceiptId ?? row.invoiceId
-            ?? row.transferId ?? row.stocktakeId ?? row.adjustmentId
-            ?? row.disposalId ?? row.prescriptionId ?? row.returnId
-            ?? row.userId ?? row.roleId;
+        const id = this.getRowId(row);
+        if (normalized.id == null && id != null) {
+            normalized.id = id;
+        }
         const code = row.code ?? row.branchCode ?? row.drugCode
             ?? row.supplierCode ?? row.customerCode ?? row.orderCode
             ?? row.receiptCode ?? row.invoiceCode;
@@ -394,6 +421,39 @@ class DataTable {
         }
         if (normalized.unitName == null && normalized.primaryUnitId != null) {
             normalized.unitName = normalized.primaryUnitId;
+        }
+        if (normalized.timestamp == null && normalized.createdAt != null) {
+            normalized.timestamp = normalized.createdAt;
+        }
+        if (normalized.action == null && normalized.actionCode != null) {
+            normalized.action = normalized.actionCode;
+        }
+        if (normalized.entityType == null && normalized.entityName != null) {
+            normalized.entityType = normalized.entityName;
+        }
+        if (normalized.ipAddress == null && normalized.details != null) {
+            normalized.ipAddress = normalized.details;
+        }
+        if (normalized.description == null && normalized.roleName != null && normalized.roleCode != null) {
+            normalized.description = normalized.roleCode;
+        }
+        if (normalized.availableQuantity == null && (normalized.quantityBase != null || normalized.quantity != null)) {
+            normalized.availableQuantity = normalized.quantityBase ?? normalized.quantity;
+        }
+        if (normalized.lastUpdated == null && (normalized.updatedAt != null || normalized.receivedAt != null)) {
+            normalized.lastUpdated = normalized.updatedAt ?? normalized.receivedAt;
+        }
+        if (normalized.doctorName == null && normalized.prescriberName != null) {
+            normalized.doctorName = normalized.prescriberName;
+        }
+        if (normalized.doctorSpecialty == null && normalized.facilityName != null) {
+            normalized.doctorSpecialty = normalized.facilityName;
+        }
+        if (normalized.prescribedDate == null && normalized.prescriptionDate != null) {
+            normalized.prescribedDate = normalized.prescriptionDate;
+        }
+        if (normalized.patientName == null && (normalized.customerName != null || normalized.customerId != null)) {
+            normalized.patientName = normalized.customerName ?? `KH #${normalized.customerId}`;
         }
         return normalized;
     }

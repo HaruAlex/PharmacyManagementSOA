@@ -45,25 +45,25 @@ public class JdbcInventoryReportRepository implements InventoryReportRepository 
     public List<StockLedgerEntry> findAllMovements() {
         String sql = """
             SELECT 
-                slr.StockLedgerRecordId,
-                slr.BranchId,
+                sl.StockLedgerId,
+                sl.BranchId,
                 b.BranchName,
-                slr.DrugId,
+                sl.DrugId,
                 d.DrugCode,
                 d.DrugName,
                 u.UnitName,
                 dl.LotNumber,
-                slr.MovementType,
-                slr.DeltaQuantity,
-                slr.CreatedAt,
-                slr.RefCode,
-                slr.Note
-            FROM inventory.StockLedgerRecords slr
-            INNER JOIN inventory.DrugLots dl ON dl.LotId = slr.LotId
-            INNER JOIN catalog.Drugs d ON d.DrugId = slr.DrugId
+                sl.TransactionType,
+                sl.QuantityChange,
+                sl.CreatedAt,
+                COALESCE(sl.ReferenceType, '') + CASE WHEN sl.ReferenceId IS NOT NULL THEN '-' + CAST(sl.ReferenceId AS VARCHAR(30)) ELSE '' END AS RefCode,
+                sl.Note
+            FROM inventory.StockLedger sl
+            INNER JOIN inventory.DrugLots dl ON dl.LotId = sl.LotId
+            INNER JOIN catalog.Drugs d ON d.DrugId = sl.DrugId
             INNER JOIN catalog.Units u ON u.UnitId = d.BaseUnitId
-            INNER JOIN catalog.Branches b ON b.BranchId = slr.BranchId
-            ORDER BY slr.CreatedAt, slr.StockLedgerRecordId
+            INNER JOIN catalog.Branches b ON b.BranchId = sl.BranchId
+            ORDER BY sl.CreatedAt, sl.StockLedgerId
         """;
         
         return database.withConnection(connection -> {
@@ -87,7 +87,7 @@ public class JdbcInventoryReportRepository implements InventoryReportRepository 
      * Map ResultSet row to StockLedgerEntry model
      */
     private StockLedgerEntry mapResultSetToEntry(ResultSet rs) throws SQLException {
-        String movementId = "MOV-" + rs.getLong("StockLedgerRecordId");
+        String movementId = "MOV-" + rs.getLong("StockLedgerId");
         int branchId = rs.getInt("BranchId");
         String branchName = rs.getString("BranchName");
         long drugId = rs.getLong("DrugId");
@@ -96,12 +96,16 @@ public class JdbcInventoryReportRepository implements InventoryReportRepository 
         String unitName = rs.getString("UnitName");
         String lotNumber = rs.getString("LotNumber");
         
-        // Parse movement type from database string
-        String movementTypeStr = rs.getString("MovementType");
-        StockMovementType movementType = parseMovementType(movementTypeStr);
+        java.math.BigDecimal qtyChange = rs.getBigDecimal("QuantityChange");
+        long rawQty = qtyChange != null ? qtyChange.longValue() : 0L;
         
-        long deltaQuantity = rs.getLong("DeltaQuantity");
-        Instant createdAt = rs.getTimestamp("CreatedAt").toInstant();
+        // Parse movement type from database string
+        String movementTypeStr = rs.getString("TransactionType");
+        StockMovementType movementType = parseMovementType(movementTypeStr, rawQty);
+        
+        long quantity = Math.abs(rawQty);
+        java.sql.Timestamp createdTs = rs.getTimestamp("CreatedAt");
+        Instant createdAt = createdTs != null ? createdTs.toInstant() : Instant.now();
         String refCode = rs.getString("RefCode");
         String note = rs.getString("Note");
         
@@ -115,37 +119,44 @@ public class JdbcInventoryReportRepository implements InventoryReportRepository 
                 unitName,
                 lotNumber,
                 movementType,
-                deltaQuantity,
+                quantity,
                 createdAt,
                 refCode,
                 note
         );
     }
     
-    /**
-     * Parse movement type from database string to enum
-     * 
-     * Database values:
-     * - "IMPORT_PURCHASE" → StockMovementType.IMPORT_PURCHASE
-     * - "SALE_OUT" → StockMovementType.SALE_OUT
-     * - "TRANSFER_IN" → StockMovementType.TRANSFER_IN
-     * - "TRANSFER_OUT" → StockMovementType.TRANSFER_OUT
-     * - "ADJUSTMENT_IN" → StockMovementType.ADJUSTMENT_IN
-     * - "ADJUSTMENT_OUT" → StockMovementType.ADJUSTMENT_OUT
-     * - "DISPOSAL_OUT" → StockMovementType.DISPOSAL_OUT
-     * - "RETURN_IN" → StockMovementType.RETURN_IN
-     */
-    private StockMovementType parseMovementType(String dbValue) {
-        if (dbValue == null) {
-            return StockMovementType.ADJUSTMENT_IN; // Default fallback
+    private StockMovementType parseMovementType(String dbValue, long rawQty) {
+        if (dbValue == null || dbValue.isBlank()) {
+            return rawQty < 0 ? StockMovementType.ADJUSTMENT_OUT : StockMovementType.ADJUSTMENT_IN;
         }
         
-        try {
-            return StockMovementType.valueOf(dbValue);
-        } catch (IllegalArgumentException e) {
-            // Log warning and return default
-            play.Logger.warn("Unknown movement type from database: " + dbValue);
-            return StockMovementType.ADJUSTMENT_IN;
+        switch (dbValue.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "PURCHASE_IN":
+            case "IMPORT_PURCHASE":
+                return StockMovementType.IMPORT_PURCHASE;
+            case "TRANSFER_IN":
+                return StockMovementType.TRANSFER_IN;
+            case "SALES_RETURN":
+            case "RETURN_IN":
+                return StockMovementType.SALES_RETURN;
+            case "ADJUSTMENT_IN":
+            case "STOCKTAKE_IN":
+                return StockMovementType.ADJUSTMENT_IN;
+            case "SALE_OUT":
+            case "SALES_OUT":
+                return StockMovementType.SALE_OUT;
+            case "TRANSFER_OUT":
+                return StockMovementType.TRANSFER_OUT;
+            case "DISPOSAL_OUT":
+            case "SUPPLIER_RETURN_OUT":
+                return StockMovementType.DISPOSAL_OUT;
+            case "ADJUSTMENT_OUT":
+            case "STOCKTAKE_OUT":
+                return StockMovementType.ADJUSTMENT_OUT;
+            default:
+                play.Logger.warn("Unknown movement type from database: " + dbValue);
+                return rawQty < 0 ? StockMovementType.ADJUSTMENT_OUT : StockMovementType.ADJUSTMENT_IN;
         }
     }
 }

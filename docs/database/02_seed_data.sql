@@ -71,7 +71,7 @@ INSERT INTO auth.UserBranches(UserId, BranchId)
 SELECT userRow.UserId, branch.BranchId
 FROM auth.Users userRow
 CROSS JOIN catalog.Branches branch
-WHERE userRow.Username = 'admin.demo'
+WHERE userRow.Username IN ('admin', 'admin.demo')
   AND NOT EXISTS (
       SELECT 1 FROM auth.UserBranches existing
       WHERE existing.UserId = userRow.UserId AND existing.BranchId = branch.BranchId
@@ -458,7 +458,7 @@ GO
 /* Fixture bổ sung tồn kho tại kho trung tâm và chi nhánh CN002.
    Dùng tồn trung tâm để tạo yêu cầu/chuyển kho qua HTTP; nhiều hạn dùng để
    kiểm tra phân bổ FEFO độc lập ở CN002. */
-DECLARE @AdminUserId INT = (SELECT UserId FROM auth.Users WHERE Username = 'admin.demo');
+DECLARE @AdminUserId INT = (SELECT TOP 1 UserId FROM auth.Users WHERE Username IN ('admin', 'admin.demo') ORDER BY CASE WHEN Username = 'admin' THEN 0 ELSE 1 END);
 DECLARE @FixtureWarehouseUserId INT = (SELECT UserId FROM auth.Users WHERE Username = 'warehouse.demo');
 DECLARE @FixtureSupplierId INT = (SELECT SupplierId FROM catalog.Suppliers WHERE SupplierCode = 'NCC001');
 DECLARE @FixtureReceipts TABLE (
@@ -590,7 +590,7 @@ GO
 
 /* Thêm dữ liệu trạng thái chờ/draft cho Purchase, yêu cầu chuyển kho,
    kiểm kê và hủy hàng. Các bản ghi này không tự trừ/cộng tồn. */
-DECLARE @SeedAdminUserId INT = (SELECT UserId FROM auth.Users WHERE Username = 'admin.demo');
+DECLARE @SeedAdminUserId INT = (SELECT TOP 1 UserId FROM auth.Users WHERE Username IN ('admin', 'admin.demo') ORDER BY CASE WHEN Username = 'admin' THEN 0 ELSE 1 END);
 DECLARE @SeedWarehouseUserId INT = (SELECT UserId FROM auth.Users WHERE Username = 'warehouse.demo');
 DECLARE @SeedPharmacistUserId INT = (SELECT UserId FROM auth.Users WHERE Username = 'pharmacist.demo');
 DECLARE @SeedSupplierId INT = (SELECT SupplierId FROM catalog.Suppliers WHERE SupplierCode = 'NCC001');
@@ -890,6 +890,7 @@ GO
    SQL động giúp seed vẫn chạy được trên schema cũ chưa có cột này. */
 IF COL_LENGTH(N'sales.Prescriptions', N'BranchId') IS NOT NULL
 BEGIN
+    DECLARE @RxAdminUsername NVARCHAR(100) = (SELECT TOP 1 Username FROM auth.Users WHERE Username IN ('admin', 'admin.demo') ORDER BY CASE WHEN Username = 'admin' THEN 0 ELSE 1 END);
     EXEC sys.sp_executesql N'
         INSERT INTO sales.Prescriptions(
             PrescriptionCode, CustomerId, BranchId, PrescriberName, FacilityName,
@@ -908,11 +909,13 @@ BEGIN
         ) AS source(PrescriptionCode, CustomerCode, BranchCode, Username, PrescriberName, FacilityName, Notes)
         JOIN catalog.Customers customer ON customer.CustomerCode = source.CustomerCode
         JOIN catalog.Branches branch ON branch.BranchCode = source.BranchCode
-        JOIN auth.Users userRow ON userRow.Username = source.Username
+        JOIN auth.Users userRow ON userRow.Username = CASE WHEN source.Username = ''admin.demo'' THEN @AdminUsername ELSE source.Username END
         WHERE NOT EXISTS (
             SELECT 1 FROM sales.Prescriptions existing
             WHERE existing.PrescriptionCode = source.PrescriptionCode
-        );';
+        );',
+        N'@AdminUsername NVARCHAR(100)',
+        @AdminUsername = @RxAdminUsername;
     PRINT N'Đã thêm fixture đơn thuốc cho CN001 và CN002 (chỉ thông tin đầu đơn, không có bảng chi tiết thuốc kê).';
 END
 ELSE
@@ -938,6 +941,7 @@ VALUES
     ('INV-DEMO-DRAFT-CN001-001', 'THUOC001', 'TAB', 1, 1, 1200),
     ('INV-DEMO-DRAFT-CN002-001', 'THUOC006', 'PCK', 2, 2, 3900);
 
+DECLARE @InvAdminUsername NVARCHAR(100) = (SELECT TOP 1 Username FROM auth.Users WHERE Username IN ('admin', 'admin.demo') ORDER BY CASE WHEN Username = 'admin' THEN 0 ELSE 1 END);
 INSERT INTO sales.Invoices(
     InvoiceCode, BranchId, UserId, CustomerId, Status, Subtotal, DiscountAmount, TotalAmount, Note
 )
@@ -949,7 +953,7 @@ FROM (VALUES
     ('INV-DEMO-DRAFT-CN002-001', 'CN002', 'admin.demo', 'KH0002', 7800, N'Hóa đơn nháp mẫu tại CN002')
 ) AS source(InvoiceCode, BranchCode, Username, CustomerCode, TotalAmount, Note)
 JOIN catalog.Branches branch ON branch.BranchCode = source.BranchCode
-JOIN auth.Users userRow ON userRow.Username = source.Username
+JOIN auth.Users userRow ON userRow.Username = CASE WHEN source.Username = 'admin.demo' THEN @InvAdminUsername ELSE source.Username END
 JOIN catalog.Customers customer ON customer.CustomerCode = source.CustomerCode
 WHERE NOT EXISTS (
     SELECT 1 FROM sales.Invoices existing WHERE existing.InvoiceCode = source.InvoiceCode

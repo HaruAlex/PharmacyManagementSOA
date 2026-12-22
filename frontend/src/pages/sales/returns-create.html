@@ -225,7 +225,8 @@
 
                 try {
                     const response = await api.sales.invoices.search(searchTerm);
-                    this.displayInvoiceResults(response.data || []);
+                    const list = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    this.displayInvoiceResults(list);
                 } catch (error) {
                     console.error('Search invoice error:', error);
                     showToast('Không tìm thấy hóa đơn', 'error');
@@ -268,9 +269,11 @@
 
             async selectInvoice(invoiceId) {
                 try {
-                    const invoice = await api.sales.invoices.getById(invoiceId);
+                    const response = await api.sales.invoices.getById(invoiceId);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải thông tin hóa đơn');
+                    const invoice = response.data || {};
                     this.selectedInvoice = invoice;
-                    this.items = invoice.items.map(item => ({
+                    this.items = (invoice.items || invoice.details || []).map(item => ({
                         ...item,
                         returnQuantity: 0,
                         maxQuantity: item.quantity
@@ -351,10 +354,12 @@
 
             async loadReturn() {
                 try {
-                    const returnData = await api.sales.returns.getById(this.returnId);
+                    const response = await api.sales.returns.getById(this.returnId);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải thông tin đơn trả hàng');
+                    const returnData = response.data || {};
                     
-                    this.selectedInvoice = returnData.invoice;
-                    this.items = returnData.items;
+                    this.selectedInvoice = returnData.invoice || null;
+                    this.items = returnData.items || returnData.details || [];
                     
                     this.updateInvoiceInfo();
                     

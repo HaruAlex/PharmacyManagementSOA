@@ -54,7 +54,7 @@ public class JdbcExpiryReportRepository implements ExpiryReportRepository {
                 dl.BranchId,
                 b.BranchName,
                 dl.ExpiryDate,
-                dl.PurchaseCostBase,
+                dl.UnitCostBase,
                 COALESCE(sbl.QuantityBase, 0) AS CurrentStock
             FROM inventory.DrugLots dl
             LEFT JOIN inventory.StockByLot sbl 
@@ -104,7 +104,7 @@ public class JdbcExpiryReportRepository implements ExpiryReportRepository {
         java.sql.Date expiryDateSql = rs.getDate("ExpiryDate");
         LocalDate expiryDate = expiryDateSql != null ? expiryDateSql.toLocalDate() : null;
         
-        double purchaseCostBase = rs.getDouble("PurchaseCostBase");
+        double purchaseCostBase = rs.getDouble("UnitCostBase");
         long currentStock = rs.getLong("CurrentStock");
         
         return new DrugBatchStock(

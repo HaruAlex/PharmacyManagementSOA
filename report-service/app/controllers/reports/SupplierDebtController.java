@@ -28,7 +28,7 @@ import java.util.concurrent.CompletionStage;
 public class SupplierDebtController extends Controller {
 
     private static final Set<String> ALLOWED_ROLES = Set.of(
-            "PU", "AD", "FI", "MANAGER", "ADMIN", "PURCHASER", "FINANCE"
+            "PU", "WH", "AD", "FI", "MANAGER", "ADMIN", "PURCHASER", "FINANCE"
     );
 
     private final SupplierDebtService reportService;

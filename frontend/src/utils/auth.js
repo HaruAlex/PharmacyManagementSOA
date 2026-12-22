@@ -33,7 +33,11 @@ const Auth = {
      * Set current branch
      */
     setCurrentBranch(branchId) {
-        localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, branchId);
+        if (branchId === null || branchId === undefined || !/^\d+$/.test(String(branchId)) || Number(branchId) <= 0) {
+            localStorage.removeItem(CONFIG.AUTH.BRANCH_KEY);
+            return;
+        }
+        localStorage.setItem(CONFIG.AUTH.BRANCH_KEY, String(branchId));
     },
 
     /**
@@ -126,7 +130,7 @@ const Auth = {
         if (!this.hasPermission(permission)) {
             Utils.showToast('Bạn không có quyền truy cập chức năng này', 'error');
             setTimeout(() => {
-                window.location.href = '/dashboard.html';
+                window.location.href = '/src/pages/dashboard/index.html';
             }, 2000);
             return false;
         }

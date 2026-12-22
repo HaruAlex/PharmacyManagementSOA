@@ -190,12 +190,12 @@
             async loadBranches() {
                 try {
                     const response = await API.Catalog.getBranches({ page: 1, pageSize: 100 });
-                    const branches = response.data.items;
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     
                     const select = document.getElementById('branchId');
                     select.innerHTML = '<option value="">Chọn chi nhánh</option>' +
                         branches.map(branch => `
-                            <option value="${branch.branchId}">${branch.branchName}</option>
+                            <option value="${branch.id ?? branch.branchId}">${branch.name ?? branch.branchName}</option>
                         `).join('');
                 } catch (error) {
                     console.error('Error loading branches:', error);

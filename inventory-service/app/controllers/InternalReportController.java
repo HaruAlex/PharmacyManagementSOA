@@ -34,9 +34,16 @@ public class InternalReportController extends Controller {
             InventoryReportService inventoryReportService,
             Config config) {
         this.inventoryReportService = inventoryReportService;
-        this.serviceToken = config.hasPath("internal.service-token") 
-            ? config.getString("internal.service-token") 
+        String reportToken = config.hasPath("report.service-token")
+            ? config.getString("report.service-token")
             : null;
+        if (reportToken != null && !reportToken.trim().isEmpty()) {
+            this.serviceToken = reportToken;
+        } else {
+            this.serviceToken = config.hasPath("internal.service-token")
+                ? config.getString("internal.service-token")
+                : null;
+        }
     }
     
     /**

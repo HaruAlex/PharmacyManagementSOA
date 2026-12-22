@@ -5,6 +5,32 @@
 
 import CONFIG from '../utils/config.js';
 
+function buildQueryString(params) {
+    if (!params) return '';
+    const raw = new URLSearchParams();
+    if (typeof params === 'string') {
+        const trimmed = params.startsWith('?') ? params.slice(1) : params;
+        new URLSearchParams(trimmed).forEach((value, key) => {
+            if (value !== null && value !== undefined && value !== '' && value !== 'null' && value !== 'undefined') {
+                raw.append(key, value);
+            }
+        });
+    } else if (params instanceof URLSearchParams) {
+        params.forEach((value, key) => {
+            if (value !== null && value !== undefined && value !== '' && value !== 'null' && value !== 'undefined') {
+                raw.append(key, value);
+            }
+        });
+    } else if (typeof params === 'object') {
+        Object.entries(params).forEach(([key, value]) => {
+            if (value !== null && value !== undefined && value !== '' && value !== 'null' && value !== 'undefined') {
+                raw.append(key, String(value));
+            }
+        });
+    }
+    return raw.toString();
+}
+
 class APIClient {
     constructor() {
         this.baseURL = CONFIG.API_BASE_URL;
@@ -17,7 +43,7 @@ class APIClient {
     /**
      * Get authorization headers with JWT token
      */
-    getAuthHeaders() {
+    getAuthHeaders(options = {}) {
         const token = localStorage.getItem(CONFIG.AUTH.TOKEN_KEY);
         const user = JSON.parse(localStorage.getItem(CONFIG.AUTH.USER_KEY) || '{}');
         const branchId = localStorage.getItem(CONFIG.AUTH.BRANCH_KEY);
@@ -32,8 +58,10 @@ class APIClient {
             headers['X-User-Id'] = user.userId;
         }
         
-        if (branchId) {
-            headers['X-Branch-Id'] = branchId;
+        const shouldOmitBranch = options.omitBranchHeader
+            || (options.forAllBranchesIfAdmin && user.roleCode === 'AD');
+        if (!shouldOmitBranch && branchId && /^\d+$/.test(String(branchId)) && Number(branchId) > 0) {
+            headers['X-Branch-Id'] = String(branchId);
         }
         
         return headers;
@@ -43,12 +71,13 @@ class APIClient {
      * Make HTTP request
      */
     async request(endpoint, options = {}) {
+        const { omitBranchHeader, forAllBranchesIfAdmin, ...fetchOptions } = options;
         const url = `${this.baseURL}${endpoint}`;
         const config = {
-            ...options,
+            ...fetchOptions,
             headers: {
-                ...this.getAuthHeaders(),
-                ...options.headers
+                ...this.getAuthHeaders({ omitBranchHeader, forAllBranchesIfAdmin }),
+                ...fetchOptions.headers
             }
         };
 
@@ -66,6 +95,10 @@ class APIClient {
             if (response.status === 403) {
                 throw new Error('Bạn không có quyền thực hiện thao tác này');
             }
+
+            if (response.status === 204) {
+                return { success: true, data: null, status: 204 };
+            }
             
             // Try to parse JSON response
             const contentType = response.headers.get('content-type');
@@ -74,11 +107,21 @@ class APIClient {
             if (contentType && contentType.includes('application/json')) {
                 data = await response.json();
             } else {
-                data = await response.text();
+                const text = await response.text();
+                const trimmed = text.trim();
+                if (trimmed && (trimmed.startsWith('{') || trimmed.startsWith('['))) {
+                    try {
+                        data = JSON.parse(trimmed);
+                    } catch {
+                        data = text;
+                    }
+                } else {
+                    data = text;
+                }
             }
             
             if (!response.ok) {
-                throw new Error(data.message || data.error || `HTTP ${response.status}: ${response.statusText}`);
+                throw new Error((data && (data.message || data.error)) || `HTTP ${response.status}: ${response.statusText}`);
             }
 
             // Normalize response structure to { items: [], total: X, page: X, pageSize: X }
@@ -86,6 +129,7 @@ class APIClient {
                     && !Array.isArray(data.items)) {
                 // Case: { success: true, data: [...] }
                 data = {
+                    ...data,
                     items: data.data,
                     total: data.total ?? data.totalItems ?? data.data.length,
                     page: data.page,
@@ -99,6 +143,7 @@ class APIClient {
                     && Array.isArray(data.data.items)) {
                 // Case: { success: true, data: { items: [...] } }
                 data = {
+                    ...data,
                     ...data.data,
                     total: data.data.total ?? data.data.totalItems
                         ?? data.data.items.length,
@@ -114,6 +159,7 @@ class APIClient {
             } else if (data && data.data && Array.isArray(data.data.lots)) {
                 // Case: { data: { lots: [...] } }
                 data = {
+                    ...data,
                     ...data.data,
                     items: data.data.lots,
                     total: data.data.lotCount ?? data.data.lots.length
@@ -138,10 +184,10 @@ class APIClient {
     /**
      * GET request
      */
-    async get(endpoint, params = {}) {
-        const queryString = new URLSearchParams(params).toString();
+    async get(endpoint, params = {}, options = {}) {
+        const queryString = buildQueryString(params);
         const url = queryString ? `${endpoint}?${queryString}` : endpoint;
-        return this.request(url, { method: 'GET' });
+        return this.request(url, { method: 'GET', ...options });
     }
 
     /**
@@ -185,8 +231,8 @@ class APIClient {
      * Download file (Excel, PDF, etc)
      */
     async download(endpoint, params = {}, filename = 'download.xlsx') {
-        const queryString = new URLSearchParams(params).toString();
-        const url = `${this.baseURL}${endpoint}?${queryString}`;
+        const queryString = buildQueryString(params);
+        const url = queryString ? `${this.baseURL}${endpoint}?${queryString}` : `${this.baseURL}${endpoint}`;
         
         try {
             const response = await fetch(url, {
@@ -396,7 +442,7 @@ const CatalogAPI = {
     
     // Branches
     getBranches: (params) =>
-        api.get('/api/catalog/branches', params),
+        api.get('/api/catalog/branches', params, { forAllBranchesIfAdmin: true }),
     
     getBranch: (id) => 
         api.get(`/api/catalog/branches/${id}`),
@@ -599,8 +645,17 @@ const SalesAPI = {
         api.download(`/api/sales/invoices/${id}/pdf`, {}, `invoice-${id}.pdf`),
     
     // Drugs (Sales search)
-    searchDrugs: (params) => 
-        api.get('/api/sales/drugs', params),
+    searchDrugs: (params) => {
+        if (params && typeof params === 'object' && !(params instanceof URLSearchParams)) {
+            const { keyword, ...rest } = params;
+            const normalized = { ...rest };
+            if (normalized.q === undefined && keyword !== undefined) {
+                normalized.q = keyword;
+            }
+            return api.get('/api/sales/drugs', normalized);
+        }
+        return api.get('/api/sales/drugs', params);
+    },
     
     getDrugByBarcode: (barcode) => 
         api.get(`/api/sales/drugs/by-barcode/${barcode}`),
@@ -690,9 +745,25 @@ const InventoryAPI = {
     getBranchDrugStock: (branchId, drugId) => 
         api.get(`/api/inventory/branches/${branchId}/stock`, { drugId }),
     
-    // Drug Lots
-    getLots: (params) => 
-        api.get('/api/inventory/drug-lots', params),
+    // Drug Lots (backend uses 0-indexed page and size)
+    getLots: async (params) => {
+        let query = params;
+        if (params && typeof params === 'object' && !(params instanceof URLSearchParams)) {
+            const { page, pageSize, ...rest } = params;
+            query = { ...rest };
+            if (page !== undefined && page !== null && page !== '') {
+                query.page = Math.max(0, Number(page) - 1);
+            }
+            if (pageSize !== undefined && pageSize !== null && pageSize !== '') {
+                query.size = query.size ?? pageSize;
+            }
+        }
+        const res = await api.get('/api/inventory/drug-lots', query);
+        if (res.success && res.data && typeof res.data.page === 'number') {
+            res.data.page = res.data.page + 1;
+        }
+        return res;
+    },
     
     getLot: (id) => 
         api.get(`/api/inventory/drug-lots/${id}`),
@@ -888,7 +959,7 @@ Object.assign(api, {
     },
     catalog: {
         branches: {
-            list: (params) => api.get('/api/catalog/branches', params)
+            list: (params) => api.get('/api/catalog/branches', params, { forAllBranchesIfAdmin: true })
         },
         drugs: {
             list: (params) => api.get('/api/catalog/drugs', params)

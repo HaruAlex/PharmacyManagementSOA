@@ -223,7 +223,7 @@
             async loadDrugs() {
                 try {
                     const response = await api.catalog.drugs.list('page=1&limit=1000&status=ACTIVE');
-                    this.drugs = response.data || [];
+                    this.drugs = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                 } catch (error) {
                     console.error('Load drugs error:', error);
                     this.drugs = [];
@@ -232,7 +232,9 @@
 
             async loadPrescription() {
                 try {
-                    const prescription = await api.sales.prescriptions.getById(this.prescriptionId);
+                    const response = await api.sales.prescriptions.getById(this.prescriptionId);
+                    if (!response.success) throw new Error(response.error || 'Không thể tải thông tin đơn thuốc');
+                    const prescription = response.data || {};
                     
                     // Fill patient info
                     document.getElementById('patientName').value = prescription.patientName || '';

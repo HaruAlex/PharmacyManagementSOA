@@ -56,6 +56,8 @@ const tableSource = readFileSync(
 const { DataTable } = await import(
     `data:text/javascript;base64,${Buffer.from(tableSource).toString('base64')}`);
 const table = new DataTable({ columns: [] });
+const wrappedTable = new DataTable({ columns: [], data: { items: [{ id: 1, name: 'Test' }] } });
+assert.equal(wrappedTable.data.length, 1);
 const normalizedRow = table.normalizeRow({ id: 7, code: 'D001', name: 'Paracetamol' });
 assert.equal(normalizedRow.drugId, 7);
 assert.equal(normalizedRow.drugCode, 'D001');
@@ -66,6 +68,28 @@ const drugRow = table.normalizeRow({ id: 2, groupId: 3, manufacturerId: 4, prima
 assert.equal(drugRow.groupName, 3);
 assert.equal(drugRow.manufacturerName, 4);
 assert.equal(drugRow.unitName, 5);
+
+globalThis.fetch = async () => ({
+    status: 204,
+    ok: true,
+    headers: { get: () => null },
+    text: async () => ''
+});
+const noContent = await originalRequest('/no-content-test');
+assert.deepEqual(noContent, { success: true, data: null, status: 204 });
+
+let lastRequestedUrl = '';
+globalThis.fetch = async (url) => {
+    lastRequestedUrl = url;
+    return {
+        status: 200,
+        ok: true,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ items: [] })
+    };
+};
+await api.get('/filter-test', { branchId: null, keyword: '', empty: undefined, page: 1 });
+assert.equal(lastRequestedUrl, 'http://localhost:9000/filter-test?page=1');
 
 api.request = async (endpoint, options = {}) => {
     requests.push({ endpoint, method: options.method || 'GET' });
@@ -127,12 +151,12 @@ await API.Report.getDashboard({});
 await API.Report.getPrescriptionJournal({});
 
 assert.deepEqual(requests.map(({ endpoint }) => endpoint), [
-    '/api/catalog/api/v1/catalog/drugs',
+    '/api/catalog/drugs',
     '/api/purchase/purchase-orders',
     '/api/sales/drugs',
     '/api/inventory/stocktakes',
     '/api/reports/revenue',
-    '/api/catalog/api/v1/catalog/branches',
+    '/api/catalog/branches',
     '/api/inventory/drug-lots/9/status',
     '/api/purchase/purchase-receipts/1',
     '/api/purchase/supplier-payments/1/approve',
@@ -154,10 +178,10 @@ assert.deepEqual(requests.map(({ endpoint }) => endpoint), [
     '/api/reports/inventory/export',
     '/api/reports/print',
     '/api/auth/current-branch',
-    '/api/catalog/api/v1/catalog/config',
-    '/api/catalog/api/v1/catalog/drug-groups',
-    '/api/catalog/api/v1/catalog/manufacturers',
-    '/api/catalog/api/v1/catalog/units',
+    '/api/catalog/config',
+    '/api/catalog/drug-groups',
+    '/api/catalog/manufacturers',
+    '/api/catalog/units',
     '/api/inventory/ledger',
     '/api/inventory/transfer-requests',
     '/api/inventory/adjustments',

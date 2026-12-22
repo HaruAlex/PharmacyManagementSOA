@@ -252,11 +252,17 @@
                 }
 
                 try {
-                    const response = await API.Sales.searchDrugs({ keyword });
-                    const drugs = response.data;
+                    const response = await API.Sales.searchDrugs({ q: keyword });
+                    const rawDrugs = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const drugs = rawDrugs.map(d => ({
+                        ...d,
+                        drugId: d.drugId ?? d.id,
+                        drugName: d.drugName ?? d.name,
+                        sellingPrice: d.sellingPrice ?? d.salePrice ?? 0
+                    }));
 
                     const resultsHtml = drugs.map(drug => `
-                        <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer drug-item" data-drug='${JSON.stringify(drug)}'>
+                        <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer drug-item" data-drug='${JSON.stringify(drug).replace(/'/g, '&#39;')}'>
                             <div class="flex justify-between items-start">
                                 <div class="flex-1">
                                     <h4 class="font-semibold text-gray-800">${drug.drugName}</h4>
@@ -448,7 +454,12 @@
             async searchCustomers(keyword) {
                 try {
                     const response = await API.Catalog.getCustomers({ keyword, page: 1, pageSize: 20 });
-                    const customers = response.data.items;
+                    const rawCustomers = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const customers = rawCustomers.map(c => ({
+                        ...c,
+                        customerId: c.customerId ?? c.id,
+                        customerName: c.customerName ?? c.name
+                    }));
 
                     const listHtml = `
                         <div class="space-y-2">
@@ -456,7 +467,7 @@
                                 <p class="font-medium">Khách lẻ</p>
                             </div>
                             ${customers.map(customer => `
-                                <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer customer-item" data-customer='${JSON.stringify(customer)}'>
+                                <div class="border rounded-lg p-3 hover:bg-gray-50 cursor-pointer customer-item" data-customer='${JSON.stringify(customer).replace(/'/g, '&#39;')}'>
                                     <p class="font-medium">${customer.customerName}</p>
                                     <p class="text-sm text-gray-600">${customer.phone || ''}</p>
                                 </div>

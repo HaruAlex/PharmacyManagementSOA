@@ -166,9 +166,17 @@
                     params.append('limit', this.filters.limit);
 
                     const response = await api.sales.returns.list(params.toString());
+                    if (!response.success) throw new Error(response.error || 'Không thể tải dữ liệu');
+                    const items = Array.isArray(response.data) ? response.data : (response.data?.items || []);
+                    const stats = response.data?.stats || {
+                        total: items.length,
+                        pending: items.filter(i => i.status === 'PENDING' || i.status === 'DRAFT').length,
+                        completed: items.filter(i => i.status === 'COMPLETED').length,
+                        totalRefunded: items.reduce((s, i) => s + Number(i.refundAmount ?? 0), 0)
+                    };
                     
-                    this.updateStats(response.stats || {});
-                    this.renderTable(response.data || [], response.pagination || {});
+                    this.updateStats(stats);
+                    this.renderTable(items, response.data?.pagination || { total: response.data?.total ?? items.length });
                 } catch (error) {
                     console.error('Load returns error:', error);
                     showToast('Không thể tải danh sách trả hàng', 'error');
@@ -235,12 +243,12 @@
                     { 
                         key: 'itemCount', 
                         label: 'Số lượng',
-                        render: (value) => `<span class="font-medium">${value} món</span>`
+                        render: (value) => `<span class="font-medium">${value ?? 0} món</span>`
                     },
                     { 
                         key: 'refundAmount', 
                         label: 'Số tiền hoàn',
-                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value)}</span>`
+                        render: (value) => `<span class="font-semibold text-red-600">${formatCurrency(value ?? 0)}</span>`
                     },
                     { 
                         key: 'status', 
@@ -296,16 +304,20 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'tableContainer',
                     columns,
                     data,
-                    pagination,
+                    total: pagination?.total ?? data.length,
+                    page: this.filters.page,
+                    pageSize: this.filters.limit,
+                    searchable: false,
                     onPageChange: (page) => {
                         this.filters.page = page;
                         this.loadReturns();
                     }
                 });
 
-                document.getElementById('tableContainer').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {

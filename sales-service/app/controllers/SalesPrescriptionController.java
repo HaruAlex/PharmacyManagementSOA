@@ -65,7 +65,7 @@ public class SalesPrescriptionController extends Controller {
             JsonNode json = request.body().asJson();
             
             if (json == null) {
-                return badRequest("{\"error\": \"Invalid JSON\"}");
+                return badRequest("{\"error\": \"Invalid JSON\"}").as("application/json");
             }
 
             SalesBranchSupport.verifyBodyBranch(json, branchId);
@@ -98,16 +98,16 @@ public class SalesPrescriptionController extends Controller {
             // Create via service
             Prescription created = prescriptionService.createPrescription(prescription);
             
-            return created(toJson(created)).withHeader("Content-Type", "application/json");
+            return created(toJson(created)).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (DateTimeParseException e) {
-            return badRequest("{\"error\": \"Invalid prescriptionDate; use YYYY-MM-DD\"}");
+            return badRequest("{\"error\": \"Invalid prescriptionDate; use YYYY-MM-DD\"}").as("application/json");
         } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
+            return badRequest("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
 
@@ -116,11 +116,11 @@ public class SalesPrescriptionController extends Controller {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
             List<Prescription> prescriptions = prescriptionService.getPrescriptions(
                     SalesBranchSupport.readScope(request));
-            return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
+            return ok(toJsonArray(prescriptions)).as("application/json");
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -136,15 +136,15 @@ public class SalesPrescriptionController extends Controller {
             Optional<Prescription> prescription = prescriptionService.getPrescriptionById(id, branchScope);
             
             if (!prescription.isPresent()) {
-                return notFound("{\"error\": \"Prescription not found\"}");
+                return notFound("{\"error\": \"Prescription not found\"}").as("application/json");
             }
 
-            return ok(toJson(prescription.get())).withHeader("Content-Type", "application/json");
+            return ok(toJson(prescription.get())).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
 
@@ -153,21 +153,21 @@ public class SalesPrescriptionController extends Controller {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
             long branchId = SalesBranchSupport.requireWriteBranch(request);
             JsonNode json = request.body().asJson();
-            if (json == null) return badRequest("{\"error\": \"Invalid JSON\"}");
+            if (json == null) return badRequest("{\"error\": \"Invalid JSON\"}").as("application/json");
             SalesBranchSupport.verifyBodyBranch(json, branchId);
             Prescription prescription = parsePrescription(json);
             prescription.setPrescriptionId(id);
             Prescription updated = prescriptionService.updatePrescription(
                     prescription, branchId);
-            return ok(toJson(updated)).withHeader("Content-Type", "application/json");
+            return ok(toJson(updated)).as("application/json");
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
+            return badRequest("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (IllegalStateException e) {
-            return status(CONFLICT, "{\"error\": \"" + e.getMessage() + "\"}");
+            return status(CONFLICT, "{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
 
@@ -189,15 +189,15 @@ public class SalesPrescriptionController extends Controller {
             SalesBranchSupport.context(request).requireRole("SP", "AD");
             long branchId = SalesBranchSupport.requireWriteBranch(request);
             Prescription updated = prescriptionService.transitionStatus(id, status, branchId);
-            return ok(toJson(updated)).withHeader("Content-Type", "application/json");
+            return ok(toJson(updated)).as("application/json");
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
+            return badRequest("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (IllegalStateException e) {
-            return status(CONFLICT, "{\"error\": \"" + e.getMessage() + "\"}");
+            return status(CONFLICT, "{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -213,15 +213,15 @@ public class SalesPrescriptionController extends Controller {
             Optional<Prescription> prescription = prescriptionService.getPrescriptionByCode(code, branchScope);
             
             if (!prescription.isPresent()) {
-                return notFound("{\"error\": \"Prescription not found\"}");
+                return notFound("{\"error\": \"Prescription not found\"}").as("application/json");
             }
             
-            return ok(toJson(prescription.get())).withHeader("Content-Type", "application/json");
+            return ok(toJson(prescription.get())).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -237,12 +237,12 @@ public class SalesPrescriptionController extends Controller {
             List<Prescription> prescriptions =
                     prescriptionService.getPrescriptionsByCustomerId(customerId, branchScope);
             
-            return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
+            return ok(toJsonArray(prescriptions)).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -259,14 +259,14 @@ public class SalesPrescriptionController extends Controller {
             List<Prescription> prescriptions =
                     prescriptionService.getPrescriptionsByDate(prescriptionDate, branchScope);
             
-            return ok(toJsonArray(prescriptions)).withHeader("Content-Type", "application/json");
+            return ok(toJsonArray(prescriptions)).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (DateTimeParseException e) {
-            return badRequest("{\"error\": \"Invalid date; use YYYY-MM-DD\"}");
+            return badRequest("{\"error\": \"Invalid date; use YYYY-MM-DD\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -282,7 +282,7 @@ public class SalesPrescriptionController extends Controller {
             boolean deleted = prescriptionService.deletePrescription(id, branchScope);
             
             if (!deleted) {
-                return notFound("{\"error\": \"Prescription not found\"}");
+                return notFound("{\"error\": \"Prescription not found\"}").as("application/json");
             }
             
             return noContent();
@@ -290,9 +290,9 @@ public class SalesPrescriptionController extends Controller {
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
+            return badRequest("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     
@@ -308,14 +308,14 @@ public class SalesPrescriptionController extends Controller {
             int count = prescriptionService.getPrescriptionCountByCustomerId(customerId, branchScope);
             
             String json = "{\"customerId\": " + customerId + ", \"count\": " + count + "}";
-            return ok(json).withHeader("Content-Type", "application/json");
+            return ok(json).as("application/json");
             
         } catch (BranchContextException e) {
             return SalesBranchSupport.error(request, e);
         } catch (IllegalArgumentException e) {
-            return badRequest("{\"error\": \"" + e.getMessage() + "\"}");
+            return badRequest("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         } catch (Exception e) {
-            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}");
+            return internalServerError("{\"error\": \"" + e.getMessage() + "\"}").as("application/json");
         }
     }
     

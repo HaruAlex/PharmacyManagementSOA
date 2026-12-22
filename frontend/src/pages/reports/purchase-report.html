@@ -132,12 +132,12 @@
             async loadSuppliers() {
                 try {
                     const response = await api.catalog.suppliers.list('page=1&limit=1000&status=ACTIVE');
-                    const suppliers = response.data || [];
+                    const suppliers = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('supplierFilter');
                     suppliers.forEach(supplier => {
                         const option = document.createElement('option');
-                        option.value = supplier.id;
-                        option.textContent = supplier.name;
+                        option.value = supplier.id ?? supplier.supplierId;
+                        option.textContent = supplier.name ?? supplier.supplierName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -148,12 +148,12 @@
             async loadBranches() {
                 try {
                     const response = await api.catalog.branches.list('page=1&limit=1000&status=ACTIVE');
-                    const branches = response.data || [];
+                    const branches = Array.isArray(response.data) ? response.data : (response.data?.items || []);
                     const select = document.getElementById('branchFilter');
                     branches.forEach(branch => {
                         const option = document.createElement('option');
-                        option.value = branch.id;
-                        option.textContent = branch.name;
+                        option.value = branch.id ?? branch.branchId;
+                        option.textContent = branch.name ?? branch.branchName;
                         select.appendChild(option);
                     });
                 } catch (error) {
@@ -164,22 +164,65 @@
             async loadReport() {
                 try {
                     const params = new URLSearchParams();
-                    params.append('dateFrom', this.filters.dateFrom);
-                    params.append('dateTo', this.filters.dateTo);
+                    if (this.filters.dateFrom) params.append('fromDate', this.filters.dateFrom);
+                    if (this.filters.dateTo) params.append('toDate', this.filters.dateTo);
                     if (this.filters.supplierId) params.append('supplierId', this.filters.supplierId);
                     if (this.filters.branchId) params.append('branchId', this.filters.branchId);
-                    params.append('groupBy', this.filters.groupBy);
 
                     const response = await api.reports.purchase.getSummary(params.toString());
+                    if (!response.success) {
+                        throw new Error(response.error || 'Không thể tải báo cáo mua hàng');
+                    }
+                    const payload = response.data || {};
+                    const items = Array.isArray(payload.items) ? payload.items : [];
+                    const summary = payload.summary || {
+                        totalOrders: items.length,
+                        totalAmount: items.reduce((s, i) => s + Number(i.totalAmount || 0), 0),
+                        totalPaid: items.reduce((s, i) => s + Number(i.paidAmount || 0), 0),
+                        totalDebt: items.reduce((s, i) => s + Number(i.debtAmount || 0), 0)
+                    };
+
+                    const trendMap = new Map();
+                    const supplierMap = new Map();
+                    for (const item of items) {
+                        const dateKey = item.orderDate ? String(item.orderDate).split('T')[0] : '-';
+                        trendMap.set(dateKey, (trendMap.get(dateKey) || 0) + Number(item.totalAmount || 0));
+
+                        const supKey = item.supplierName || `NCC #${item.supplierId}`;
+                        const sup = supplierMap.get(supKey) || {
+                            supplierName: supKey,
+                            supplierCode: item.supplierId,
+                            orderCount: 0,
+                            itemCount: 0,
+                            totalAmount: 0,
+                            paidAmount: 0,
+                            debtAmount: 0
+                        };
+                        sup.orderCount += 1;
+                        sup.itemCount += Number(item.itemCount || 0);
+                        sup.totalAmount += Number(item.totalAmount || 0);
+                        sup.paidAmount += Number(item.paidAmount || 0);
+                        sup.debtAmount += Number(item.debtAmount || 0);
+                        supplierMap.set(supKey, sup);
+                    }
+                    const trend = Array.from(trendMap.entries())
+                        .sort((a, b) => a[0].localeCompare(b[0]))
+                        .map(([date, amount]) => ({ date, amount }));
+                    const bySupplier = Array.from(supplierMap.values());
                     
-                    this.renderSummaryStats(response.summary || {});
-                    this.renderTrendChart(response.trend || []);
-                    this.renderSupplierChart(response.bySupplier || []);
-                    this.renderSupplierTable(response.bySupplier || []);
-                    this.renderDrugTable(response.byDrug || []);
+                    this.renderSummaryStats({
+                        totalOrders: summary.totalOrders ?? items.length,
+                        totalAmount: summary.totalAmount ?? 0,
+                        totalItems: items.reduce((s, i) => s + Number(i.itemCount || 0), 0),
+                        supplierCount: bySupplier.length
+                    });
+                    this.renderTrendChart(trend);
+                    this.renderSupplierChart(bySupplier);
+                    this.renderSupplierTable(bySupplier);
+                    this.renderOrderTable(items);
                 } catch (error) {
                     console.error('Load purchase report error:', error);
-                    showToast('Không thể tải báo cáo mua hàng', 'error');
+                    showToast('Không thể tải báo cáo mua hàng: ' + (error.message || ''), 'error');
                 }
             }
 
@@ -339,47 +382,40 @@
                 ];
 
                 const table = new DataTable({
+                    containerId: 'supplierTable',
                     columns,
                     data,
+                    searchable: false,
                     pagination: null
                 });
 
-                document.getElementById('supplierTable').innerHTML = table.render();
+                table.render();
             }
 
-            renderDrugTable(data) {
+            renderOrderTable(data) {
                 const columns = [
-                    { key: 'drugName', label: 'Tên thuốc' },
-                    { key: 'drugCode', label: 'Mã thuốc' },
-                    { 
-                        key: 'quantity', 
-                        label: 'Số lượng',
-                        render: (value, row) => `<span class="font-medium">${value} ${row.unit || ''}</span>`
-                    },
-                    { 
-                        key: 'unitPrice', 
-                        label: 'Đơn giá TB',
-                        render: (value) => formatCurrency(value)
-                    },
+                    { key: 'purchaseOrderCode', label: 'Mã đơn' },
+                    { key: 'orderDate', label: 'Ngày đặt', render: (v) => formatDate(v) },
+                    { key: 'supplierName', label: 'Nhà cung cấp' },
+                    { key: 'branchName', label: 'Chi nhánh' },
+                    { key: 'status', label: 'Trạng thái' },
+                    { key: 'itemCount', label: 'Số mặt hàng', render: (v) => v ?? 0 },
                     { 
                         key: 'totalAmount', 
                         label: 'Tổng tiền',
-                        render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value)}</span>`
-                    },
-                    { 
-                        key: 'supplierCount', 
-                        label: 'Số NCC',
-                        render: (value) => `<span class="text-sm text-gray-600">${value}</span>`
+                        render: (value) => `<span class="font-semibold text-green-600">${formatCurrency(value ?? 0)}</span>`
                     }
                 ];
 
                 const table = new DataTable({
+                    containerId: 'drugTable',
                     columns,
-                    data: data.slice(0, 50), // Top 50
+                    data: data.slice(0, 50),
+                    searchable: false,
                     pagination: null
                 });
 
-                document.getElementById('drugTable').innerHTML = table.render();
+                table.render();
             }
 
             applyFilters() {
@@ -393,8 +429,8 @@
             async exportReport() {
                 try {
                     const params = new URLSearchParams();
-                    params.append('dateFrom', this.filters.dateFrom);
-                    params.append('dateTo', this.filters.dateTo);
+                    if (this.filters.dateFrom) params.append('fromDate', this.filters.dateFrom);
+                    if (this.filters.dateTo) params.append('toDate', this.filters.dateTo);
                     if (this.filters.supplierId) params.append('supplierId', this.filters.supplierId);
                     if (this.filters.branchId) params.append('branchId', this.filters.branchId);
 
