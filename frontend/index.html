@@ -9,6 +9,10 @@
         body {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
         }
+        input[type="password"]::-ms-reveal,
+        input[type="password"]::-ms-clear {
+            display: none;
+        }
     </style>
 </head>
 <body class="min-h-screen flex items-center justify-center p-4">
@@ -25,7 +29,7 @@
         <form id="loginForm" class="space-y-6">
             <!-- Username -->
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">
+                <label for="username" class="block text-sm font-medium text-gray-700 mb-2">
                     Tên đăng nhập
                 </label>
                 <input 
@@ -33,26 +37,45 @@
                     id="username" 
                     name="username"
                     required
+                    autocomplete="username"
                     class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition"
                     placeholder="Nhập tên đăng nhập"
-                    value="admin"
                 >
             </div>
 
             <!-- Password -->
             <div>
-                <label class="block text-sm font-medium text-gray-700 mb-2">
+                <label for="password" class="block text-sm font-medium text-gray-700 mb-2">
                     Mật khẩu
                 </label>
-                <input 
-                    type="password" 
-                    id="password" 
-                    name="password"
-                    required
-                    class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition"
-                    placeholder="Nhập mật khẩu"
-                    value="admin123"
-                >
+                <div class="relative">
+                    <input 
+                        type="password" 
+                        id="password" 
+                        name="password"
+                        required
+                        autocomplete="current-password"
+                        class="w-full pl-4 pr-12 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent outline-none transition"
+                        placeholder="Nhập mật khẩu"
+                    >
+                    <button
+                        type="button"
+                        id="togglePassword"
+                        aria-label="Hiển thị mật khẩu"
+                        title="Hiển thị mật khẩu"
+                        aria-pressed="false"
+                        class="absolute inset-y-0 right-0 flex items-center px-3.5 text-gray-500 hover:text-purple-600 focus:outline-none focus:text-purple-600 transition"
+                    >
+                        <svg id="eyeIcon" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 12s3.75-6.75 9.75-6.75S21.75 12 21.75 12s-3.75 6.75-9.75 6.75S2.25 12 2.25 12z" />
+                            <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <svg id="eyeOffIcon" class="w-5 h-5 hidden" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 3l18 18" />
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M10.58 10.58A3 3 0 0012 15a3 3 0 002.42-1.22M9.88 5.09A9.77 9.77 0 0112 4.88c6 0 9.75 7.12 9.75 7.12a17.6 17.6 0 01-4.12 4.94M6.53 6.53A17.6 17.6 0 002.25 12s3.75 7.12 9.75 7.12a9.7 9.7 0 004.12-.91" />
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <!-- Remember Me -->
@@ -84,13 +107,6 @@
             </button>
         </form>
 
-        <!-- Demo Info -->
-        <div class="mt-6 p-4 bg-blue-50 border border-blue-200 rounded-lg text-sm text-blue-800">
-            <p class="font-semibold mb-2">🔑 Demo Account:</p>
-            <p><strong>Username:</strong> admin</p>
-            <p><strong>Password:</strong> admin123</p>
-        </div>
-
         <!-- Footer -->
         <div class="mt-8 text-center text-sm text-gray-600">
             <p>Nhóm 4 - Đại học Quy Nhơn</p>
@@ -101,6 +117,24 @@
     <script type="module">
         import Auth from './src/utils/auth.js';
         import Utils from './src/utils/utils.js';
+
+        // Toggle password visibility
+        const passwordInput = document.getElementById('password');
+        const togglePasswordButton = document.getElementById('togglePassword');
+        const eyeIcon = document.getElementById('eyeIcon');
+        const eyeOffIcon = document.getElementById('eyeOffIcon');
+
+        togglePasswordButton.addEventListener('click', () => {
+            const isPasswordHidden = passwordInput.type === 'password';
+            passwordInput.type = isPasswordHidden ? 'text' : 'password';
+            eyeIcon.classList.toggle('hidden', isPasswordHidden);
+            eyeOffIcon.classList.toggle('hidden', !isPasswordHidden);
+
+            const label = isPasswordHidden ? 'Ẩn mật khẩu' : 'Hiển thị mật khẩu';
+            togglePasswordButton.setAttribute('aria-label', label);
+            togglePasswordButton.setAttribute('title', label);
+            togglePasswordButton.setAttribute('aria-pressed', String(isPasswordHidden));
+        });
 
         // Handle login form submission
         document.getElementById('loginForm').addEventListener('submit', async (e) => {
