@@ -88,22 +88,20 @@ class APIClient {
             if (response.status === 401) {
                 localStorage.clear();
                 window.location.href = '/index.html';
-                throw new Error('Phiên đăng nhập đã hết hạn');
-            }
-            
-            // Handle 403 Forbidden
-            if (response.status === 403) {
-                throw new Error('Bạn không có quyền thực hiện thao tác này');
+                const err = new Error('Phiên đăng nhập đã hết hạn');
+                err.status = 401;
+                err.code = 'UNAUTHORIZED';
+                throw err;
             }
 
             if (response.status === 204) {
                 return { success: true, data: null, status: 204 };
             }
-            
-            // Try to parse JSON response
+
+            // Try to parse JSON response (cũng dùng cho 403/413/415/422/429/5xx để giữ nguyên code & message)
             const contentType = response.headers.get('content-type');
             let data;
-            
+
             if (contentType && contentType.includes('application/json')) {
                 data = await response.json();
             } else {
@@ -119,9 +117,15 @@ class APIClient {
                     data = text;
                 }
             }
-            
+
             if (!response.ok) {
-                throw new Error((data && (data.message || data.error)) || `HTTP ${response.status}: ${response.statusText}`);
+                const defaultMsg = response.status === 403
+                    ? 'Bạn không có quyền thực hiện thao tác này'
+                    : `HTTP ${response.status}: ${response.statusText}`;
+                const err = new Error((data && typeof data === 'object' && (data.message || data.error)) || defaultMsg);
+                err.status = response.status;
+                err.code = (data && typeof data === 'object' && data.code) || null;
+                throw err;
             }
 
             // Normalize response structure to { items: [], total: X, page: X, pageSize: X }
@@ -173,9 +177,10 @@ class APIClient {
             
         } catch (error) {
             console.error('API Error:', error);
-            return { 
-                success: false, 
+            return {
+                success: false,
                 error: error.message || 'Có lỗi xảy ra khi kết nối đến server',
+                code: error.code || null,
                 status: error.status || 500
             };
         }
@@ -225,6 +230,23 @@ class APIClient {
      */
     async delete(endpoint) {
         return this.request(endpoint, { method: 'DELETE' });
+    }
+
+    /**
+     * Multipart FormData upload (để trình duyệt tự gắn Content-Type kèm boundary)
+     */
+    async upload(endpoint, formData, method = 'POST', options = {}) {
+        const headers = this.getAuthHeaders(options);
+        delete headers['Content-Type'];
+        return this.request(endpoint, {
+            ...options,
+            method,
+            headers: {
+                ...headers,
+                ...(options.headers || {})
+            },
+            body: formData
+        });
     }
 
     /**
@@ -1112,6 +1134,31 @@ Object.assign(api, {
 api.reports.print = (title, rows, format = 'pdf') =>
     api.downloadPost('/api/reports/print', { title, rows, format }, `${title}.${format}`);
 
+/**
+ * AI Chat & Knowledge Base API (qua API Gateway /api/ai)
+ */
+const AIAPI = {
+    getQuickPrompts: (page = '') => api.get('/api/ai/quick-prompts', { page }),
+    getConversations: (params = {}) => api.get('/api/ai/conversations', params),
+    createConversation: (payload = {}) => api.post('/api/ai/conversations', payload),
+    getConversation: (id, params = {}) => api.get(`/api/ai/conversations/${id}`, params),
+    renameConversation: (id, title) => api.patch(`/api/ai/conversations/${id}`, { title }),
+    deleteConversation: (id) => api.delete(`/api/ai/conversations/${id}`),
+    sendMessage: (conversationId, payload) => api.post(`/api/ai/conversations/${conversationId}/messages`, payload),
+
+    getKnowledgeDocuments: (params = {}) => api.get('/api/ai/knowledge/documents', params),
+    uploadKnowledgeDocument: (formData) => api.upload('/api/ai/knowledge/documents', formData, 'POST'),
+    getKnowledgeDocument: (id) => api.get(`/api/ai/knowledge/documents/${id}`),
+    updateKnowledgeDocument: (id, payloadOrFormData) => (
+        payloadOrFormData instanceof FormData
+            ? api.upload(`/api/ai/knowledge/documents/${id}`, payloadOrFormData, 'PUT')
+            : api.put(`/api/ai/knowledge/documents/${id}`, payloadOrFormData)
+    ),
+    toggleKnowledgeDocumentStatus: (id, isActive) => api.patch(`/api/ai/knowledge/documents/${id}/status`, { isActive }),
+    reindexKnowledgeDocument: (id) => api.post(`/api/ai/knowledge/documents/${id}/reindex`, {}),
+    deleteKnowledgeDocument: (id) => api.delete(`/api/ai/knowledge/documents/${id}`)
+};
+
 // Export APIs
 if (typeof window !== 'undefined') {
     window.api = api;
@@ -1121,7 +1168,8 @@ if (typeof window !== 'undefined') {
     window.SalesAPI = SalesAPI;
     window.InventoryAPI = InventoryAPI;
     window.ReportAPI = ReportAPI;
+    window.AIAPI = AIAPI;
     window.API = API;
 }
 
-export { api, API, AuthAPI, CatalogAPI, PurchaseAPI, SalesAPI, InventoryAPI, ReportAPI };
+export { api, API, AuthAPI, CatalogAPI, PurchaseAPI, SalesAPI, InventoryAPI, ReportAPI, AIAPI };
