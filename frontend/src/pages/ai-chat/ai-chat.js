@@ -2,6 +2,8 @@ import MainLayout from '../../layouts/MainLayout.js';
 import Auth from '../../utils/auth.js';
 import { AIAPI } from '../../services/api.js';
 
+const ASHAKA_ICON = '/images/ashaka-icon.png';
+
 function escapeHtml(raw) {
     return String(raw ?? '')
         .replace(/&/g, '&amp;')
@@ -49,7 +51,7 @@ class AIChatPage {
 
     async init() {
         await this.layout.init();
-        this.layout.updateBreadcrumb([{ name: 'Trợ lý AI', url: '/src/pages/ai-chat/index.html' }]);
+        this.layout.updateBreadcrumb([{ name: 'Ashaka', url: '/src/pages/ai-chat/index.html' }]);
         this.renderShell();
         this.bindEvents();
 
@@ -115,14 +117,14 @@ class AIChatPage {
 
                     <div id="ai-chat-loading" class="hidden px-5 py-2 text-xs text-purple-700 bg-purple-50 border-t border-purple-100 flex items-center gap-2">
                         <span class="inline-block w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
-                        <span>Đang tra cứu tài liệu và tạo câu trả lời...</span>
+                        <span>Ashaka đang tra cứu tài liệu và tạo câu trả lời...</span>
                     </div>
 
                     <form id="ai-chat-form" class="p-4 border-t border-gray-200 bg-gray-50">
                         <div class="flex items-end gap-3">
                             <div class="flex-1 relative">
                                 <textarea id="ai-chat-input" rows="2" maxlength="2000"
-                                    placeholder="Nhập câu hỏi nghiệp vụ (Enter gửi, Shift+Enter xuống dòng)..."
+                                    placeholder="Hỏi Ashaka về quy trình nghiệp vụ (Enter gửi, Shift+Enter xuống dòng)..."
                                     class="w-full resize-none px-4 py-2.5 text-sm border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"></textarea>
                                 <span id="ai-char-counter" class="text-[11px] text-gray-400 absolute right-3 bottom-2">0/2000</span>
                             </div>
@@ -246,7 +248,7 @@ class AIChatPage {
                 pageContext: 'ai-chat/index.html'
             });
             if (!res.success || !res.data?.assistantMessage) {
-                throw new Error(res.error || 'Trợ lý AI tạm thời không khả dụng, vui lòng thử lại sau ít phút.');
+                throw new Error(res.error || 'Ashaka tạm thời không khả dụng, vui lòng thử lại sau ít phút.');
             }
             this.messages.push(res.data.userMessage);
             this.messages.push(res.data.assistantMessage);
@@ -373,10 +375,10 @@ class AIChatPage {
         if (this.messages.length === 0) {
             box.innerHTML = `
                 <div class="max-w-2xl mx-auto py-10 text-center">
-                    <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-purple-100 text-purple-600 flex items-center justify-center">
-                        <span class="material-symbols-outlined g-icon-30">smart_toy</span>
+                    <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-emerald-50 border border-emerald-200 p-2 flex items-center justify-center">
+                        <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-full h-full object-contain">
                     </div>
-                    <h2 class="text-lg font-bold text-gray-900">Trợ lý AI hỏi đáp nghiệp vụ</h2>
+                    <h2 class="text-lg font-bold text-gray-900">Ashaka — Trợ lý AI hỏi đáp nghiệp vụ</h2>
                     <p class="text-sm text-gray-500 mt-1 mb-6">Giải đáp quy trình và quy định chính thức dựa trên kho tri thức được phân quyền theo vai trò và chi nhánh của bạn.</p>
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-left">
                         ${this.quickPrompts.map(q => `
@@ -416,8 +418,9 @@ class AIChatPage {
             }
             const citations = Array.isArray(m.citations) ? m.citations : [];
             return `
-                <div class="flex justify-start">
-                    <div class="max-w-[80%] bg-gray-100 border border-gray-200 text-gray-800 rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed">
+                <div class="flex justify-start items-start gap-2.5">
+                    <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-7 h-7 rounded-full bg-white border border-emerald-200 p-1 object-contain shrink-0 mt-0.5">
+                    <div class="max-w-[78%] bg-gray-100 border border-gray-200 text-gray-800 rounded-2xl rounded-bl-sm px-4 py-3 text-sm leading-relaxed">
                         ${this.renderAnswerBadge(m.answerType)}
                         <div>${formatContent(m.content)}</div>
                         ${citations.length > 0 ? `

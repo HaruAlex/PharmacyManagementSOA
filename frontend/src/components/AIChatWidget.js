@@ -1,6 +1,8 @@
 import Auth from '../utils/auth.js';
 import { AIAPI } from '../services/api.js';
 
+const ASHAKA_ICON = '/images/ashaka-icon.png';
+
 /**
  * Floating Chat Widget nhúng toàn cục qua MainLayout.js.
  * Giữ phiên hội thoại đang mở qua sessionStorage khi chuyển giữa 56 trang HTML MPA.
@@ -150,7 +152,7 @@ class AIChatWidget {
                 pageContext: this.getPageContext()
             });
             if (!sendRes.success || !sendRes.data?.assistantMessage) {
-                throw new Error(sendRes.error || 'Trợ lý AI tạm thời không khả dụng, vui lòng thử lại sau.');
+                throw new Error(sendRes.error || 'Ashaka tạm thời không khả dụng, vui lòng thử lại sau.');
             }
 
             this.messages.push(sendRes.data.userMessage);
@@ -159,7 +161,7 @@ class AIChatWidget {
             this.lastFailedPrompt = text;
             this.messages.push({
                 senderRole: 'ERROR',
-                content: err.message || 'Trợ lý AI tạm thời bận hoặc không khả dụng, vui lòng thử lại sau ít phút.'
+                content: err.message || 'Ashaka tạm thời bận hoặc không khả dụng, vui lòng thử lại sau ít phút.'
             });
         } finally {
             this.isLoading = false;
@@ -227,10 +229,10 @@ class AIChatWidget {
         if (this.messages.length === 0) {
             box.innerHTML = `
                 <div class="text-center py-4 px-2">
-                    <div class="w-10 h-10 mx-auto mb-2 rounded-full bg-purple-100 text-purple-600 flex items-center justify-center">
-                        <span class="material-symbols-outlined g-icon-20">smart_toy</span>
+                    <div class="w-12 h-12 mx-auto mb-2 rounded-full bg-emerald-50 border border-emerald-200 p-1.5 flex items-center justify-center">
+                        <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-full h-full object-contain">
                     </div>
-                    <p class="text-sm font-semibold text-gray-800">Xin chào!</p>
+                    <p class="text-sm font-semibold text-gray-800">Xin chào! Tôi là Ashaka</p>
                     <p class="text-xs text-gray-500 mt-1">Hỏi tôi về quy trình, quy định và thao tác nghiệp vụ trong phạm vi quyền của bạn.</p>
                 </div>
                 <div id="ai-widget-quick-prompts" class="mt-2"></div>
@@ -261,8 +263,9 @@ class AIChatWidget {
             }
             const citations = Array.isArray(m.citations) ? m.citations : [];
             return `
-                <div class="flex justify-start">
-                    <div class="max-w-[90%] bg-gray-100 text-gray-800 rounded-2xl rounded-bl-sm px-3 py-2 text-xs leading-relaxed">
+                <div class="flex justify-start items-start gap-2">
+                    <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-6 h-6 rounded-full bg-white border border-emerald-200 p-0.5 object-contain shrink-0 mt-0.5">
+                    <div class="max-w-[84%] bg-gray-100 text-gray-800 rounded-2xl rounded-bl-sm px-3 py-2 text-xs leading-relaxed">
                         ${this.renderAnswerBadge(m.answerType)}
                         <div>${this.formatContent(m.content)}</div>
                         ${citations.length > 0 ? `
@@ -296,10 +299,10 @@ class AIChatWidget {
             ${this.isOpen ? `
                 <div class="w-[380px] max-w-[calc(100vw-2rem)] h-[540px] max-h-[75vh] bg-white rounded-2xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden">
                     <div class="bg-gradient-to-r from-purple-700 to-purple-900 text-white px-4 py-3 flex items-center justify-between gap-2">
-                        <div class="flex items-center gap-2 min-w-0">
-                            <span class="material-symbols-outlined g-icon-20 shrink-0">smart_toy</span>
+                        <div class="flex items-center gap-2.5 min-w-0">
+                            <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-7 h-7 rounded-full bg-white p-0.5 object-contain shrink-0">
                             <div class="min-w-0">
-                                <div class="text-sm font-semibold truncate">Trợ lý nghiệp vụ AI</div>
+                                <div class="text-sm font-semibold truncate">Ashaka</div>
                                 <div class="text-[10px] text-purple-200 truncate">${this.escapeHtml(this.roleCode)} • ${this.escapeHtml(this.getBranchLabel())}</div>
                             </div>
                         </div>
@@ -320,12 +323,12 @@ class AIChatWidget {
 
                     <div id="ai-widget-loading" class="hidden px-4 py-1.5 text-[11px] text-purple-700 bg-purple-50 border-t border-purple-100 flex items-center gap-2">
                         <span class="inline-block w-2 h-2 rounded-full bg-purple-600 animate-pulse"></span>
-                        <span>Đang tra cứu quy định và soạn câu trả lời...</span>
+                        <span>Ashaka đang tra cứu quy định và soạn câu trả lời...</span>
                     </div>
 
                     <form id="ai-widget-form" class="p-2.5 border-t border-gray-200 bg-gray-50 flex items-end gap-2">
                         <textarea id="ai-widget-input" rows="2" maxlength="2000"
-                            placeholder="Hỏi về quy trình nghiệp vụ..."
+                            placeholder="Hỏi Ashaka về quy trình nghiệp vụ..."
                             class="flex-1 resize-none px-3 py-2 text-xs border border-gray-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-purple-500 bg-white"></textarea>
                         <button id="ai-widget-send-btn" type="submit" title="Gửi câu hỏi"
                             class="px-3 py-2 bg-purple-600 hover:bg-purple-700 disabled:opacity-50 text-white rounded-xl inline-flex items-center justify-center shrink-0">
@@ -335,9 +338,9 @@ class AIChatWidget {
                 </div>
             ` : ''}
 
-            <button id="ai-widget-toggle-btn" type="button" title="Trợ lý nghiệp vụ AI"
-                class="w-13 h-13 p-3.5 rounded-full bg-purple-600 hover:bg-purple-700 text-white shadow-xl flex items-center justify-center transition-transform hover:scale-105">
-                <span class="material-symbols-outlined g-icon-24">${this.isOpen ? 'chat' : 'smart_toy'}</span>
+            <button id="ai-widget-toggle-btn" type="button" title="Ashaka — Trợ lý nghiệp vụ AI"
+                class="w-14 h-14 p-2 rounded-full bg-white hover:bg-emerald-50 border-2 border-emerald-400 shadow-xl flex items-center justify-center transition-transform hover:scale-105">
+                <img src="${ASHAKA_ICON}" alt="Ashaka" class="w-8 h-8 object-contain">
             </button>
         `;
 

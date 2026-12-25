@@ -2,6 +2,7 @@ package utils;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import play.Logger;
 import play.libs.Json;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -58,6 +59,7 @@ public final class ApiResponses {
         if (throwable instanceof BranchContext.BranchContextException branchEx) {
             return error(request, branchEx.status(), branchEx.code(), branchEx.getMessage());
         }
+        Logger.error("[" + requestId(request) + "] Unhandled error in ai-service", throwable);
         return error(request, 500, "INTERNAL_ERROR", "Đã xảy ra lỗi hệ thống trong ai-service");
     }
 }

@@ -189,7 +189,7 @@ class AIKnowledgePage {
                         </div>
                         <label class="inline-flex items-center gap-2 text-sm">
                             <input id="kb-input-active" type="checkbox" checked class="rounded text-purple-600">
-                            <span>Bật sử dụng ngay cho Chatbot AI</span>
+                            <span>Bật sử dụng ngay cho Ashaka</span>
                         </label>
                         <div class="pt-3 border-t border-gray-200 flex justify-end gap-2">
                             <button id="kb-modal-cancel" type="button" class="px-4 py-2 text-sm bg-gray-100 hover:bg-gray-200 rounded-lg">Hủy</button>

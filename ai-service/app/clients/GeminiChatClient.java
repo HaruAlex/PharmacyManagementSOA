@@ -40,11 +40,11 @@ public class GeminiChatClient implements ChatModelClient {
     public ChatCompletionResult generate(String systemInstruction, String userPrompt) {
         if (apiKey.isBlank() || apiKey.startsWith("replace-with-")) {
             throw new GeminiProviderException(503, "AI_SERVICE_UNAVAILABLE",
-                    "Trợ lý AI chưa được cấu hình GEMINI_API_KEY");
+                    "Ashaka chưa được cấu hình GEMINI_API_KEY");
         }
         if (!circuitBreaker.allowRequest()) {
             throw new GeminiProviderException(503, "AI_SERVICE_UNAVAILABLE",
-                    "Trợ lý AI tạm thời gián đoạn để bảo vệ hệ thống, vui lòng thử lại sau 30 giây");
+                    "Ashaka tạm thời gián đoạn để bảo vệ hệ thống, vui lòng thử lại sau 30 giây");
         }
 
         String url = baseUrl + "/models/" + chatModel + ":generateContent";
@@ -98,7 +98,7 @@ public class GeminiChatClient implements ChatModelClient {
             Throwable cause = e.getCause() == null ? e : e.getCause();
             if (cause instanceof TimeoutException || cause instanceof SocketTimeoutException) {
                 throw new GeminiProviderException(504, "AI_PROVIDER_TIMEOUT",
-                        "Trợ lý AI phản hồi quá thời gian chờ, vui lòng thử lại", cause);
+                        "Ashaka phản hồi quá thời gian chờ, vui lòng thử lại", cause);
             }
             throw new GeminiProviderException(502, "AI_PROVIDER_ERROR",
                     "Không thể kết nối tới Gemini API", cause);

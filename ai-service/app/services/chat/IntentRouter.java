@@ -71,7 +71,7 @@ public class IntentRouter {
         for (Pattern pattern : MEDICAL_ADVICE_PATTERNS) {
             if (pattern.matcher(normalized).find()) {
                 return new RouteDecision(Intent.OUT_OF_SCOPE,
-                        "Trợ lý AI không hỗ trợ chẩn đoán bệnh, tư vấn liều dùng hoặc kê đơn y khoa. Vui lòng tham khảo bác sĩ hoặc dược sĩ phụ trách chuyên môn.");
+                        "Ashaka không hỗ trợ chẩn đoán bệnh, tư vấn liều dùng hoặc kê đơn y khoa. Vui lòng tham khảo bác sĩ hoặc dược sĩ phụ trách chuyên môn.");
             }
         }
         for (Pattern pattern : OFF_TOPIC_PATTERNS) {
@@ -83,7 +83,7 @@ public class IntentRouter {
         for (Pattern pattern : LIVE_DATA_PATTERNS) {
             if (pattern.matcher(normalized).find()) {
                 return new RouteDecision(Intent.LIVE_DATA_UNSUPPORTED,
-                        "Ở Phase 1, trợ lý AI chỉ giải đáp quy trình và quy định nghiệp vụ, chưa truy vấn số liệu vận hành trực tiếp (tồn kho, doanh thu, công nợ). Vui lòng mở màn hình Tồn kho hoặc Báo cáo tương ứng.");
+                        "Ở Phase 1, Ashaka chỉ giải đáp quy trình và quy định nghiệp vụ, chưa truy vấn số liệu vận hành trực tiếp (tồn kho, doanh thu, công nợ). Vui lòng mở màn hình Tồn kho hoặc Báo cáo tương ứng.");
             }
         }
 

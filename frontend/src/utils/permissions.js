@@ -55,9 +55,10 @@ const MENU_SECTIONS = Object.freeze([
                 access: null
             },
             {
-                name: 'Trợ lý AI',
+                name: 'Ashaka',
                 url: '/src/pages/ai-chat/index.html',
                 icon: 'smart_toy',
+                iconUrl: '/images/ashaka-icon.png',
                 access: { roles: [ROLES.ADMIN, ROLES.WAREHOUSE, ROLES.SALES_PHARMACIST] }
             }
         ]

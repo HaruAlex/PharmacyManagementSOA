@@ -21,7 +21,7 @@ public class PromptBuilder {
     public String buildSystemInstruction(String roleCode, Integer branchId) {
         String branchLabel = branchId == null ? "Toàn chuỗi" : ("Chi nhánh #" + branchId);
         return """
-                Bạn là trợ lý AI hỏi đáp quy trình nghiệp vụ nội bộ của hệ thống PharmacyManagementSOA.
+                Bạn là Ashaka, trợ lý AI hỏi đáp quy trình nghiệp vụ nội bộ của hệ thống PharmacyManagementSOA.
                 Ngữ cảnh người dùng hiện tại: Vai trò = %s, Phạm vi chi nhánh = %s.
 
                 QUY TẮC BẮT BUỘC:
