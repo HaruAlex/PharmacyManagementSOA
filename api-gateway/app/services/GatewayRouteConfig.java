@@ -22,7 +22,10 @@ public final class GatewayRouteConfig {
                 .map(route -> new Route(
                         requiredPrefix(route.getString("public-prefix"), "gateway.routes.public-prefix"),
                         required(route.getString("service-name"), "gateway.routes.service-name"),
-                        normalizeUpstreamPrefix(route.getString("upstream-prefix"))))
+                        normalizeUpstreamPrefix(route.getString("upstream-prefix")),
+                        route.hasPath("timeout-ms") ? Optional.of(positiveInt(route.getInt("timeout-ms"), "gateway.routes.timeout-ms")) : Optional.empty(),
+                        route.hasPath("no-retry-methods") ? methods(route.getStringList("no-retry-methods")) : Set.of(),
+                        route.hasPath("passthrough-errors") && route.getBoolean("passthrough-errors")))
                 .sorted(Comparator.comparingInt((Route route) -> route.publicPrefix.length()).reversed())
                 .toList();
         this.publicRoutes = config.getConfigList("gateway.public-routes").stream()
@@ -122,15 +125,34 @@ public final class GatewayRouteConfig {
         return result;
     }
 
+    private static int positiveInt(int value, String path) {
+        if (value < 1) {
+            throw new IllegalArgumentException(path + " must be positive");
+        }
+        return value;
+    }
+
     public static final class Route {
         private final String publicPrefix;
         private final String serviceName;
         private final String upstreamPrefix;
+        private final Optional<Integer> timeoutMillis;
+        private final Set<String> noRetryMethods;
+        private final boolean passthroughErrors;
 
-        private Route(String publicPrefix, String serviceName, String upstreamPrefix) {
+        private Route(
+                String publicPrefix,
+                String serviceName,
+                String upstreamPrefix,
+                Optional<Integer> timeoutMillis,
+                Set<String> noRetryMethods,
+                boolean passthroughErrors) {
             this.publicPrefix = publicPrefix;
             this.serviceName = serviceName;
             this.upstreamPrefix = upstreamPrefix;
+            this.timeoutMillis = timeoutMillis;
+            this.noRetryMethods = noRetryMethods;
+            this.passthroughErrors = passthroughErrors;
         }
 
         public String getPublicPrefix() {
@@ -143,6 +165,18 @@ public final class GatewayRouteConfig {
 
         public String getUpstreamPrefix() {
             return upstreamPrefix;
+        }
+
+        public Optional<Integer> getTimeoutMillis() {
+            return timeoutMillis;
+        }
+
+        public boolean isRetryAllowed(String method) {
+            return method == null || !noRetryMethods.contains(normalizedMethod(method));
+        }
+
+        public boolean isPassthroughErrors() {
+            return passthroughErrors;
         }
     }
 

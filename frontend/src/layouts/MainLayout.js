@@ -1,6 +1,7 @@
 import Auth from '../utils/auth.js';
 import { CatalogAPI } from '../services/api.js';
 import { getVisibleMenuSections, canAccessUrl, isMenuItemActive } from '../utils/permissions.js';
+import AIChatWidget from '../components/AIChatWidget.js';
 
 /**
  * Main Application Layout
@@ -14,6 +15,7 @@ class MainLayout {
         this._eventsBound = false;
         this._branchesLoaded = false;
         this._permissionsSynced = false;
+        this._aiWidgetMounted = false;
         this.ensureGoogleIconsLoaded();
     }
 
@@ -277,7 +279,9 @@ class MainLayout {
                                    class="flex items-center gap-3 px-3 py-2 rounded-lg hover:bg-purple-700 transition-colors ${
                                        active ? 'bg-purple-700' : ''
                                    }">
-                                    ${this.renderIcon(item.icon, 'g-icon-20 text-[20px] shrink-0 text-purple-200')}
+                                    ${item.iconUrl
+                                        ? `<img src="${item.iconUrl}" alt="${item.name}" class="w-5 h-5 rounded-full bg-white p-0.5 object-contain shrink-0">`
+                                        : this.renderIcon(item.icon, 'g-icon-20 text-[20px] shrink-0 text-purple-200')}
                                     <span class="text-sm">${item.name}</span>
                                 </a>
                             </li>
@@ -413,6 +417,24 @@ class MainLayout {
             tasks.push(this.loadBranches());
         }
         await Promise.all(tasks);
+        this.mountAIChatWidget();
+    }
+
+    /**
+     * Nhúng Floating Chat Widget trên mọi trang nghiệp vụ (trừ trang ai-chat toàn màn hình)
+     */
+    mountAIChatWidget() {
+        if (this._aiWidgetMounted || typeof window === 'undefined' || !document.body) return;
+        const pathname = window.location?.pathname || '';
+        if (pathname.includes('/pages/ai-chat/')) return;
+        if (!Auth.isLoggedIn()) return;
+        this._aiWidgetMounted = true;
+        try {
+            const widget = new AIChatWidget(this.currentUser);
+            widget.mount();
+        } catch (err) {
+            console.error('Failed to mount AIChatWidget:', err);
+        }
     }
 
     /**

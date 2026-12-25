@@ -53,6 +53,13 @@ const MENU_SECTIONS = Object.freeze([
                 url: '/src/pages/dashboard/index.html',
                 icon: 'dashboard',
                 access: null
+            },
+            {
+                name: 'Ashaka',
+                url: '/src/pages/ai-chat/index.html',
+                icon: 'smart_toy',
+                iconUrl: '/images/ashaka-icon.png',
+                access: { roles: [ROLES.ADMIN, ROLES.WAREHOUSE, ROLES.SALES_PHARMACIST] }
             }
         ]
     }),
@@ -322,6 +329,12 @@ const MENU_SECTIONS = Object.freeze([
                 name: 'Cấu hình hệ thống',
                 url: '/src/pages/admin/system-settings.html',
                 icon: 'settings',
+                access: { allPermissions: [PERMISSIONS.USER_MANAGE], roles: [ROLES.ADMIN] }
+            },
+            {
+                name: 'Kho tri thức AI',
+                url: '/src/pages/admin/ai-knowledge.html',
+                icon: 'auto_stories',
                 access: { allPermissions: [PERMISSIONS.USER_MANAGE], roles: [ROLES.ADMIN] }
             },
             {

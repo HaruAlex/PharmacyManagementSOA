@@ -306,6 +306,109 @@ class GatewayControllerTest {
         verify(resolver).resolve(eq("sales-service"), argThat(ids -> ids.contains("sales-1")));
     }
 
+    @Test
+    void aiKnowledgeRouteRejectsNonAdminRolesBeforeServiceDiscovery() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        GatewayController controller = aiController(resolver, mock(WSClient.class));
+        Http.Request request = fakeRequest("POST", "/api/ai/knowledge/documents")
+                .header("Authorization", "Bearer " + token("SP", List.of(1)))
+                .build();
+
+        Result result = controller.proxy(request, "ai/knowledge/documents").toCompletableFuture().join();
+
+        assertThat(result.status()).isEqualTo(403);
+        verify(resolver, org.mockito.Mockito.never()).resolve(anyString(), any(Set.class));
+    }
+
+    @Test
+    void aiPostUsesRouteTimeoutDoesNotRetryAndPreservesErrorBody() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        WSResponse wsResponse = mock(WSResponse.class);
+        when(resolver.resolve(eq("ai-service"), any(Set.class)))
+                .thenReturn(Optional.of(instance("ai-1", "127.0.0.1", 9007)));
+        when(wsClient.url("http://127.0.0.1:9007/api/v1/ai/conversations/7/messages")).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(30000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("POST")).thenReturn(CompletableFuture.completedFuture(wsResponse));
+        when(wsResponse.getStatus()).thenReturn(503);
+        when(wsResponse.getBody()).thenReturn("{\"success\":false,\"code\":\"AI_SERVICE_UNAVAILABLE\",\"message\":\"Gemini offline\"}");
+        when(wsResponse.getContentType()).thenReturn("application/json");
+        when(wsResponse.getHeaders()).thenReturn(Map.of());
+
+        GatewayController controller = aiController(resolver, wsClient);
+        Http.Request request = fakeRequest("POST", "/api/ai/conversations/7/messages")
+                .header("Authorization", "Bearer " + token("SP", List.of(1)))
+                .bodyJson(Json.parse("{\"content\":\"Quy trình FEFO?\"}"))
+                .build();
+
+        Result result = controller.proxy(request, "ai/conversations/7/messages").toCompletableFuture().join();
+        JsonNode body = Json.parse(contentAsString(result));
+
+        assertThat(result.status()).isEqualTo(503);
+        assertThat(body.path("code").asText()).isEqualTo("AI_SERVICE_UNAVAILABLE");
+        verify(wsRequest).setRequestTimeout(30000);
+        verify(resolver, org.mockito.Mockito.times(1)).resolve(eq("ai-service"), any(Set.class));
+        verify(wsRequest, org.mockito.Mockito.times(1)).execute("POST");
+    }
+
+    @Test
+    void aiPassthroughErrorsPreserve400And403And404BodiesAndForwardRawMultipart() {
+        ServiceResolver resolver = mock(ServiceResolver.class);
+        WSClient wsClient = mock(WSClient.class);
+        WSRequest wsRequest = mock(WSRequest.class);
+        WSResponse wsResponse = mock(WSResponse.class);
+        when(resolver.resolve(eq("ai-service"), any(Set.class)))
+                .thenReturn(Optional.of(instance("ai-1", "127.0.0.1", 9007)));
+        when(wsClient.url("http://127.0.0.1:9007/api/v1/ai/knowledge/documents")).thenReturn(wsRequest);
+        when(wsRequest.setRequestTimeout(30000)).thenReturn(wsRequest);
+        when(wsRequest.addHeader(anyString(), anyString())).thenReturn(wsRequest);
+        when(wsRequest.execute("POST")).thenReturn(CompletableFuture.completedFuture(wsResponse));
+        when(wsResponse.getStatus()).thenReturn(403);
+        when(wsResponse.getBody()).thenReturn("{\"success\":false,\"code\":\"BRANCH_REQUIRED\",\"message\":\"Select branch\"}");
+        when(wsResponse.getContentType()).thenReturn("application/json");
+        when(wsResponse.getHeaders()).thenReturn(Map.of());
+
+        byte[] multipartBytes = "--b\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nSOP\r\n--b--\r\n"
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        GatewayController controller = aiController(resolver, wsClient);
+        Http.Request request = fakeRequest("POST", "/api/ai/knowledge/documents")
+                .header("Authorization", "Bearer " + token("AD", List.of(1)))
+                .header("Content-Type", "multipart/form-data; boundary=b")
+                .bodyRaw(multipartBytes)
+                .build();
+
+        Result result = controller.proxy(request, "ai/knowledge/documents").toCompletableFuture().join();
+        JsonNode body = Json.parse(contentAsString(result));
+
+        assertThat(result.status()).isEqualTo(403);
+        assertThat(body.path("code").asText()).isEqualTo("BRANCH_REQUIRED");
+        verify(wsRequest).setBody(any(Source.class));
+    }
+
+    private GatewayController aiController(ServiceResolver resolver, WSClient wsClient) {
+        Config config = ConfigFactory.parseString(
+                "gateway.timeout-ms=1000\n"
+                        + "gateway.max-attempts=3\n"
+                        + "gateway.routes=[{public-prefix=\"/api/ai\", service-name=\"ai-service\", upstream-prefix=\"/api/v1/ai\", timeout-ms=30000, no-retry-methods=[\"POST\", \"PUT\"], passthrough-errors=true}]\n"
+                        + "gateway.public-routes=[]\n"
+                        + "gateway.role-rules=["
+                        + "{path-prefix=\"/api/ai/knowledge\", methods=[\"GET\",\"POST\",\"PUT\",\"PATCH\",\"DELETE\"], roles=[\"AD\"]},"
+                        + "{path-prefix=\"/api/ai\", methods=[\"GET\",\"POST\",\"PUT\",\"PATCH\",\"DELETE\"], roles=[\"AD\",\"WH\",\"SP\"]}"
+                        + "]\n"
+                        + "jwt.secret=\"" + SECRET + "\"\n"
+                        + "jwt.issuer=\"auth-service-test\"\n"
+                        + "jwt.audience=\"pharmacy-services-test\"\n"
+                        + "jwt.clock-skew-seconds=0");
+        return new GatewayController(
+                resolver,
+                wsClient,
+                new GatewayRouteConfig(config),
+                new GatewayJwtVerifier(config),
+                config);
+    }
+
     private GatewayController controller(ServiceResolver resolver, WSClient wsClient) {
         Config config = ConfigFactory.parseString(
                 "gateway.timeout-ms=1000\n"

@@ -7,11 +7,13 @@ import integration.consul.ConsulServiceResolver;
 import integration.consul.ServiceResolver;
 import integration.consul.ServiceDiscoveryException;
 import org.apache.pekko.stream.javadsl.Source;
+import org.apache.pekko.util.ByteString;
 import play.Logger;
 import play.libs.Json;
 import play.libs.ws.WSClient;
 import play.libs.ws.WSRequest;
 import play.libs.ws.WSResponse;
+import play.mvc.BodyParser;
 import play.mvc.Controller;
 import play.mvc.Http;
 import play.mvc.Result;
@@ -22,7 +24,9 @@ import services.GatewayRouteConfig;
 
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import java.io.IOException;
 import java.net.SocketTimeoutException;
+import java.nio.file.Files;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
@@ -67,10 +71,12 @@ public class GatewayController extends Controller {
         }
     }
 
+    @BodyParser.Of(BodyParser.Raw.class)
     public CompletionStage<Result> proxyRoot(Http.Request request) {
         return handleProxy(request);
     }
 
+    @BodyParser.Of(BodyParser.Raw.class)
     public CompletionStage<Result> proxy(Http.Request request, String path) {
         return handleProxy(request);
     }
@@ -214,21 +220,25 @@ public class GatewayController extends Controller {
         Logger.info("[" + requestId + "] -> " + route.getServiceName() + " " + request.method()
                 + " " + url + " [" + serviceId + "]");
 
-        WSRequest wsRequest = wsClient.url(url).setRequestTimeout(timeoutMillis);
+        int effectiveTimeout = route.getTimeoutMillis().orElse(this.timeoutMillis);
+        boolean retryAllowed = route.isRetryAllowed(request.method());
+        boolean passthroughErrors = route.isPassthroughErrors();
+
+        WSRequest wsRequest = wsClient.url(url).setRequestTimeout(effectiveTimeout);
         addForwardedHeaders(request, wsRequest, identity, authorization, branchId, requestId);
-        org.apache.pekko.util.ByteString body = request.body().asBytes();
+        ByteString body = extractRequestBody(request, requestId);
         if (body != null) {
             wsRequest.setBody(Source.single(body));
         }
 
         return wsRequest.execute(request.method()).handle((response, failure) -> {
-            if (failure == null && !shouldRetry(response.getStatus())) {
+            if (failure == null && (!shouldRetry(response.getStatus()) || !retryAllowed)) {
                 return CompletableFuture.completedFuture(
-                        proxyResponse(response, serviceId, requestId));
+                        proxyResponse(response, serviceId, requestId, passthroughErrors));
             }
 
             excludedInstanceIds.add(serviceId);
-            if (attempt + 1 < maxAttempts) {
+            if (retryAllowed && attempt + 1 < maxAttempts) {
                 Logger.warn("[" + requestId + "] Retrying " + route.getServiceName()
                         + " after instance " + serviceId + " failed");
                 return proxyAttempt(
@@ -248,10 +258,35 @@ public class GatewayController extends Controller {
                         error(502, "UPSTREAM_FAILURE", "The upstream service could not be reached", requestId));
             }
 
+            if (passthroughErrors) {
+                return CompletableFuture.completedFuture(
+                        proxyResponse(response, serviceId, requestId, true));
+            }
+
             Logger.warn("[" + requestId + "] All healthy instances failed for " + route.getServiceName());
             return CompletableFuture.completedFuture(
                     error(503, "SERVICE_UNAVAILABLE", "No healthy instance is available", requestId));
         }).thenCompose(stage -> stage);
+    }
+
+    private ByteString extractRequestBody(Http.Request request, String requestId) {
+        Http.RawBuffer raw = request.body().asRaw();
+        if (raw != null) {
+            ByteString memBytes = raw.asBytes();
+            if (memBytes != null) {
+                return memBytes;
+            }
+            java.io.File file = raw.asFile();
+            if (file != null && file.exists()) {
+                try {
+                    return ByteString.fromArray(Files.readAllBytes(file.toPath()));
+                } catch (IOException e) {
+                    Logger.error("[" + requestId + "] Failed to read spilled request body buffer", e);
+                }
+            }
+            return null;
+        }
+        return request.body().asBytes();
     }
 
     private void addForwardedHeaders(
@@ -281,24 +316,26 @@ public class GatewayController extends Controller {
         request.header(name).ifPresent(value -> wsRequest.addHeader(name, value));
     }
 
-    private Result proxyResponse(WSResponse response, String serviceId, String requestId) {
+    private Result proxyResponse(WSResponse response, String serviceId, String requestId, boolean passthroughErrors) {
         int status = response.getStatus();
-        if (status == 400) {
-            return error(400, "UPSTREAM_VALIDATION_FAILED",
-                    "The upstream service rejected the request", requestId)
-                    .withHeader("X-Served-By", serviceId);
-        }
-        if (status == 401) {
-            return error(401, "UNAUTHORIZED", "The upstream service rejected authentication", requestId)
-                    .withHeader("X-Served-By", serviceId);
-        }
-        if (status == 403) {
-            return error(403, "FORBIDDEN", "The upstream service denied access", requestId)
-                    .withHeader("X-Served-By", serviceId);
-        }
-        if (status == 404) {
-            return error(404, "UPSTREAM_NOT_FOUND", "The requested resource was not found", requestId)
-                    .withHeader("X-Served-By", serviceId);
+        if (!passthroughErrors) {
+            if (status == 400) {
+                return error(400, "UPSTREAM_VALIDATION_FAILED",
+                        "The upstream service rejected the request", requestId)
+                        .withHeader("X-Served-By", serviceId);
+            }
+            if (status == 401) {
+                return error(401, "UNAUTHORIZED", "The upstream service rejected authentication", requestId)
+                        .withHeader("X-Served-By", serviceId);
+            }
+            if (status == 403) {
+                return error(403, "FORBIDDEN", "The upstream service denied access", requestId)
+                        .withHeader("X-Served-By", serviceId);
+            }
+            if (status == 404) {
+                return error(404, "UPSTREAM_NOT_FOUND", "The requested resource was not found", requestId)
+                        .withHeader("X-Served-By", serviceId);
+            }
         }
 
         Result result = Results.status(status, response.getBody());

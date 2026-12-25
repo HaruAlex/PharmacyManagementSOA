@@ -47,6 +47,10 @@ foreach ($key in 'DATABASE_URL', 'DATABASE_USER', 'DATABASE_PASSWORD', 'JWT_SECR
     }
 }
 
+if (-not $dotenvValues.ContainsKey('GEMINI_API_KEY') -or [string]::IsNullOrWhiteSpace($dotenvValues['GEMINI_API_KEY']) -or $dotenvValues['GEMINI_API_KEY'] -like 'replace-with-*') {
+    Write-Warning 'Chua cau hinh GEMINI_API_KEY hop le trong .env. ai-service van khoi dong (/health xanh) nhung se tra 503 cho yeu cau hoi dap/danh chi muc AI.'
+}
+
 $sbtCommand = Get-Command 'sbt' -ErrorAction SilentlyContinue
 $nodeCommand = Get-Command 'node' -ErrorAction SilentlyContinue
 $npmCommand = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
@@ -104,6 +108,7 @@ foreach ($line in Get-Content -LiteralPath $servicesFile) {
     foreach ($instance in $instances) {
         $definition = [pscustomobject]@{
             Name = $serviceName
+            ConsulName = $fields[1]
             InstanceId = $instance.Id
             Port = $instance.Port
             ProjectPath = $projectPath
@@ -158,6 +163,75 @@ function Wait-ForListeningPort {
     }
 
     throw "Dich vu chua lang nghe tren cong $Port sau $TimeoutSeconds giay. Dung lai de tranh tiep tuc mo them JVM; hay xem cua so service dang mo."
+}
+
+function Test-ConsulInstancePassing {
+    param(
+        [int]$ConsulPort,
+        [string]$ConsulName,
+        [string]$InstanceId
+    )
+
+    try {
+        $uri = "http://127.0.0.1:$ConsulPort/v1/health/service/$([uri]::EscapeDataString($ConsulName))?passing=true"
+        $entries = @(Invoke-RestMethod -Uri $uri -TimeoutSec 3)
+        foreach ($entry in $entries) {
+            if ($entry.Service -and $entry.Service.ID -eq $InstanceId) {
+                return $true
+            }
+        }
+        return $false
+    } catch {
+        return $false
+    }
+}
+
+function Wait-ForServiceReady {
+    param(
+        [string]$Name,
+        [string]$ConsulName,
+        [string]$InstanceId,
+        [int]$Port,
+        [int]$ConsulPort,
+        [int]$TimeoutSeconds
+    )
+
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    Wait-ForListeningPort -Port $Port -TimeoutSeconds $TimeoutSeconds
+
+    # Play dev mode (sbt run) khoi tao Guice va dang ky Consul luoi (lazy) khi co request dau tien.
+    $healthUri = "http://127.0.0.1:$Port/health"
+    $warmedUp = $false
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $resp = Invoke-WebRequest -Uri $healthUri -TimeoutSec 30 -UseBasicParsing
+            if ([int]$resp.StatusCode -eq 200) {
+                $warmedUp = $true
+                break
+            }
+        } catch {
+            # Tiếp tục thử lại cho tới hết deadline trong lúc Play dev hoàn tất khởi tạo
+        }
+        Start-Sleep -Seconds 2
+    }
+
+    if (-not $warmedUp) {
+        throw "Dich vu $Name ($InstanceId) tren cong $Port chua tra HTTP 200 tai /health sau $TimeoutSeconds giay. Hay kiem tra cua so log cua service."
+    }
+
+    if ($ConsulName -and $ConsulName -ne 'frontend-none') {
+        $passing = $false
+        while ((Get-Date) -lt $deadline) {
+            if (Test-ConsulInstancePassing -ConsulPort $ConsulPort -ConsulName $ConsulName -InstanceId $InstanceId) {
+                $passing = $true
+                break
+            }
+            Start-Sleep -Seconds 2
+        }
+        if (-not $passing) {
+            throw "Dich vu $Name ($InstanceId) tren cong $Port da tra 200 /health nhung chua passing tren Consul ($ConsulName) sau $TimeoutSeconds giay."
+        }
+    }
 }
 
 function Test-ConsulReady {
@@ -263,9 +337,9 @@ foreach ($service in $powershellServices) {
 
     if ($PSCmdlet.ShouldProcess("$($service.Name) $($service.InstanceId) :$port", 'Mo sbt run trong cua so rieng')) {
         $process = Start-ConsoleProcess -Command $command
-        Write-Host "Da mo $($service.Name) $($service.InstanceId) tai cong $port (PID $($process.Id)); cho cong lang nghe..."
-        Wait-ForListeningPort -Port $service.Port -TimeoutSeconds $StartupTimeoutSeconds
-        Write-Host "$($service.Name) $($service.InstanceId) da lang nghe tren cong $port."
+        Write-Host "Da mo $($service.Name) $($service.InstanceId) tai cong $port (PID $($process.Id)); dang cho warmup /health va Consul passing..."
+        Wait-ForServiceReady -Name $service.Name -ConsulName $service.ConsulName -InstanceId $service.InstanceId -Port $service.Port -ConsulPort $consulPort -TimeoutSeconds $StartupTimeoutSeconds
+        Write-Host "$($service.Name) $($service.InstanceId) da san sang (HTTP 200 /health, Consul passing)."
     }
 }
 

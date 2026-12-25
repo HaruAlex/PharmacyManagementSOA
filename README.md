@@ -19,6 +19,7 @@
 | Sales Service | 19/21 | ✅ Complete | ✅ Success |
 | Inventory Service | 13/19 | ⚠️ Partial (68%) | ✅ Success |
 | Report Service | 13/13 | ✅ **NEW - Phase A** | ✅ Success |
+| AI Service | Phase 1 (RAG) | ✅ **NEW - Chatbot AI nghiệp vụ** | ✅ Success |
 | API Gateway | 7/7 | ✅ Complete | ✅ Success |
 | **TOTAL** | **97/108** | **90%** ✅ | ✅ All pass |
 
@@ -83,6 +84,11 @@ Các thay đổi frontend gồm entrypoint trong `frontend/package.json`, route 
    - Updated 2026-12-21
    - Phân loại: Working / Test Spec / Not Started
 
+6. **[ai-chat-req.md](./docs/ai-chat-req.md)**
+   - Đặc tả yêu cầu (SRS) chức năng Chatbot AI hỏi đáp nghiệp vụ (Phase 1 — Read-only RAG)
+   - Triển khai qua microservice mới `ai-service` (cổng `9007`/`9017`), schema SQL Server `ai` ([001_create_ai_schema.sql](./docs/database/migrations/ai/001_create_ai_schema.sql))
+   - Giao diện: Floating Chat Widget toàn cục, `/src/pages/ai-chat/index.html` và `/src/pages/admin/ai-knowledge.html` (chỉ `AD`)
+
 ---
 
 ## 🏗️ Kiến Trúc Hệ Thống
@@ -102,10 +108,10 @@ Các thay đổi frontend gồm entrypoint trong `frontend/package.json`, route 
    │ 9001  │  │ 9002  │  │  9003   │ │ 9004  │ │  9005  │
    └───────┘  └───────┘  └─────────┘ └───────┘ └────────┘
                                                       │
-                                                 ┌────▼────┐
-                                                 │ Report  │
-                                                 │  9006   │ ✨NEW
-                                                 └─────────┘
+                                                 ┌────▼────┐  ┌────▼────┐
+                                                 │ Report  │  │   AI    │
+                                                 │  9006   │  │  9007   │
+                                                 └─────────┘  └─────────┘
                    │
        ┌───────────┴───────────┐
        │                       │

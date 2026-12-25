@@ -212,6 +212,30 @@ class GatewayRouteConfigTest {
                 .contains(Set.of("AD", "WH", "SP"));
     }
 
+    @Test
+    void aiRoutesConfigureCustomTimeoutNoRetryAndRolePolicies() {
+        Config applicationConfig = ConfigFactory.load("application.conf");
+        GatewayRouteConfig routes = new GatewayRouteConfig(applicationConfig);
+
+        GatewayRouteConfig.Route route = routes.findRoute("/api/ai/conversations/5/messages").orElseThrow();
+        assertThat(route.getServiceName()).isEqualTo("ai-service");
+        assertThat(route.getUpstreamPrefix()).isEqualTo("/api/v1/ai");
+        assertThat(route.getTimeoutMillis()).contains(30000);
+        assertThat(route.isRetryAllowed("POST")).isFalse();
+        assertThat(route.isRetryAllowed("PUT")).isFalse();
+        assertThat(route.isRetryAllowed("GET")).isTrue();
+        assertThat(route.isPassthroughErrors()).isTrue();
+
+        assertThat(routes.allowedRoles("/api/ai/knowledge/documents", "POST"))
+                .contains(Set.of("AD"));
+        assertThat(routes.allowedRoles("/api/ai/knowledge/documents/1", "DELETE"))
+                .contains(Set.of("AD"));
+        assertThat(routes.allowedRoles("/api/ai/conversations", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
+        assertThat(routes.allowedRoles("/api/ai/quick-prompts", "GET"))
+                .contains(Set.of("AD", "WH", "SP"));
+    }
+
     private Config config() {
         return ConfigFactory.parseString(
                 "gateway.routes = ["
