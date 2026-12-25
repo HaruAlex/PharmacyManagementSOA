@@ -15,6 +15,7 @@
 - [x] **sales-service**: Not compiled in this session (assumed working from previous)
 - [x] **inventory-service**: ✅ **COMPILED** (5s, 0 errors) - December 21, 2026
 - [x] **report-service**: ✅ **COMPILED** (47s, 0 errors) - Phase A complete
+- [x] **ai-service**: ✅ **COMPILED & TESTED** (Phase 1 Read-only RAG, JUnit 5 pass) - December 25, 2026
 - [x] **api-gateway**: Not compiled in this session (assumed working from previous)
 
 **Action**: Run `sbt compile` on all services before deployment
@@ -33,6 +34,7 @@
   - [ ] `sales` - Invoices, prescriptions, shifts
   - [ ] `inventory` - Stock, lots, transfers, adjustments
   - [ ] `report` - Report queries and aggregations
+  - [ ] `ai` - Chạy migration [001_create_ai_schema.sql](./docs/database/migrations/ai/001_create_ai_schema.sql) (5 bảng + 5 index cho Chatbot AI RAG)
 - [ ] Connection strings configured in each service's `application.conf`
 - [ ] Test data loaded (optional for staging)
 
@@ -60,6 +62,7 @@ jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;user=sa;passw
 - sales-service: 9004
 - inventory-service: 9005
 - report-service: 9006
+- ai-service: 9007 (instance 2: 9017)
 - api-gateway: 9000
 
 ---
@@ -67,7 +70,7 @@ jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;user=sa;passw
 ### 4. Environment Configuration
 - [ ] `JAVA_HOME` set (Java 11+ required)
 - [ ] `SBT_VERSION` 1.5.0+ installed
-- [ ] Ports 9000-9006 available
+- [ ] Ports 9000-9007 available (9011-9017 nếu bật `-IncludeSecondInstances`)
 - [ ] Environment variables set:
   - [ ] `DB_HOST` (default: localhost)
   - [ ] `DB_PORT` (default: 1433)
@@ -76,6 +79,8 @@ jdbc:sqlserver://localhost:1433;databaseName=PharmacyManagementSOA;user=sa;passw
   - [ ] `DB_PASSWORD`
   - [ ] `CONSUL_HOST` (default: localhost)
   - [ ] `CONSUL_PORT` (default: 8500)
+  - [ ] `GEMINI_API_KEY` (tùy chọn khi khởi động — nếu thiếu, `ai-service` vẫn lên `/health` xanh nhưng trả `503` cho yêu cầu gọi Gemini; tuyệt đối không commit khóa thật)
+  - [ ] `GEMINI_CHAT_MODEL`, `GEMINI_EMBEDDING_MODEL`, `AI_STORAGE_DIR` (xem [.env.example](./.env.example))
 
 ---
 

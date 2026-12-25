@@ -47,6 +47,10 @@ foreach ($key in 'DATABASE_URL', 'DATABASE_USER', 'DATABASE_PASSWORD', 'JWT_SECR
     }
 }
 
+if (-not $dotenvValues.ContainsKey('GEMINI_API_KEY') -or [string]::IsNullOrWhiteSpace($dotenvValues['GEMINI_API_KEY']) -or $dotenvValues['GEMINI_API_KEY'] -like 'replace-with-*') {
+    Write-Warning 'Chua cau hinh GEMINI_API_KEY hop le trong .env. ai-service van khoi dong (/health xanh) nhung se tra 503 cho yeu cau hoi dap/danh chi muc AI.'
+}
+
 $sbtCommand = Get-Command 'sbt' -ErrorAction SilentlyContinue
 $nodeCommand = Get-Command 'node' -ErrorAction SilentlyContinue
 $npmCommand = Get-Command 'npm.cmd' -ErrorAction SilentlyContinue
